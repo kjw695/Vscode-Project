@@ -52,6 +52,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import BluecoinsDailySummaryPreview from './components/BluecoinsDailySummaryPreview';
 import DailyInspectionView from './components/dailyInspection/DailyInspectionView';
 import { getDailyInspectionStoragePrefix, readDailyInspectionRecord } from './services/dailyInspectionService';
+import { readDailyInspectionRecordFromServer } from './services/dailyInspectionCloudService';
 import { getCampReturnNumberingStoragePrefix } from './services/campReturnNumberingService';
 import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
@@ -1311,7 +1312,25 @@ const handleTodayClick = () => {
     ]);
 
     useEffect(() => {
-        setTodayInspectionRecord(readDailyInspectionRecord(user?.id, todayInspectionDate));
+        let isActive = true;
+        const refreshTodayInspectionRecord = async () => {
+            if (user?.id) {
+                try {
+                    const serverRecord = await readDailyInspectionRecordFromServer(todayInspectionDate);
+                    if (serverRecord) {
+                        if (isActive) setTodayInspectionRecord({ ...serverRecord, completed: true });
+                        return;
+                    }
+                } catch (error) {
+                    console.warn('[DailyInspection] 오늘 서버 점검 기록 조회 실패. 기기 기록을 확인합니다.', error);
+                }
+            }
+            if (isActive) {
+                setTodayInspectionRecord(readDailyInspectionRecord(user?.id, todayInspectionDate));
+            }
+        };
+        refreshTodayInspectionRecord();
+        return () => { isActive = false; };
     }, [user?.id, todayInspectionDate]);
 
     // 날짜별로 가장 최근 추가휴무 신청 상태 하나만 표시합니다.
@@ -1547,7 +1566,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 profile={profile}
                                 isDarkMode={isDarkMode}
                                 scheduleStatus={dailyInspectionScheduleStatus}
-                                onSaved={setTodayInspectionRecord}
+                                onSaved={(record) => setTodayInspectionRecord(record ? { ...record, completed: true } : null)}
                                 onBack={() => setActiveContentTab('bluecoinsDailySummary')}
                             />
                         )}
