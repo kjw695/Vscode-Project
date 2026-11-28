@@ -63,7 +63,7 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
     }, [groupedInstallments, activeTab]);
 
     // 삭제 실행 함수
-    const handleDelete = (mode) => {
+    const handleDelete = async (mode) => {
         if (!deleteModal?.group) return;
         
         const todayStr = getTodayStr();
@@ -81,8 +81,13 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
             return;
         }
 
-        onDeleteEntries(entriesToDelete);
-        setDeleteModal(null);
+        try {
+            const result = await onDeleteEntries(entriesToDelete);
+            if (result?.success === false) return;
+            setDeleteModal(null);
+        } catch (error) {
+            alert(error?.message || '일정 삭제에 실패했습니다. 다시 시도해주세요.');
+        }
     };
 
     return (
