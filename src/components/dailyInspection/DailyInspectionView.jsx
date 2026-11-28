@@ -414,7 +414,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
     </label>
     <label className="flex w-full min-w-0 flex-col items-stretch text-center text-[11px] font-semibold">
      <span className="mb-1 text-center whitespace-nowrap">운송사업자명</span>
-     <input value={transportCompanyName} onChange={e=>setTransportCompanyName(e.target.value)} maxLength={100} placeholder="사업자명" className={`${fieldClass} block w-full !mt-1 !px-1.5 text-center text-xs`} style={{textAlign:"center"}}/>
+     <input value={transportCompanyName} onChange={e=>{const value=e.target.value;setTransportCompanyName(value);try{saveSavedTransportCompanyName(userId,value);}catch(error){console.warn("[DailyInspection] 운송사업자명 임시 저장 실패:",error);}}} maxLength={100} placeholder="사업자명" className={`${fieldClass} block w-full !mt-1 !px-1.5 text-center text-xs`} style={{textAlign:"center"}}/>
     </label>
     <label className="flex w-full min-w-0 flex-col items-stretch text-center text-[11px] font-semibold">
      <span className="mb-1 text-center whitespace-nowrap">차량번호</span>
