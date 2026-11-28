@@ -156,6 +156,7 @@ const [memo, setMemo] = useState('');
     // ✨ 요일 지정 관련 상태 추가
     const [isCustomDays, setIsCustomDays] = useState(false);
     const [selectedDays, setSelectedDays] = useState([]); // [0(일), 1(월), ..., 6(토)]
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     // ✨ 날짜 계산 로직 업그레이드 (n개월 동안 해당 요일이 몇 번 있는지 색출!)
     const calculateDates = (startStr, durationMonths) => {
@@ -212,7 +213,8 @@ const [memo, setMemo] = useState('');
         return (Number(monthlyAmount) || 0) * (Number(months) || 0);
     }, [monthlyAmount, months, isCustomDays, previewDates.length]);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+        if (isSubmitting) return;
         if (!selectedExpense) return alert('지출 항목을 선택해주세요.');
         const amount = Number(monthlyAmount);
         if (!monthlyAmount || !Number.isFinite(amount) || amount <= 0) return alert('결제할 금액을 올바르게 입력해주세요.');
@@ -255,7 +257,14 @@ const [memo, setMemo] = useState('');
             };
         });
 
-        onApply(entriesToSave); 
+        setIsSubmitting(true);
+        try {
+            const result = await onApply(entriesToSave);
+            if (result?.success === false) setIsSubmitting(false);
+        } catch (error) {
+            setIsSubmitting(false);
+            alert(error?.message || '일정 등록 중 오류가 발생했습니다.');
+        }
     };
 
     const toggleDay = (dayIndex) => {
@@ -537,10 +546,10 @@ const [memo, setMemo] = useState('');
                 <button 
                     type="button"
                     onClick={handleSubmit}
-                   
-                    className="flex-1 py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-[clamp(14px,4cqw,18px)] whitespace-nowrap transition-colors shadow-lg"
+                    disabled={isSubmitting}
+                    className="flex-1 py-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl font-bold text-[clamp(14px,4cqw,18px)] whitespace-nowrap transition-colors shadow-lg"
                 >
-                    {months}개월 동안 {isCustomDays ? '지정일 결제' : '할부'}
+                    {isSubmitting ? '등록 중...' : `${months}개월 동안 ${isCustomDays ? '지정일 결제' : '할부'}`}
                 </button>
             </div>
         </div>
