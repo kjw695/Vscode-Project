@@ -169,9 +169,6 @@ const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, o
                                 <Calendar size={15} />
                                 <span>휴무일</span>
                             </div>
-                            <p className={`mt-1 text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
-                                수익·지출과 별도로 기록된 휴무입니다.
-                            </p>
                         </div>
                     )}
 
