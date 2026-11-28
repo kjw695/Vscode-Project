@@ -2091,13 +2091,14 @@ function InstallmentPageWrapper() {
         const result = await saveEntriesBatch(entriesToSave);
         if (!result?.success) {
             alert(result?.message || '일정 저장에 실패했습니다.');
-            return;
+            return result;
         }
         if (!result.synced && result.message) {
             alert(`${result.count}건은 기기에 저장했습니다. ${result.message}`);
         }
         triggerHaptic('success');
         navigate(-1);
+        return result;
     };
 
     return (
