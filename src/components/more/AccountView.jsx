@@ -43,7 +43,7 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
   const [showGuestLedgerImport, setShowGuestLedgerImport] = useState(false);
   const [guestEntryCount, setGuestEntryCount] = useState(0);
   const {
-    isLoggedIn, user, profile, signOut, isAuthLoading
+    isLoggedIn, user, profile, refreshProfile, signOut, isAuthLoading
   } = useAuth();
   const { pendingSyncCount, syncPendingData, isDataLoaded } = useDelivery();
   const [unclassifiedCount, setUnclassifiedCount] = useState(0);
@@ -227,12 +227,20 @@ const handleEditClick = () => {
 
       setIsSaving(true);
       try {
-          const { error } = await supabase
+          const { data: updatedProfile, error } = await supabase
               .from('profiles')
               .update(profileUpdate)
-              .eq('id', user.id);
+              .eq('id', user.id)
+              .select('*')
+              .single();
 
           if (error) throw error;
+          if (!updatedProfile) {
+              throw new Error('저장된 프로필을 확인할 수 없습니다. 다시 시도해주세요.');
+          }
+
+          // 저장 직후 전역 AuthContext 프로필도 갱신해 화면을 다시 열어도 최신 값이 보이게 합니다.
+          await refreshProfile();
 
           showToast('내 정보가 저장되었습니다.'); triggerHaptic('light');
           setIsEditing(false);
