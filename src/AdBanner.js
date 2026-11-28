@@ -84,7 +84,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
                 // Google 공식 anchored adaptive banner test unit ID.
                 // 반드시 진단용이며, 출시 전 실제 광고 단위 ID로 복구해야 합니다.
                 const adId = Capacitor.getPlatform() === 'android'
-                    ? 'ca-app-pub-3940256099942544/9214589741'
+                    ? 'ca-app-pub-9892155087017006/1760220755'
                     : 'ca-app-pub-3940256099942544/2934735716';
 
                 // Show a contact fallback if no load result arrives.
@@ -100,7 +100,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
                     adSize: BannerAdSize.ADAPTIVE_BANNER,
                     position: BannerAdPosition.TOP_CENTER,
                     margin: 0,
-                    isTesting: true
+                    isTesting: false
                 });
 
                 if (!isMounted) {
