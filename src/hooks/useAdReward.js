@@ -11,34 +11,38 @@ export const useAdReward = ({
     setStatisticsView 
 }) => {
     
-    // ⏳ 1. 10분 쿨다운 체크 함수
-    const checkAdCooldown = (tabName) => {
-        const lastWatched = localStorage.getItem(`ad_cooldown_${tabName}`);
-        if (!lastWatched) return false; 
-        
-        const now = new Date().getTime();
-        const diffInMinutes = (now - parseInt(lastWatched, 10)) / (1000 * 60);
-        
-        return diffInMinutes < 10; 
+    // ⏳ 연간/누적 통계가 함께 사용하는 3시간 광고 이용권
+    const AD_COOLDOWN_KEY = 'ad_cooldown_statistics';
+    const AD_COOLDOWN_MINUTES = 180;
+
+    const checkAdCooldown = () => {
+        const now = Date.now();
+        const sharedLastWatched = Number(localStorage.getItem(AD_COOLDOWN_KEY)) || 0;
+
+        // 기존 연간/누적 개별 기록도 읽어 업데이트 직후 이용권이 사라지지 않게 합니다.
+        const legacyYearly = Number(localStorage.getItem('ad_cooldown_yearly')) || 0;
+        const legacyCumulative = Number(localStorage.getItem('ad_cooldown_cumulative')) || 0;
+        const lastWatched = Math.max(sharedLastWatched, legacyYearly, legacyCumulative);
+
+        return lastWatched > 0 && (now - lastWatched) / (1000 * 60) < AD_COOLDOWN_MINUTES;
     };
 
-    // ⏳ 2. 광고 시청 완료 후 시간 저장 함수
-    const setAdCooldown = (tabName) => {
-        localStorage.setItem(`ad_cooldown_${tabName}`, new Date().getTime().toString());
+    const setAdCooldown = () => {
+        localStorage.setItem(AD_COOLDOWN_KEY, Date.now().toString());
     };
 
     // 📺 3. 연간/누적 탭을 누를 때 실행될 핵심 함수
     const handleProtectedTabClick = async (targetTab) => { 
-        const isExempt = checkAdCooldown(targetTab); 
+        const isExempt = checkAdCooldown(); 
         const tabTitle = targetTab === 'yearly' ? '연간' : '누적';
 
         if (isExempt) {
-            // 10분이 지나지 않았다면 광고 없이 바로 화면 이동!
+            // 공통 3시간 이용권이 남아 있으면 광고 없이 바로 이동!
             setStatisticsView(targetTab);
         } else {
-            // 10분이 지났거나 처음 누르는 거라면 경고 팝업 띄우기
+            // 공통 3시간 이용권이 없으면 광고 시청 안내 표시
             showConfirmation(
-                `${tabTitle} 통계를 확인하려면 짧은 광고 시청이 필요합니다.\n(1회 시청 시 10분간 무료 패스권 지급! 🎫)`,
+                `${tabTitle} 통계를 확인하려면 짧은 광고 시청이 필요합니다.\n(1회 시청 시 연간·누적 통계 모두 3시간 이용 가능! 🎫)`,
                 async () => {
                     try {
                         setIsLoading(true);
@@ -48,7 +52,7 @@ export const useAdReward = ({
                         if (Capacitor.getPlatform() === 'web') {
                             setIsLoading(false);
                             console.log("웹 환경: 광고가 스킵되고 바로 이동합니다.");
-                            setAdCooldown(targetTab);
+                            setAdCooldown();
                             setStatisticsView(targetTab);
                             return;
                         }
