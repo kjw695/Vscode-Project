@@ -57,7 +57,7 @@ const PrivacyPolicy = ({ onBack, isDarkMode }) => {
       <div className={`flex-1 p-5 rounded-lg overflow-y-auto ${isDarkMode ? 'bg-gray-900' : 'bg-gray-50'} text-sm leading-relaxed space-y-6`}>
         <p className={bodyText}>
           택배메이트는 배송 장부, 회사 직원·근무 관리, 일상점검표 및 반품 채번 기능을 제공하기 위해 필요한 개인정보를 처리합니다.
-          이 방침은 2026년 11월 25일부터 적용됩니다.
+          이 방침은 2026년 11월 25일부터 적용되며, 2026년 11월 28일 내용을 갱신했습니다.
         </p>
 
         {privacyOptionsRequired && (
@@ -147,10 +147,10 @@ const PrivacyPolicy = ({ onBack, isDarkMode }) => {
             AdMob 계약 약관에 표시된 계약 당사자는 Google Asia Pacific Pte. Ltd.(싱가포르)입니다. 다만 광고 요청은 Google의 글로벌 인프라에서 처리될 수 있으며, 계약 법인의 소재지가 유일한 처리 국가를 의미하지 않습니다. SDK는 IP 주소, 앱 상호작용, 진단·성능 정보, 기기·계정 식별자를 자동 수집·공유할 수 있습니다.
             Google Forms는 사용자가 등록한 양식별로 작성자와 데이터 저장 설정이 달라집니다. 로그인 사용자가 등록한 양식 링크와 캠프명, 자동 입력에 필요한 문항·연결 정보는 다른 로그인 사용자도 조회할 수 있는 공용 양식 메타데이터로 Supabase에 저장됩니다. 분석 시도별 이메일·오류 접수 내역과 새 개인 채번 이력은 Supabase에 저장하지 않습니다. 다만 채번 요청을 열 때 운송장/주문번호·기사 아이디·수량·캠프 값이 사전 입력 URL 매개변수로 Google Forms에 전달될 수 있고, 사용자가 제출하면 해당 양식 작성자가 응답을 받습니다.
             Android Geocoder는 기기·제조사별 백엔드 제공자가 달라질 수 있고, iOS 빌드는 Apple의 네트워크 역지오코딩을 사용할 수 있습니다. 실제 처리 국가와 보유기간은 앱 코드에서 특정되지 않습니다.
-            Firebase Hosting의 공개 페이지 방문자 IP 및 요청 정보는 Google의 글로벌 인프라에서 악용 방지·이용량 분석 목적으로 처리될 수 있습니다.
+            Firebase Hosting의 공개 페이지 방문자 IP 및 요청 정보는 Google의 글로벌 인프라에서 악용 방지·이용량 분석 목적으로 처리될 수 있습니다. 현재 프로젝트는 Supabase Free 플랜이며, Supabase의 API 및 데이터베이스 로그 표준 보유기간은 1일입니다. Edge Function 실행 로그와 지원·텔레메트리의 세부 보유기간은 별도 서비스 기준이 적용될 수 있어 추가 확인이 필요합니다.
             Google·Kakao OAuth 제공자의 구체적인 데이터 수신 법인·처리 국가와 Kakao 로그인 연동에서 활성화된 동의 항목은 각 개발자 콘솔의 실제 설정을 기준으로 확인해야 합니다. 카카오 연결 해제 웹훅의 실제 실행 위치와 로그 보유기간도 운영 설정에서 별도 확인해야 합니다.
             기상청 요청은 기기에서 계산한 격자 좌표(nx, ny)와 예보 기준 시각을 사용하며, 현재 코드에서는 원시 위도·경도를 기상청 API에 보내지 않습니다.
-            Supabase Edge 실행 리전, Supabase 로그 보유기간, Google Forms 양식별 수령자·보유기간, Android Geocoder 실제 백엔드, Google/Firebase의 개별 수령 법인·처리국가 및 이전 거부 방법은 추가 확인이 필요합니다.
+            계정 삭제 함수와 Kakao 연결 해제 웹훅의 실제 실행 리전·로그 보유기간, Google·Kakao OAuth 제공자별 수령 법인·처리 국가·활성화된 동의 항목, Google Forms 양식별 수령자·보유기간, Android Geocoder 실제 백엔드, Google/Firebase의 개별 수령 법인·처리국가 및 국외 이전 거부 방법과 그 영향은 추가 확인이 필요합니다.
           </p>
         </section>
 
