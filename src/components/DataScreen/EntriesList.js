@@ -1,24 +1,33 @@
 import React, { useState, useMemo } from 'react';
 import { Edit, Trash2, ChevronDown, ChevronUp, AlertCircle, Clock, Calendar } from 'lucide-react';
 
-// 기존에 저장된 0원 단독 휴무 기록만 수익·지출과 분리해서 표시합니다.
+// 명확한 휴무 표식으로 휴무 기록을 판별합니다.
+// 데이터 버전이나 type/금액 필드 차이 때문에 휴무가 일반 기록으로 남지 않도록 합니다.
+const isDayOffCustomItem = (item) => {
+    const key = String(item?.key ?? '').trim().toLowerCase();
+    const label = String(item?.name ?? item?.label ?? '').trim();
+    return ['dayoff', 'day_off', '휴무'].includes(key) ||
+        ['휴무', '휴무일'].includes(label);
+};
+
 const isStandaloneDayOffEntry = (entry) => {
     const items = Array.isArray(entry?.customItems)
         ? entry.customItems
         : Array.isArray(entry?.custom_items)
             ? entry.custom_items
             : [];
-    const hasDayOffMarker = entry?.memo === '[휴무]' ||
-        items.some(item => item?.key === 'dayOff' || item?.key === '휴무');
-    const hasOnlyDayOffItems = items.every(item =>
-        item?.key === 'dayOff' || item?.key === '휴무'
-    );
+    const memo = String(entry?.memo ?? '').trim();
+    const hasDayOffMarker = memo === '[휴무]' || memo === '휴무' ||
+        items.some(isDayOffCustomItem);
+    const hasOnlyDayOffItems = items.every(isDayOffCustomItem);
 
-    return entry?.type === 'income' &&
-        Number(entry.unitPrice ?? entry.unit_price ?? 0) === 0 &&
-        Number(entry.round ?? 0) === 0 &&
-        hasDayOffMarker &&
-        hasOnlyDayOffItems;
+    const unitPrice = Number(String(entry?.unitPrice ?? entry?.unit_price ?? 0).replace(/[\\s,원]/g, ''));
+    const round = Number(String(entry?.round ?? 0).replace(/[^0-9.-]/g, ''));
+
+    return hasDayOffMarker &&
+        hasOnlyDayOffItems &&
+        (!Number.isFinite(unitPrice) || unitPrice === 0) &&
+        (!Number.isFinite(round) || round === 0);
 };
 
 const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, onOpenFilter, filterType }) => {
@@ -62,11 +71,15 @@ const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, o
         const expenseDetails = [];
         const expenseTotals = {};
 
-        if (entry.customItems && Array.isArray(entry.customItems)) {
-            entry.customItems.forEach(item => {
-                const isDayOffItem = item?.key === 'dayOff' || item?.key === '휴무' ||
-                    item?.name === '휴무' || item?.label === '휴무';
-                if (isDayOffItem) return;
+        const customItems = Array.isArray(entry.customItems)
+            ? entry.customItems
+            : Array.isArray(entry.custom_items)
+                ? entry.custom_items
+                : [];
+
+        if (customItems.length > 0) {
+            customItems.forEach(item => {
+                if (isDayOffCustomItem(item)) return;
 
                 const amount = safeNum(item.amount);
                 const itemPrice = item.unitPrice !== undefined ? safeNum(item.unitPrice) : amount;
