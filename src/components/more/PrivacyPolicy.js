@@ -79,7 +79,7 @@ const PrivacyPolicy = ({ onBack, isDarkMode }) => {
         <section>
           <h3 className={sectionTitle}>1. 처리하는 개인정보 항목</h3>
           <ul className={`list-disc list-inside space-y-1 ${bodyText}`}>
-            <li><strong>계정·인증:</strong> 이메일 주소, 인증 제공자 식별정보, Supabase 계정 식별자</li>
+            <li><strong>계정·인증:</strong> 이메일 주소, 인증 제공자 식별정보, Supabase 계정 식별자. Google 또는 Kakao 로그인에서 제공자 설정과 이용자 동의 범위에 따라 이메일·닉네임·프로필 이미지 등 추가 정보가 전달될 수 있습니다.</li>
             <li><strong>프로필:</strong> 이름, 기사 아이디, 연락처, 생년월일, 성별, 지역·캠프, 차량번호 등 사용자가 입력한 정보</li>
             <li><strong>회사·근무 관리:</strong> 회사 및 팀 소속, 직원·노선 정보, 근무표, 휴무·교환·추가휴무 요청, 승인 및 변경 이력</li>
             <li><strong>배송 장부:</strong> 배송일, 배송·반품·중단·프레시백 수량, 단가, 금액, 지출 및 사용자가 입력한 메모</li>
@@ -100,6 +100,7 @@ const PrivacyPolicy = ({ onBack, isDarkMode }) => {
             <li>배송 실적·수익·지출 기록, 통계, 배송 장부 CSV 내보내기 및 가져오기</li>
             <li>회사 구성원·노선·근무표·휴무·교환 요청 관리와 변경 이력 보존</li>
             <li>Google Forms 양식 분석과 로그인 사용자 간 공용 양식 관리, 개인 채번 이력·중복 확인·통계의 기기 내 처리</li>
+            <li>Google·Kakao OAuth 인증을 통한 로그인 및 사용자 식별. 카카오 연결 해제 알림의 수신 및 해시된 이벤트 식별값 기록</li>
             <li>일상점검표의 로컬 임시 저장, 서버 동기화, 서명 재사용 및 기록 관리</li>
             <li>사용자 동의에 따른 현재 지역 날씨 표시</li>
             <li>광고 게재·성과 측정, 서비스 안정성 유지 및 고객 문의 대응</li>
@@ -129,6 +130,8 @@ const PrivacyPolicy = ({ onBack, isDarkMode }) => {
           <h3 className={sectionTitle}>4. 제3자 서비스 및 처리 위탁</h3>
           <ul className={`list-disc list-inside space-y-1 ${bodyText}`}>
             <li><strong>Supabase:</strong> 로그인 인증, 계정·회사 기능 및 공용 Google Forms 양식 메타데이터의 데이터베이스 처리. 개인 채번 이력은 새 버전부터 새로 저장하지 않습니다. 주 데이터베이스 리전은 대한민국 서울(ap-northeast-2)이며, Supabase Pte. Ltd.(싱가포르)가 주요 처리자입니다. 지원·운영 인력과 운영 로그·텔레메트리는 선택한 리전 밖에서 처리될 수 있습니다.</li>
+            <li><strong>Google OAuth 로그인:</strong> 사용자가 Google 로그인을 선택하면 Google 인증 절차를 거쳐 Supabase Auth에 로그인 식별정보 및 Google 제공자 설정·동의 범위에서 제공되는 계정 정보가 전달됩니다.</li>
+            <li><strong>Kakao OAuth 로그인 및 연결 해제 알림:</strong> 카카오 로그인 시 카카오 인증 식별정보와 동의 범위에서 허용된 계정 정보가 Supabase Auth로 전달됩니다. 카카오 연결 해제 알림은 Supabase Edge Function으로 전달되며, 웹훅은 Kakao 사용자 ID 원문 대신 해시 일부와 앱 ID·요청 유형을 로그에 기록합니다. 이 알림만으로 택배메이트 계정이나 배송 데이터가 삭제되지는 않습니다.</li>
             <li><strong>Google Mobile Ads SDK (AdMob):</strong> 광고 제공·측정 및 부정 사용 방지. 이 계정의 약관상 계약 법인은 Google Asia Pacific Pte. Ltd.(싱가포르)입니다. SDK는 IP 주소, 앱 실행·탭·광고 영상 시청 등 앱 상호작용, 진단·성능 정보, 기기·계정 식별자를 자동 수집·공유할 수 있습니다.</li>
             <li><strong>기상청 공공데이터포털:</strong> 날씨 정보 제공. 앱은 기기 위치를 기상청 격자 좌표(nx, ny)로 변환해 초단기 실황·단기예보를 직접 요청합니다.</li>
             <li><strong>Android/iOS 네이티브 Geocoder:</strong> Android는 기기에서 제공하는 Geocoder 백엔드(제조사·OS별 제공자가 달라질 수 있음)를 사용하고, iOS 빌드는 Apple Core Location의 네트워크 역지오코딩 기능을 사용할 수 있습니다. 실제 Android 백엔드의 제공자·국가 및 iOS 처리 국가·보유기간은 앱 코드에서 특정되지 않습니다.</li>
@@ -145,6 +148,7 @@ const PrivacyPolicy = ({ onBack, isDarkMode }) => {
             Google Forms는 사용자가 등록한 양식별로 작성자와 데이터 저장 설정이 달라집니다. 로그인 사용자가 등록한 양식 링크와 캠프명, 자동 입력에 필요한 문항·연결 정보는 다른 로그인 사용자도 조회할 수 있는 공용 양식 메타데이터로 Supabase에 저장됩니다. 분석 시도별 이메일·오류 접수 내역과 새 개인 채번 이력은 Supabase에 저장하지 않습니다. 다만 채번 요청을 열 때 운송장/주문번호·기사 아이디·수량·캠프 값이 사전 입력 URL 매개변수로 Google Forms에 전달될 수 있고, 사용자가 제출하면 해당 양식 작성자가 응답을 받습니다.
             Android Geocoder는 기기·제조사별 백엔드 제공자가 달라질 수 있고, iOS 빌드는 Apple의 네트워크 역지오코딩을 사용할 수 있습니다. 실제 처리 국가와 보유기간은 앱 코드에서 특정되지 않습니다.
             Firebase Hosting의 공개 페이지 방문자 IP 및 요청 정보는 Google의 글로벌 인프라에서 악용 방지·이용량 분석 목적으로 처리될 수 있습니다.
+            Google·Kakao OAuth 제공자의 구체적인 데이터 수신 법인·처리 국가와 Kakao 로그인 연동에서 활성화된 동의 항목은 각 개발자 콘솔의 실제 설정을 기준으로 확인해야 합니다. 카카오 연결 해제 웹훅의 실제 실행 위치와 로그 보유기간도 운영 설정에서 별도 확인해야 합니다.
             기상청 요청은 기기에서 계산한 격자 좌표(nx, ny)와 예보 기준 시각을 사용하며, 현재 코드에서는 원시 위도·경도를 기상청 API에 보내지 않습니다.
             Supabase Edge 실행 리전, Supabase 로그 보유기간, Google Forms 양식별 수령자·보유기간, Android Geocoder 실제 백엔드, Google/Firebase의 개별 수령 법인·처리국가 및 이전 거부 방법은 추가 확인이 필요합니다.
           </p>
