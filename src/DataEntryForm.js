@@ -176,7 +176,7 @@ const DataEntryForm = ({
 }) => {
     const navigate = useNavigate();
 
-    const { saveEntry, deleteEntry } = useDelivery();
+    const { saveEntry, saveEntriesBatch, deleteEntry, deleteEntries } = useDelivery();
     const [selectedExtraKeys, setSelectedExtraKeys] = useState([]);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [selectedItemPrices, setSelectedItemPrices] = useState({});
@@ -426,9 +426,16 @@ const DataEntryForm = ({
         window.history.back(); // 뒤로가기 연동
     }, []);
 
-    const handleInstallmentApply = (entriesToSave) => {
-        entriesToSave.forEach(entry => saveEntry(entry));
-        window.history.back(); // 저장 후 자동으로 닫기 (지출 탭 유지)
+    const handleInstallmentApply = async (entriesToSave) => {
+        const result = await saveEntriesBatch(entriesToSave);
+        if (!result?.success) {
+            alert(result?.message || '일정 저장에 실패했습니다.');
+            return;
+        }
+        if (!result.synced && result.message) {
+            alert(`${result.count}건은 기기에 저장했습니다. ${result.message}`);
+        }
+        window.history.back(); // 회차 일괄 저장이 끝난 뒤 닫기
     };
 
 
@@ -678,17 +685,15 @@ if (viewMode === 'installment') return (
             entries={entries}
             isDarkMode={isDarkMode}
             onBack={() => window.history.back()}
-            onDeleteEntries={(entriesToDelete) => {
-                // ✨ 진짜 삭제 로직: 전달받은 삭제 목록을 하나씩 돌면서 모두 지워줍니다!
-                entriesToDelete.forEach(entry => {
-                    if (entry.id) {
-                        deleteEntry(entry.id);
-                    }
-                });
-                
-                // 삭제 완료 후 안내 및 화면 복귀
-                alert(`${entriesToDelete.length}건의 일정이 성공적으로 삭제되었습니다.`);
-                           }}
+            onDeleteEntries={async (entriesToDelete) => {
+                const result = await deleteEntries(entriesToDelete.map(entry => entry.id));
+                if (!result.success) {
+                    alert(result.message || '일정 삭제에 실패했습니다. 다시 시도해주세요.');
+                    return result;
+                }
+                alert(`${result.deletedCount}건의 일정이 성공적으로 삭제되었습니다.`);
+                return result;
+            }}
         />
     );
     
