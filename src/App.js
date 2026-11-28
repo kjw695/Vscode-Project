@@ -2084,15 +2084,20 @@ function InstallmentPageWrapper() {
     const navigate = useNavigate();
     const location = useLocation();
     const { expenseConfig, isDarkMode } = location.state || {};
-    const { saveEntry } = useDelivery(); 
-
-    // InstallmentPage가 여러 개의 데이터를 만들어서 보내주면, 여기서 한 번에 저장합니다!
-    const handleApply = (entriesToSave) => {
-        entriesToSave.forEach(entry => {
-            saveEntry(entry);
-        });
+    const { saveEntriesBatch } = useDelivery(); 
+     
+    // InstallmentPage가 생성한 회차 전체를 한 번에 저장합니다.
+    const handleApply = async (entriesToSave) => {
+        const result = await saveEntriesBatch(entriesToSave);
+        if (!result?.success) {
+            alert(result?.message || '일정 저장에 실패했습니다.');
+            return;
+        }
+        if (!result.synced && result.message) {
+            alert(`${result.count}건은 기기에 저장했습니다. ${result.message}`);
+        }
         triggerHaptic('success');
-        navigate(-1); // 다 저장하고 뒤로가기
+        navigate(-1);
     };
 
     return (
