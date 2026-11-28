@@ -474,12 +474,27 @@ export function DeliveryProvider({ children }) {
 
             const idMap = new Map(newEntries.map((entry, index) => [entry.id, matchedRows[index].id]));
             setEntries(prev => {
+                if (currentOwnerRef.current !== user.id) {
+                    const accountKey = getDeliveryEntriesStorageKey(user.id);
+                    let accountEntries = [];
+                    try {
+                        accountEntries = JSON.parse(localStorage.getItem(accountKey) || '[]');
+                    } catch (storageError) {
+                        console.warn('[Delivery] 일괄 저장 후 계정 데이터 확인 실패:', storageError);
+                    }
+                    const updatedAccountEntries = accountEntries.map(entry => idMap.has(entry.id)
+                        ? { ...entry, id: idMap.get(entry.id), isSynced: true }
+                        : entry
+                    );
+                    syncToStorage(updatedAccountEntries, user.id);
+                    return prev;
+                }
                 const nextEntries = prev.map(entry => idMap.has(entry.id)
                     ? { ...entry, id: idMap.get(entry.id), isSynced: true }
                     : entry
                 );
                 syncToStorage(nextEntries, user.id);
-                return currentOwnerRef.current === user.id ? nextEntries : prev;
+                return nextEntries;
             });
 
             return { success: true, synced: true, savedLocally: true, count: newEntries.length };
