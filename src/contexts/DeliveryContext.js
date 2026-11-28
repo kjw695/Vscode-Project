@@ -275,8 +275,14 @@ export function DeliveryProvider({ children }) {
             const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
 
             let res;
-            if (isLocalId) {
-                // 1. 임시 ID면 insert로 서버에 넣고 '진짜 숫자 번호' 발급받기
+            if (isLocalId && entry.groupId) {
+                // 할부 회차는 (사용자+묶음+날짜) 고유키로 재전송 중복을 방지합니다.
+                res = await supabase.from('entries')
+                    .upsert(payload, { onConflict: 'user_id,group_id,date' })
+                    .select()
+                    .single();
+            } else if (isLocalId) {
+                // 일반 임시 ID는 기존처럼 새 행으로 등록합니다.
                 res = await supabase.from('entries').insert(payload).select().single();
             } else {
                 // 2. 원래 있던 데이터면 기존 번호 그대로 update(수정) 하기
@@ -440,7 +446,7 @@ export function DeliveryProvider({ children }) {
 
             const { data, error } = await supabase
                 .from('entries')
-                .insert(payload)
+                .upsert(payload, { onConflict: 'user_id,group_id,date' })
                 .select('id, date, group_id');
 
             if (error) {
@@ -632,7 +638,12 @@ export function DeliveryProvider({ children }) {
                 const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
                 
                 let res;
-                if (isLocalId) {
+                if (isLocalId && entry.groupId) {
+                    res = await supabase.from('entries')
+                        .upsert(payload, { onConflict: 'user_id,group_id,date' })
+                        .select()
+                        .single();
+                } else if (isLocalId) {
                     res = await supabase.from('entries').insert(payload).select().single();
                 } else {
                     res = await supabase.from('entries').update(payload).eq('id', entry.id).select().single();
