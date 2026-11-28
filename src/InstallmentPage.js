@@ -164,8 +164,15 @@ const [memo, setMemo] = useState('');
 
         if (isCustomDays) {
             if (selectedDays.length === 0) return []; 
-            const endDate = new Date(start);
-            endDate.setMonth(endDate.getMonth() + durationMonths);
+            const endMonthIndex = start.getMonth() + durationMonths;
+            const endYear = start.getFullYear() + Math.floor(endMonthIndex / 12);
+            const normalizedEndMonth = endMonthIndex % 12;
+            const endDay = Math.min(
+                start.getDate(),
+                new Date(endYear, normalizedEndMonth + 1, 0).getDate()
+            );
+            // 월말(29~31일)에서도 실제 달력 기준으로 기간 종료일을 계산합니다.
+            const endDate = new Date(endYear, normalizedEndMonth, endDay);
             let d = new Date(start);
             let maxSafe = 4000;
 
@@ -195,8 +202,9 @@ const [memo, setMemo] = useState('');
     };
 
     const previewDates = useMemo(() => {
-        if (!startDate || Number(months) < 1) return [];
-        return calculateDates(startDate, Number(months));
+        const duration = Number(months);
+        if (!startDate || !Number.isInteger(duration) || duration < 1 || duration > 120) return [];
+        return calculateDates(startDate, duration);
     }, [startDate, months, isCustomDays, selectedDays]);
 
     const totalAmount = useMemo(() => {
@@ -206,11 +214,20 @@ const [memo, setMemo] = useState('');
 
   const handleSubmit = () => {
         if (!selectedExpense) return alert('지출 항목을 선택해주세요.');
-        if (!monthlyAmount || Number(monthlyAmount) <= 0) return alert('결제할 금액을 입력해주세요.');
-        if (!months || Number(months) < 1) return alert('기간은 1개월 이상이어야 합니다.');
+        const amount = Number(monthlyAmount);
+        if (!monthlyAmount || !Number.isFinite(amount) || amount <= 0) return alert('결제할 금액을 올바르게 입력해주세요.');
+        const duration = Number(months);
+        if (!Number.isInteger(duration) || duration < 1 || duration > 120) {
+            return alert('기간은 1개월부터 120개월까지 정수로 입력해주세요.');
+        }
+        const [startYear, startMonth, startDay] = startDate.split('-').map(Number);
+        const validStartDate = startYear && startMonth >= 1 && startMonth <= 12 &&
+            startDay >= 1 && startDay <= new Date(startYear, startMonth, 0).getDate();
+        if (!validStartDate) return alert('결제 시작일을 올바르게 선택해주세요.');
         if (isCustomDays && selectedDays.length === 0) return alert('반복할 요일을 하나 이상 선택해주세요.');
 
-        const dates = previewDates; 
+        const dates = previewDates;
+        if (dates.length === 0) return alert('등록할 결제 일정이 없습니다. 기간과 요일을 확인해주세요.'); 
         
         // ✨ 안전장치 추가: 2건 이상 생성될 때 사용자에게 한 번 더 확인을 받습니다!
         if (dates.length > 1) {
@@ -344,11 +361,11 @@ const [memo, setMemo] = useState('');
                     {/* 왼쪽: 매월 결제액 */}
                     <div className="space-y-2">
                         <label className="flex items-center text-base sm:text-lg font-bold text-gray-500 dark:text-gray-400 tracking-tighter">
-                            <CreditCard size={18} className="mr-1 flex-shrink-0"/> 매월 결제액
+                            <CreditCard size={18} className="mr-1 flex-shrink-0"/> {isCustomDays ? '회당 결제액' : '매월 결제액'}
                         </label>
                         <div>
                             <div className="relative">
-                                <input type="number" inputMode="numeric" pattern="[0-9]*" value={monthlyAmount} onChange={(e) => setMonthlyAmount(e.target.value)} placeholder="0"className={`${inputClasses} h-[50px] !py-0 pl-2 pr-8 text-right font-bold text-[clamp(12px,4cqw,18px)] tracking-tighter`} />
+                                <input type="number" inputMode="numeric" pattern="[0-9]*" min="1" step="1" value={monthlyAmount} onChange={(e) => setMonthlyAmount(e.target.value)} placeholder="0"className={`${inputClasses} h-[50px] !py-0 pl-2 pr-8 text-right font-bold text-[clamp(12px,4cqw,18px)] tracking-tighter`} />
                                 <span className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 font-bold text-base sm:text-lg">원</span>
                             </div>
                             <div className="h-5 text-right text-sm font-bold mt-1 pr-4 text-blue-600 dark:text-blue-400 tracking-tighter">
@@ -385,7 +402,7 @@ const [memo, setMemo] = useState('');
                                     pattern="[0-9]*" 
                                     value={months} 
                                     onChange={(e) => setMonths(e.target.value)} 
-                                    min="1" max="120" 
+                                    min="1" max="120" step="1" 
                                    className={`${inputClasses} h-[50px] !py-0 px-2 pr-[75px] text-right font-bold text-[clamp(12px,4cqw,18px)] tracking-tighter select-none [-webkit-touch-callout:none]`}
                                     onContextMenu={(e) => e.preventDefault()}
                                 />
