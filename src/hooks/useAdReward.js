@@ -70,7 +70,7 @@ export const useAdReward = ({
                             adId: Capacitor.getPlatform() === 'android' 
                                 ? 'ca-app-pub-9892155087017006/6106659870'  
                                 : 'ca-app-pub-3940256099942544/1712480198', 
-                            isTesting: true 
+                            isTesting: false 
                         });
 
                         setIsLoading(false); 
