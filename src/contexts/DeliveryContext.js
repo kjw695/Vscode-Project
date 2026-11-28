@@ -42,6 +42,7 @@ const toClientFormat = (row, userId) => ({
     round: row.round,
     memo: row.memo,
     customItems: row.custom_items || [],
+    groupId: row.group_id || undefined,
     isEdited: row.is_edited,
     timestamp: row.created_at,
     isSynced: true // DB에서 가져온 건 무조건 전송 성공한 데이터!
@@ -159,7 +160,35 @@ export function DeliveryProvider({ children }) {
                             console.warn('기존 휴무 자동 취소 확인 실패:', cleanupError);
                         }
 
-                        const parsedDbData = effectiveDbData.map(row => toClientFormat(row, user.id));
+                        const cachedGroupIds = new Map(
+                            effectiveLocalData
+                                .filter(entry => entry.groupId)
+                                .map(entry => [String(entry.id), entry.groupId])
+                        );
+                        const recoveredGroupIds = [];
+                        const parsedDbData = effectiveDbData.map(row => {
+                            const parsed = toClientFormat(row, user.id);
+                            const cachedGroupId = cachedGroupIds.get(String(row.id));
+                            if (!parsed.groupId && cachedGroupId) {
+                                parsed.groupId = cachedGroupId;
+                                recoveredGroupIds.push({ id: row.id, groupId: cachedGroupId });
+                            }
+                            return parsed;
+                        });
+
+                        // 기존 기기 캐시에만 남아 있던 묶음 ID도 서버에 보존합니다.
+                        if (recoveredGroupIds.length > 0) {
+                            await Promise.all(recoveredGroupIds.map(async item => {
+                                const { error: groupSaveError } = await supabase
+                                    .from('entries')
+                                    .update({ group_id: item.groupId })
+                                    .eq('id', item.id)
+                                    .eq('user_id', user.id);
+                                if (groupSaveError) {
+                                    console.warn('기존 할부 묶음 정보 서버 복구 실패:', groupSaveError);
+                                }
+                            }));
+                        }
 
                         // 3. 서버 데이터와 기기의 '미전송(isSynced: false)' 데이터를 하나로 합치기
                         const unsyncedLocal = effectiveLocalData.filter(e => e.ownerId === user.id && e.isSynced === false);
@@ -238,6 +267,7 @@ export function DeliveryProvider({ children }) {
                 user_id: user.id, date: entry.date, type: entry.type,
                 unit_price: Number(entry.unitPrice) || 0, round: Number(entry.round) || 0,
                 memo: entry.memo || null, custom_items: entry.customItems || [],
+                group_id: entry.groupId || null,
                 is_edited: entry.isEdited, created_at: entry.timestamp
             };
 
@@ -347,6 +377,123 @@ export function DeliveryProvider({ children }) {
             throw error; 
         }
     }, [isLoggedIn, user, sendToSupabase, syncToStorage]);
+
+
+    // 할부/정기결제처럼 여러 회차를 한 번에 등록하는 전용 저장 함수
+    // 로컬에는 한 번에 저장하고, 서버에는 단일 INSERT 요청으로 전송합니다.
+    const saveEntriesBatch = useCallback(async (entriesData) => {
+        if (!Array.isArray(entriesData) || entriesData.length === 0) {
+            return { success: false, message: '저장할 일정이 없습니다.' };
+        }
+
+        const ownerId = isLoggedIn && user?.id ? user.id : null;
+        const baseTime = Date.now();
+        const newEntries = entriesData.map((entryData, index) => {
+            const prefix = entryData.type === 'income' ? 's' : 'z';
+            const nextNum = entryData.type === 'income' ? ++lastSRef.current : ++lastZRef.current;
+            return {
+                ...entryData,
+                id: entryData.id || `${prefix}${nextNum}_${baseTime + index}`,
+                ownerId,
+                timestamp: new Date(baseTime + index).toISOString(),
+                isEdited: !!entryData.id,
+                isSynced: false
+            };
+        });
+
+        // 회차 전체를 기기에 먼저 기록해 네트워크 오류에도 일정이 사라지지 않게 합니다.
+        setEntries(prev => {
+            let currentEntries = prev;
+            if (currentOwnerRef.current !== ownerId) {
+                try {
+                    const saved = JSON.parse(localStorage.getItem(getDeliveryEntriesStorageKey(ownerId)) || '[]');
+                    currentEntries = Array.isArray(saved) ? saved : [];
+                } catch (storageError) {
+                    console.warn('[Delivery] 일괄 저장 전 로컬 데이터 읽기 실패:', storageError);
+                    currentEntries = [];
+                }
+            }
+            const nextEntries = [...newEntries, ...currentEntries]
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+            syncToStorage(nextEntries, ownerId);
+            return currentOwnerRef.current === ownerId ? nextEntries : prev;
+        });
+        lastSaveTimeRef.current = Date.now();
+
+        if (!isLoggedIn || !user?.id) {
+            return { success: true, synced: false, savedLocally: true, count: newEntries.length };
+        }
+
+        try {
+            const payload = newEntries.map(entry => ({
+                user_id: user.id,
+                date: entry.date,
+                type: entry.type,
+                unit_price: Number(entry.unitPrice) || 0,
+                round: Number(entry.round) || 0,
+                memo: entry.memo || null,
+                custom_items: entry.customItems || [],
+                group_id: entry.groupId || null,
+                is_edited: entry.isEdited,
+                created_at: entry.timestamp
+            }));
+
+            const { data, error } = await supabase
+                .from('entries')
+                .insert(payload)
+                .select('id, date, group_id');
+
+            if (error) {
+                console.warn('할부 일정 서버 일괄 저장 실패. 로컬 대기열을 유지합니다:', error);
+                return {
+                    success: true,
+                    synced: false,
+                    savedLocally: true,
+                    count: newEntries.length,
+                    message: '기기에는 저장했지만 서버 전송은 대기 중입니다.'
+                };
+            }
+
+            const serverRows = new Map(
+                (data || []).map(row => [`${row.group_id}|${row.date}`, row])
+            );
+            const matchedRows = newEntries.map(entry =>
+                serverRows.get(`${entry.groupId || ''}|${entry.date}`)
+            );
+
+            if (matchedRows.some(row => !row) || matchedRows.length !== newEntries.length) {
+                console.error('할부 일괄 저장 응답의 회차 매칭이 일치하지 않습니다.', data);
+                return {
+                    success: true,
+                    synced: false,
+                    savedLocally: true,
+                    count: newEntries.length,
+                    message: '기기 저장은 완료했지만 서버 응답 확인이 필요합니다.'
+                };
+            }
+
+            const idMap = new Map(newEntries.map((entry, index) => [entry.id, matchedRows[index].id]));
+            setEntries(prev => {
+                const nextEntries = prev.map(entry => idMap.has(entry.id)
+                    ? { ...entry, id: idMap.get(entry.id), isSynced: true }
+                    : entry
+                );
+                syncToStorage(nextEntries, user.id);
+                return currentOwnerRef.current === user.id ? nextEntries : prev;
+            });
+
+            return { success: true, synced: true, savedLocally: true, count: newEntries.length };
+        } catch (error) {
+            console.warn('할부 일정 서버 일괄 저장 중 통신 오류. 로컬 대기열을 유지합니다:', error);
+            return {
+                success: true,
+                synced: false,
+                savedLocally: true,
+                count: newEntries.length,
+                message: '기기에는 저장했지만 서버 전송은 대기 중입니다.'
+            };
+        }
+    }, [isLoggedIn, user, syncToStorage]);
 
     // 로그인 계정으로 게스트 장부를 선택 가져오기 합니다.
     // 계정 로컬 저장소에 먼저 기록하고, 서버 전송 실패 시에도 미전송 대기열을 유지합니다.
@@ -463,6 +610,7 @@ export function DeliveryProvider({ children }) {
                     user_id: user.id, date: entry.date, type: entry.type,
                     unit_price: Number(entry.unitPrice) || 0, round: Number(entry.round) || 0,
                     memo: entry.memo || null, custom_items: entry.customItems || [],
+                    group_id: entry.groupId || null,
                     is_edited: entry.isEdited, created_at: entry.timestamp
                 };
 
@@ -574,11 +722,65 @@ export function DeliveryProvider({ children }) {
         } finally { setIsLoading(false); }
     }, [isLoggedIn, user, entries, syncToStorage]);
 
+
+    const deleteEntries = useCallback(async (ids) => {
+        const uniqueIds = [...new Set((ids || []).filter(Boolean))];
+        if (uniqueIds.length === 0) return { success: true, deletedCount: 0 };
+
+        const isLocalId = id => String(id).startsWith('s') || String(id).startsWith('z');
+        const serverIds = uniqueIds.filter(id => !isLocalId(id));
+
+        try {
+            if (isLoggedIn && user && serverIds.length > 0) {
+                const { data, error } = await supabase
+                    .from('entries')
+                    .delete()
+                    .eq('user_id', user.id)
+                    .in('id', serverIds)
+                    .select('id');
+
+                if (error) throw error;
+                const deletedIds = new Set((data || []).map(row => String(row.id)));
+                const missingIds = serverIds.filter(id => !deletedIds.has(String(id)));
+                if (missingIds.length > 0) {
+                    throw new Error(`${missingIds.length}건의 서버 삭제 여부를 확인하지 못했습니다. 목록은 유지했습니다.`);
+                }
+            }
+
+            setEntries(prev => {
+                const filtered = prev.filter(entry => !uniqueIds.some(id => String(id) === String(entry.id)));
+                const ownerId = isLoggedIn && user ? user.id : null;
+                if (currentOwnerRef.current === ownerId) {
+                    syncToStorage(filtered, ownerId);
+                    return filtered;
+                }
+                const accountKey = getDeliveryEntriesStorageKey(ownerId);
+                try {
+                    const saved = JSON.parse(localStorage.getItem(accountKey) || '[]');
+                    syncToStorage(saved.filter(entry => !uniqueIds.some(id => String(id) === String(entry.id))), ownerId);
+                } catch (storageError) {
+                    console.warn('[Delivery] 일괄 삭제 후 로컬 저장 실패:', storageError);
+                }
+                return prev;
+            });
+
+            return { success: true, deletedCount: uniqueIds.length };
+        } catch (error) {
+            console.error('할부 일정 일괄 삭제 실패:', error);
+            return { success: false, deletedCount: 0, message: error?.message || '삭제에 실패했습니다.' };
+        }
+    }, [isLoggedIn, user, syncToStorage]);
+
     const deleteEntry = useCallback(async (id) => {
         setIsLoading(true);
         try {
             if (isLoggedIn && user) {
-                await supabase.from('entries').delete().eq('id', id).eq('user_id', user.id);
+                const isLocalId = String(id).startsWith('s') || String(id).startsWith('z');
+                if (!isLocalId) {
+                    const { data, error } = await supabase.from('entries').delete().eq('id', id).eq('user_id', user.id).select('id');
+                    if (error) throw error;
+                    if (!data || data.length === 0) throw new Error('서버에서 삭제된 항목을 확인하지 못했습니다.');
+                }
                 setEntries(prev => {
                     if (currentOwnerRef.current !== user.id) return prev;
                     const filtered = prev.filter(e => e.id !== id);
@@ -660,10 +862,10 @@ export function DeliveryProvider({ children }) {
     }, [isKoreanSystem, visibleEntries]);
 
     const memoizedValue = useMemo(() => ({
-        entries: visibleEntries, saveEntry, deleteEntry, clearAllEntries, deletePersonalData, importStrictly, importGuestEntries, getExportData,
+        entries: visibleEntries, saveEntry, saveEntriesBatch, deleteEntry, deleteEntries, clearAllEntries, deletePersonalData, importStrictly, importGuestEntries, getExportData,
         isLoading: isLoading || !isCurrentOwnerLoaded, isDataLoaded: visibleIsDataLoaded,
         syncPendingData, pendingSyncCount // ✨ 미전송 처리용 신규 무기 장착
-    }), [visibleEntries, saveEntry, deleteEntry, clearAllEntries, deletePersonalData, importStrictly, importGuestEntries, getExportData, isLoading, isCurrentOwnerLoaded, visibleIsDataLoaded, syncPendingData, pendingSyncCount]); 
+    }), [visibleEntries, saveEntry, saveEntriesBatch, deleteEntry, deleteEntries, clearAllEntries, deletePersonalData, importStrictly, importGuestEntries, getExportData, isLoading, isCurrentOwnerLoaded, visibleIsDataLoaded, syncPendingData, pendingSyncCount]); 
 
     return (
         <DeliveryContext.Provider value={memoizedValue}>
