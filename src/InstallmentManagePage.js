@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronLeft, Trash2, Calendar, CreditCard, AlertCircle, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ListChecks, Calendar, CreditCard, AlertCircle, ChevronRight, CheckCircle2 } from 'lucide-react';
 
 const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntries }) => {
     const [deleteModal, setDeleteModal] = useState(null); // { group: object, isOpen: boolean }
     const [activeTab, setActiveTab] = useState('progress'); // ✨ 탭 상태 추가 ('progress' | 'completed')
     const [selectedEntryIds, setSelectedEntryIds] = useState([]);
     const [isDeletingEntries, setIsDeletingEntries] = useState(false);
+    const [deleteSuccess, setDeleteSuccess] = useState(null);
 
     // 오늘 날짜 구하기 (과거/미래 구분용)
     const getTodayStr = () => {
@@ -91,6 +92,10 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
             if (result?.success === false) return;
             setSelectedEntryIds([]);
             setDeleteModal(null);
+            setDeleteSuccess({
+                count: result?.deletedCount ?? entriesToDelete.length,
+                groupTitle: deleteModal.group.title
+            });
         } catch (error) {
             alert(error?.message || '일정 삭제에 실패했습니다. 다시 시도해주세요.');
         } finally {
@@ -164,14 +169,17 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
                                         </p>
                                     </div>
                                 </div>
-                                <button 
+                                <button
+                                    type="button"
                                     onClick={() => {
                                         setSelectedEntryIds([]);
                                         setDeleteModal({ isOpen: true, group, mode: 'actions' });
                                     }}
-                                    className={`p-2 rounded-lg transition-colors ${isDarkMode ? 'hover:bg-gray-700 text-gray-400' : 'hover:bg-red-50 text-gray-400 hover:text-red-500'}`}
+                                    aria-label={`${group.title} 관리`}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold transition-colors border ${isDarkMode ? 'border-gray-600 bg-gray-700/70 text-gray-200 hover:bg-gray-700' : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'}`}
                                 >
-                                    <Trash2 size={18} />
+                                    <ListChecks size={17} strokeWidth={2.2} />
+                                    <span>관리</span>
                                 </button>
                             </div>
 
@@ -336,6 +344,44 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
                                 </button>
                             </div>
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* 삭제 완료 안내 팝업 */}
+            {deleteSuccess && (
+                <div
+                    className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-5 animate-in fade-in duration-200"
+                    onClick={() => setDeleteSuccess(null)}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="installment-delete-success-title"
+                        className={`w-full max-w-xs rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 duration-200 ${isDarkMode ? 'bg-gray-800 border border-gray-700 text-gray-100' : 'bg-white text-gray-900'}`}
+                        onClick={event => event.stopPropagation()}
+                    >
+                        <div className="flex flex-col items-center text-center">
+                            <div className={`w-[68px] h-[68px] rounded-full flex items-center justify-center mb-4 ${isDarkMode ? 'bg-emerald-900/30 text-emerald-400' : 'bg-emerald-50 text-emerald-600'}`}>
+                                <CheckCircle2 size={38} strokeWidth={2.2} />
+                            </div>
+                            <h3 id="installment-delete-success-title" className="text-xl font-extrabold tracking-tight">
+                                삭제 완료
+                            </h3>
+                            <p className={`mt-2 text-sm leading-relaxed ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                                <span className="font-bold">{deleteSuccess.groupTitle}</span>
+                                <br />
+                                <span className="font-extrabold text-emerald-600 dark:text-emerald-400">{deleteSuccess.count}건</span>의 일정이 삭제되었습니다.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => setDeleteSuccess(null)}
+                                autoFocus
+                                className="w-full mt-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm transition-colors"
+                            >
+                                확인
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}
