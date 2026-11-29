@@ -267,7 +267,7 @@ export function DeliveryProvider({ children }) {
                 user_id: user.id, date: entry.date, type: entry.type,
                 unit_price: Number(entry.unitPrice) || 0, round: Number(entry.round) || 0,
                 memo: entry.memo || null, custom_items: entry.customItems || [],
-                group_id: entry.groupId || null,
+                ...(entry.groupId ? { group_id: entry.groupId } : {}),
                 is_edited: entry.isEdited, created_at: entry.timestamp
             };
 
@@ -631,7 +631,7 @@ export function DeliveryProvider({ children }) {
                     user_id: user.id, date: entry.date, type: entry.type,
                     unit_price: Number(entry.unitPrice) || 0, round: Number(entry.round) || 0,
                     memo: entry.memo || null, custom_items: entry.customItems || [],
-                    group_id: entry.groupId || null,
+                    ...(entry.groupId ? { group_id: entry.groupId } : {}),
                     is_edited: entry.isEdited, created_at: entry.timestamp
                 };
 
