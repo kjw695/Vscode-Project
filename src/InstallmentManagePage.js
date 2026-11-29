@@ -238,6 +238,10 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
                                             const entryId = String(entry.id);
                                             const isChecked = selectedEntryIds.includes(entryId);
                                             const amount = Number(entry.customItems?.[0]?.amount) || 0;
+                                            const occurrence = String(entry.memo || '').match(/\\((\\d+)\\/(\\d+)회차\\)$/);
+                                            const occurrenceLabel = occurrence
+                                                ? `${occurrence[1]}회차 (전체 ${occurrence[2]}회)`
+                                                : `${index + 1}회차`;
                                             return (
                                                 <label
                                                     key={entryId}
@@ -254,7 +258,7 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
                                                         className="h-5 w-5 accent-red-500"
                                                     />
                                                     <span className="flex-1 text-left">
-                                                        <span className="block text-sm font-bold">{index + 1}회차</span>
+                                                        <span className="block text-sm font-bold">{occurrenceLabel}</span>
                                                         <span className="block text-xs text-gray-500">{entry.date}</span>
                                                     </span>
                                                     <span className="text-sm font-bold tabular-nums">{amount.toLocaleString()}원</span>
