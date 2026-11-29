@@ -387,7 +387,7 @@ export function DeliveryProvider({ children }) {
 
     // 할부/정기결제처럼 여러 회차를 한 번에 등록하는 전용 저장 함수
     // 로컬에는 한 번에 저장하고, 서버에는 단일 INSERT 요청으로 전송합니다.
-    const saveEntriesBatch = useCallback(async (entriesData) => {
+    const saveInstallmentEntriesBatch = useCallback(async (entriesData) => {
         if (!Array.isArray(entriesData) || entriesData.length === 0) {
             return { success: false, message: '저장할 일정이 없습니다.' };
         }
@@ -749,7 +749,7 @@ export function DeliveryProvider({ children }) {
     }, [isLoggedIn, user, entries, syncToStorage]);
 
 
-    const deleteEntries = useCallback(async (ids) => {
+    const deleteInstallmentEntries = useCallback(async (ids) => {
         const uniqueIds = [...new Set((ids || []).filter(Boolean))];
         if (uniqueIds.length === 0) return { success: true, deletedCount: 0 };
 
@@ -801,12 +801,7 @@ export function DeliveryProvider({ children }) {
         setIsLoading(true);
         try {
             if (isLoggedIn && user) {
-                const isLocalId = String(id).startsWith('s') || String(id).startsWith('z');
-                if (!isLocalId) {
-                    const { data, error } = await supabase.from('entries').delete().eq('id', id).eq('user_id', user.id).select('id');
-                    if (error) throw error;
-                    if (!data || data.length === 0) throw new Error('서버에서 삭제된 항목을 확인하지 못했습니다.');
-                }
+                await supabase.from('entries').delete().eq('id', id).eq('user_id', user.id);
                 setEntries(prev => {
                     if (currentOwnerRef.current !== user.id) return prev;
                     const filtered = prev.filter(e => e.id !== id);
@@ -888,10 +883,10 @@ export function DeliveryProvider({ children }) {
     }, [isKoreanSystem, visibleEntries]);
 
     const memoizedValue = useMemo(() => ({
-        entries: visibleEntries, saveEntry, saveEntriesBatch, deleteEntry, deleteEntries, clearAllEntries, deletePersonalData, importStrictly, importGuestEntries, getExportData,
+        entries: visibleEntries, saveEntry, saveInstallmentEntriesBatch, deleteEntry, deleteInstallmentEntries, clearAllEntries, deletePersonalData, importStrictly, importGuestEntries, getExportData,
         isLoading: isLoading || !isCurrentOwnerLoaded, isDataLoaded: visibleIsDataLoaded,
         syncPendingData, pendingSyncCount // ✨ 미전송 처리용 신규 무기 장착
-    }), [visibleEntries, saveEntry, saveEntriesBatch, deleteEntry, deleteEntries, clearAllEntries, deletePersonalData, importStrictly, importGuestEntries, getExportData, isLoading, isCurrentOwnerLoaded, visibleIsDataLoaded, syncPendingData, pendingSyncCount]); 
+    }), [visibleEntries, saveEntry, saveInstallmentEntriesBatch, deleteEntry, deleteInstallmentEntries, clearAllEntries, deletePersonalData, importStrictly, importGuestEntries, getExportData, isLoading, isCurrentOwnerLoaded, visibleIsDataLoaded, syncPendingData, pendingSyncCount]); 
 
     return (
         <DeliveryContext.Provider value={memoizedValue}>
