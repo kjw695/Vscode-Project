@@ -176,7 +176,7 @@ const DataEntryForm = ({
 }) => {
     const navigate = useNavigate();
 
-    const { saveEntry, saveEntriesBatch, deleteEntry, deleteEntries } = useDelivery();
+    const { saveEntry, saveInstallmentEntriesBatch, deleteEntry, deleteInstallmentEntries } = useDelivery();
     const [selectedExtraKeys, setSelectedExtraKeys] = useState([]);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [selectedItemPrices, setSelectedItemPrices] = useState({});
@@ -427,7 +427,7 @@ const DataEntryForm = ({
     }, []);
 
     const handleInstallmentApply = async (entriesToSave) => {
-        const result = await saveEntriesBatch(entriesToSave);
+        const result = await saveInstallmentEntriesBatch(entriesToSave);
         if (!result?.success) {
             alert(result?.message || '일정 저장에 실패했습니다.');
             return result;
@@ -687,7 +687,7 @@ if (viewMode === 'installment') return (
             isDarkMode={isDarkMode}
             onBack={() => window.history.back()}
             onDeleteEntries={async (entriesToDelete) => {
-                const result = await deleteEntries(entriesToDelete.map(entry => entry.id));
+                const result = await deleteInstallmentEntries(entriesToDelete.map(entry => entry.id));
                 if (!result.success) {
                     alert(result.message || '일정 삭제에 실패했습니다. 다시 시도해주세요.');
                     return result;
