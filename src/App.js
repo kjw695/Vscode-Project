@@ -2084,11 +2084,11 @@ function InstallmentPageWrapper() {
     const navigate = useNavigate();
     const location = useLocation();
     const { expenseConfig, isDarkMode } = location.state || {};
-    const { saveEntriesBatch } = useDelivery(); 
+    const { saveInstallmentEntriesBatch } = useDelivery(); 
      
     // InstallmentPage가 생성한 회차 전체를 한 번에 저장합니다.
     const handleApply = async (entriesToSave) => {
-        const result = await saveEntriesBatch(entriesToSave);
+        const result = await saveInstallmentEntriesBatch(entriesToSave);
         if (!result?.success) {
             alert(result?.message || '일정 저장에 실패했습니다.');
             return result;
