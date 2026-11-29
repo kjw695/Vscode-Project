@@ -238,7 +238,7 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
                                             const entryId = String(entry.id);
                                             const isChecked = selectedEntryIds.includes(entryId);
                                             const amount = Number(entry.customItems?.[0]?.amount) || 0;
-                                            const occurrence = String(entry.memo || '').match(/\\((\\d+)\\/(\\d+)회차\\)$/);
+                                            const occurrence = String(entry.memo || '').match(/\((\d+)\/(\d+)회차\)$/);
                                             const occurrenceLabel = occurrence
                                                 ? `${occurrence[1]}회차 (전체 ${occurrence[2]}회)`
                                                 : `${index + 1}회차`;
