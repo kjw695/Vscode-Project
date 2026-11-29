@@ -4,6 +4,8 @@ import { ChevronLeft, Trash2, Calendar, CreditCard, AlertCircle, ChevronRight } 
 const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntries }) => {
     const [deleteModal, setDeleteModal] = useState(null); // { group: object, isOpen: boolean }
     const [activeTab, setActiveTab] = useState('progress'); // ✨ 탭 상태 추가 ('progress' | 'completed')
+    const [selectedEntryIds, setSelectedEntryIds] = useState([]);
+    const [isDeletingEntries, setIsDeletingEntries] = useState(false);
 
     // 오늘 날짜 구하기 (과거/미래 구분용)
     const getTodayStr = () => {
@@ -64,8 +66,8 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
 
     // 삭제 실행 함수
     const handleDelete = async (mode) => {
-        if (!deleteModal?.group) return;
-        
+        if (!deleteModal?.group || isDeletingEntries) return;
+
         const todayStr = getTodayStr();
         let entriesToDelete = [];
 
@@ -73,20 +75,26 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
             entriesToDelete = deleteModal.group.entries;
         } else if (mode === 'future') {
             entriesToDelete = deleteModal.group.entries.filter(e => e.date > todayStr);
+        } else if (mode === 'selected') {
+            const selectedIds = new Set(selectedEntryIds);
+            entriesToDelete = deleteModal.group.entries.filter(entry => selectedIds.has(String(entry.id)));
         }
 
         if (entriesToDelete.length === 0) {
-            alert('삭제할 내역이 없습니다.');
-            setDeleteModal(null);
+            alert(mode === 'selected' ? '삭제할 회차를 선택해주세요.' : '삭제할 내역이 없습니다.');
             return;
         }
 
+        setIsDeletingEntries(true);
         try {
             const result = await onDeleteEntries(entriesToDelete);
             if (result?.success === false) return;
+            setSelectedEntryIds([]);
             setDeleteModal(null);
         } catch (error) {
             alert(error?.message || '일정 삭제에 실패했습니다. 다시 시도해주세요.');
+        } finally {
+            setIsDeletingEntries(false);
         }
     };
 
@@ -157,7 +165,10 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
                                     </div>
                                 </div>
                                 <button 
-                                    onClick={() => setDeleteModal({ isOpen: true, group })}
+                                    onClick={() => {
+                                        setSelectedEntryIds([]);
+                                        setDeleteModal({ isOpen: true, group, mode: 'actions' });
+                                    }}
                                     className={`p-2 rounded-lg transition-colors ${isDarkMode ? 'hover:bg-gray-700 text-gray-400' : 'hover:bg-red-50 text-gray-400 hover:text-red-500'}`}
                                 >
                                     <Trash2 size={18} />
@@ -193,40 +204,134 @@ const InstallmentManagePage = ({ entries = [], isDarkMode, onBack, onDeleteEntri
             {/* 스마트 삭제 팝업 모달 */}
             {deleteModal?.isOpen && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-5 animate-in fade-in duration-200" onClick={() => setDeleteModal(null)}>
-                    <div className={`w-full max-w-sm p-6 rounded-3xl shadow-2xl animate-in zoom-in-95 duration-200 ${isDarkMode ? 'bg-gray-800 border border-gray-700' : 'bg-white'}`} onClick={e => e.stopPropagation()}>
-                        <div className="flex flex-col items-center text-center space-y-4">
-                            <div className="w-16 h-16 rounded-full flex items-center justify-center mb-1 bg-red-100 dark:bg-red-900/30 text-red-500">
-                                <AlertCircle size={32} />
+                    <div className={`w-full max-w-sm max-h-[85vh] overflow-hidden rounded-3xl shadow-2xl animate-in zoom-in-95 duration-200 ${isDarkMode ? 'bg-gray-800 border border-gray-700' : 'bg-white'}`} onClick={e => e.stopPropagation()}>
+                        {deleteModal.mode === 'select' ? (
+                            <div className="flex max-h-[85vh] flex-col p-5">
+                                <div className="text-center space-y-1 mb-3">
+                                    <h3 className="text-lg font-extrabold">회차 선택 삭제</h3>
+                                    <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                                        [{deleteModal.group.title}]에서 삭제할 회차만 선택하세요.
+                                    </p>
+                                </div>
+
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="text-xs font-semibold text-gray-500">
+                                        {selectedEntryIds.length}회차 선택됨 / 총 {deleteModal.group.entries.length}회차
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const allIds = deleteModal.group.entries.map(entry => String(entry.id));
+                                            const allSelected = allIds.every(id => selectedEntryIds.includes(id));
+                                            setSelectedEntryIds(allSelected ? [] : allIds);
+                                        }}
+                                        className="text-sm font-bold text-blue-500"
+                                    >
+                                        {deleteModal.group.entries.every(entry => selectedEntryIds.includes(String(entry.id))) ? '전체 해제' : '전체 선택'}
+                                    </button>
+                                </div>
+
+                                <div className="flex-1 overflow-y-auto rounded-xl border divide-y dark:divide-gray-700 dark:border-gray-700">
+                                    {[...deleteModal.group.entries]
+                                        .sort((a, b) => new Date(a.date) - new Date(b.date))
+                                        .map((entry, index) => {
+                                            const entryId = String(entry.id);
+                                            const isChecked = selectedEntryIds.includes(entryId);
+                                            const amount = Number(entry.customItems?.[0]?.amount) || 0;
+                                            return (
+                                                <label
+                                                    key={entryId}
+                                                    className={`flex items-center gap-3 px-3 py-3 cursor-pointer ${isChecked ? (isDarkMode ? 'bg-red-900/20' : 'bg-red-50') : ''}`}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={isChecked}
+                                                        onChange={() => setSelectedEntryIds(prev =>
+                                                            prev.includes(entryId)
+                                                                ? prev.filter(id => id !== entryId)
+                                                                : [...prev, entryId]
+                                                        )}
+                                                        className="h-5 w-5 accent-red-500"
+                                                    />
+                                                    <span className="flex-1 text-left">
+                                                        <span className="block text-sm font-bold">{index + 1}회차</span>
+                                                        <span className="block text-xs text-gray-500">{entry.date}</span>
+                                                    </span>
+                                                    <span className="text-sm font-bold tabular-nums">{amount.toLocaleString()}원</span>
+                                                </label>
+                                            );
+                                        })}
+                                </div>
+
+                                <div className="flex gap-2 mt-4">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSelectedEntryIds([]);
+                                            setDeleteModal({ ...deleteModal, mode: 'actions' });
+                                        }}
+                                        disabled={isDeletingEntries}
+                                        className={`flex-1 py-3 rounded-xl font-bold ${isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-100 text-gray-600'}`}
+                                    >
+                                        뒤로
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleDelete('selected')}
+                                        disabled={isDeletingEntries || selectedEntryIds.length === 0}
+                                        className="flex-1 py-3 rounded-xl bg-red-600 text-white font-bold disabled:opacity-50"
+                                    >
+                                        {isDeletingEntries ? '삭제 중...' : `선택한 ${selectedEntryIds.length}건 삭제`}
+                                    </button>
+                                </div>
                             </div>
-                            <h3 className="text-xl font-extrabold tracking-tight">일정 삭제</h3>
-                            <p className={`text-[15px] leading-relaxed ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
-                                <span className="font-bold text-blue-500">[{deleteModal.group.title}]</span> 내역을 삭제합니다.<br/>어떤 방식으로 삭제할까요?
-                            </p>
-                            
-                            <div className="flex flex-col gap-2 w-full mt-4">
-                                <button 
-                                    onClick={() => handleDelete('future')} 
-                                    className={`w-full py-3.5 px-4 rounded-xl font-bold text-left flex justify-between items-center transition-colors border-2 ${isDarkMode ? 'border-blue-900/50 hover:bg-gray-700 bg-gray-700/50' : 'border-blue-100 hover:bg-blue-50 bg-white'}`}
+                        ) : (
+                            <div className="flex flex-col items-center text-center space-y-4 p-6">
+                                <div className="w-16 h-16 rounded-full flex items-center justify-center mb-1 bg-red-100 dark:bg-red-900/30 text-red-500">
+                                    <AlertCircle size={32} />
+                                </div>
+                                <h3 className="text-xl font-extrabold tracking-tight">일정 삭제</h3>
+                                <p className={`text-[15px] leading-relaxed ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                                    <span className="font-bold text-blue-500">[{deleteModal.group.title}]</span> 내역을 삭제합니다.<br/>어떤 방식으로 삭제할까요?
+                                </p>
+
+                                <div className="flex flex-col gap-2 w-full mt-4">
+                                    <button
+                                        onClick={() => setDeleteModal({ ...deleteModal, mode: 'select' })}
+                                        className={`w-full py-3.5 px-4 rounded-xl font-bold text-left flex justify-between items-center transition-colors border-2 ${isDarkMode ? 'border-red-900/50 hover:bg-gray-700 bg-gray-700/50' : 'border-red-100 hover:bg-red-50 bg-white'}`}
+                                    >
+                                        <span className="text-red-500">회차 선택 삭제</span>
+                                        <ChevronRight size={18} className="opacity-50" />
+                                    </button>
+                                    <button
+                                        onClick={() => handleDelete('future')}
+                                        disabled={isDeletingEntries}
+                                        className={`w-full py-3.5 px-4 rounded-xl font-bold text-left flex justify-between items-center transition-colors border-2 ${isDarkMode ? 'border-blue-900/50 hover:bg-gray-700 bg-gray-700/50' : 'border-blue-100 hover:bg-blue-50 bg-white'}`}
+                                    >
+                                        <span className={isDarkMode ? 'text-blue-400' : 'text-blue-600'}>앞으로 남은 일정만 삭제</span>
+                                        <ChevronRight size={18} className="opacity-50" />
+                                    </button>
+                                    <button
+                                        onClick={() => handleDelete('all')}
+                                        disabled={isDeletingEntries}
+                                        className={`w-full py-3.5 px-4 rounded-xl font-bold text-left flex justify-between items-center transition-colors border-2 ${isDarkMode ? 'border-red-900/50 hover:bg-gray-700 bg-gray-700/50' : 'border-red-100 hover:bg-red-50 bg-white'}`}
+                                    >
+                                        <span className="text-red-500">과거 내역 포함 전체 삭제</span>
+                                        <ChevronRight size={18} className="opacity-50" />
+                                    </button>
+                                </div>
+
+                                <button
+                                    onClick={() => {
+                                        setSelectedEntryIds([]);
+                                        setDeleteModal(null);
+                                    }}
+                                    className={`w-full py-3 mt-2 rounded-xl font-bold transition-colors ${isDarkMode ? 'bg-gray-700 text-gray-300 hover:bg-gray-600' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}
                                 >
-                                    <span className={isDarkMode ? 'text-blue-400' : 'text-blue-600'}>앞으로 남은 일정만 삭제</span>
-                                    <ChevronRight size={18} className="opacity-50" />
-                                </button>
-                                <button 
-                                    onClick={() => handleDelete('all')} 
-                                    className={`w-full py-3.5 px-4 rounded-xl font-bold text-left flex justify-between items-center transition-colors border-2 ${isDarkMode ? 'border-red-900/50 hover:bg-gray-700 bg-gray-700/50' : 'border-red-100 hover:bg-red-50 bg-white'}`}
-                                >
-                                    <span className="text-red-500">과거 내역 포함 전체 삭제</span>
-                                    <ChevronRight size={18} className="opacity-50" />
+                                    취소
                                 </button>
                             </div>
-                            
-                            <button 
-                                onClick={() => setDeleteModal(null)} 
-                                className={`w-full py-3 mt-2 rounded-xl font-bold transition-colors ${isDarkMode ? 'bg-gray-700 text-gray-300 hover:bg-gray-600' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}
-                            >
-                                취소
-                            </button>
-                        </div>
+                        )}
                     </div>
                 </div>
             )}
