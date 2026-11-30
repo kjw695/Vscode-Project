@@ -78,14 +78,6 @@ const PeriodSelector = ({
     );
 };
 
-const ComparisonValue = ({ value, isDarkMode, unit = '원' }) => (
-    <span className={'block text-right text-sm font-bold tabular-nums ' + (
-        isDarkMode ? 'text-gray-100' : 'text-gray-900'
-    )}>
-        {formatNumber(value)}{unit}
-    </span>
-);
-
 const getDifferenceText = (currentValue, previousValue) => {
     const difference = (Number(currentValue) || 0) - (Number(previousValue) || 0);
     const sign = difference > 0 ? '+' : '';
