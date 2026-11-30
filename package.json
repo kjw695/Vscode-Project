@@ -53,7 +53,7 @@
     "test": "react-scripts test",
     "eject": "react-scripts eject",
     "licenses": "npm-license-crawler --onlyProd --json public/licenses.json && node scripts/fix-license-metadata.js",
-    "postinstall": "node scripts/fix-gradle.js",
+    "postinstall": "node scripts/fix-gradle.js && patch-package",
     "licenses:fix": "node scripts/fix-license-metadata.js"
   },
   "jest": {
