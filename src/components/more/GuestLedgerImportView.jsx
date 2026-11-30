@@ -41,7 +41,7 @@ const formatWon = (value) => (Number(value) || 0).toLocaleString('ko-KR') + '원
 
 const getEntriesInRange = getGuestEntriesInRange;
 
-function GuestLedgerImportView({ userId, isDarkMode, onBack }) {
+function GuestLedgerImportView({ userId, userEmail, isDarkMode, onBack }) {
     const { importGuestEntries, isDataLoaded } = useDelivery();
     const dark = Boolean(isDarkMode);
     const [guestEntries, setGuestEntries] = useState([]);
@@ -218,7 +218,8 @@ function GuestLedgerImportView({ userId, isDarkMode, onBack }) {
         const idsToImport = selectedEntries.map((entry) => String(entry.id));
         if (!userId || idsToImport.length === 0 || isImporting) return;
 
-        const confirmed = window.confirm(`선택한 게스트 장부 ${idsToImport.length.toLocaleString()}건을 현재 계정으로 가져오시겠습니까?`);
+        const accountLabel = userEmail || userId;
+        const confirmed = window.confirm(`선택한 게스트 장부 ${idsToImport.length.toLocaleString()}건을\n${accountLabel} 계정으로 가져오시겠습니까?\n\n대상 계정이 본인 계정인지 확인해주세요.`);
         if (!confirmed) return;
 
         setIsImporting(true);
@@ -306,6 +307,7 @@ function GuestLedgerImportView({ userId, isDarkMode, onBack }) {
                 </button>
                 <div className="min-w-0 flex-1">
                     <h2 className="text-lg font-black">게스트 장부 가져오기</h2>
+                    <p className={'text-xs ' + (dark ? 'text-slate-400' : 'text-slate-500')}>대상 계정: {userEmail || userId}</p>
                     <p className={'text-xs ' + (dark ? 'text-slate-400' : 'text-slate-500')}>가져올 날짜와 장부를 선택하세요.</p>
                 </div>
                 <span className={'rounded-full px-2.5 py-1 text-xs font-bold ' + (dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600')}>
