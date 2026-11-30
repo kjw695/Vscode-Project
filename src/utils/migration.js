@@ -10,6 +10,7 @@ import {
 } from './accountDataStorage';
 import { GUEST_ENTRIES_STORAGE_KEY, GUEST_ENTRIES_IMPORT_BACKUP_KEY } from './guestLedgerImport';
 import { isDuplicateEntry } from './calculator';
+import { hasUniqueDayOffMarker, isSameUniqueDayOffDate } from './dayOffEntry';
 
 const LEGACY_ENTRIES_KEY = 'deliveryEntries';
 const LEGACY_SETTINGS_KEY = 'appSettings';
@@ -84,6 +85,11 @@ function mergeLegacyEntries(...entryLists) {
 }
 
 function matchesServerRecord(localEntry, serverRow) {
+    // The database permits only one day-off row per account and date.
+    // Restored legacy rows can have a different local ID/timestamp or marker
+    // representation, so use that same database identity before strict matching.
+    if (isSameUniqueDayOffDate(localEntry, serverRow)) return true;
+
     // A server ID alone is not sufficient: compare the record contents as well.
     return String(localEntry.id) === String(serverRow.id) &&
         localEntry.date === serverRow.date &&
@@ -475,10 +481,12 @@ export function importUnclassifiedLegacyDataToAccount(userId) {
             existingLegacyIds.has(String(entry?.id ?? '')) ||
             existingLegacyFingerprints.has(fingerprint);
         const alreadyPresentByContent = current.some((existingEntry) =>
-            isDuplicateEntry(existingEntry, entry)
+            isDuplicateEntry(existingEntry, entry) ||
+            isSameUniqueDayOffDate(existingEntry, entry)
         );
         const alreadyAddedFromThisBucket = imported.some((existingEntry) =>
-            isDuplicateEntry(existingEntry, entry)
+            isDuplicateEntry(existingEntry, entry) ||
+            isSameUniqueDayOffDate(existingEntry, entry)
         );
 
         if (alreadyImportedByLegacyMarker || alreadyPresentByContent || alreadyAddedFromThisBucket) {
