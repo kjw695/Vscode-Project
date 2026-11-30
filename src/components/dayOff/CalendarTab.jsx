@@ -760,7 +760,7 @@ export default function CalendarTab({
         const useCurrentHomeDesign = homeCalendarDesign !== 'classic';
         const isDisplayedDayOff = teamId
             ? (homeDayInfo ? Boolean(homeDayInfo.isDayOff) : dayStatus === 'off')
-            : (isSelected || Boolean(homeDayInfo?.isDayOff));
+            : isSelected;
         const volumeTotal = Number(homeDayInfo?.volumeDisplayTotal ?? homeDayInfo?.volume) || 0;
         const cellBackgroundClass = isActionSelected
             ? (isDarkMode ? 'bg-blue-900/40 ring-1 ring-inset ring-blue-500' : 'bg-blue-50 ring-1 ring-inset ring-blue-500')
