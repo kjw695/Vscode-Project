@@ -34,6 +34,11 @@ if (typeof window !== 'undefined') {
         }
         throw new Error('PDF 바로 열기는 Android 앱에서 이용해주세요.');
     };
+
+    window.__closeDailyInspectionPreview = () => {
+        document.getElementById('daily-inspection-print-frame')?.remove();
+        window.dispatchEvent(new Event('deliverytracker:daily-inspection-preview-close'));
+    };
 }
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -262,7 +267,7 @@ export const printDailyInspectionMonth = (records, year, month) => {
             <button id="daily-inspection-sms-button" class="secondary" type="button" onclick="window.exportDailyInspectionPdf('sms')" disabled>문자 보내기</button>
             <button type="button" class="secondary" onclick="window.adjustDailyInspectionZoom(-0.1)">축소</button>
             <button type="button" class="secondary" onclick="window.adjustDailyInspectionZoom(0.1)">확대</button>
-            <button type="button" class="secondary" onclick="window.parent.document.getElementById('daily-inspection-print-frame')?.remove()">닫기</button>
+            <button type="button" class="secondary" onclick="window.parent.__closeDailyInspectionPreview?.()">닫기</button>
         </div>
         <div class="zoom-hint"><span id="preview-zoom-label">맞춤</span> · 두 손가락으로 벌리거나 모아 확대·축소</div>
         <span id="daily-inspection-print-status" class="print-status" aria-live="polite">PDF 준비 중...</span>
@@ -531,10 +536,12 @@ export const printDailyInspectionMonth = (records, year, month) => {
         background: '#fff'
     });
     document.body.appendChild(frame);
+    window.dispatchEvent(new Event('deliverytracker:daily-inspection-preview-open'));
 
     const previewDocument = frame.contentDocument || frame.contentWindow?.document;
     if (!previewDocument) {
         frame.remove();
+        window.dispatchEvent(new Event('deliverytracker:daily-inspection-preview-close'));
         throw new Error('인쇄 미리보기를 열 수 없습니다. 앱을 최신 버전으로 다시 실행해주세요.');
     }
 
