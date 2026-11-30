@@ -618,6 +618,9 @@ export function DeliveryProvider({ children }) {
    // ✨ [동기화 버튼용] 쌓여있는 미전송 데이터를 한 번에 서버로 올리는 함수 (ID 충돌 해결버전)
     const syncPendingData = useCallback(async () => {
         if (!isLoggedIn || !user?.id) return { success: false, message: '로그인이 필요합니다.' };
+        if (!isDataLoaded || entriesOwnerId !== user.id || currentOwnerRef.current !== user.id) {
+            return { success: false, message: '현재 계정의 장부를 불러온 뒤 다시 시도해주세요.' };
+        }
 
         // Read the account queue at call time so newly attributed legacy rows
         // can be synced immediately without waiting for a React state refresh.
@@ -707,7 +710,7 @@ export function DeliveryProvider({ children }) {
         } finally {
             setIsLoading(false);
         }
-    }, [isLoggedIn, user, syncToStorage]);
+    }, [isLoggedIn, user, isDataLoaded, entriesOwnerId, syncToStorage]);
     const importStrictly = useCallback(async (incomingData) => {
         setIsLoading(true);
         try {
@@ -877,7 +880,13 @@ export function DeliveryProvider({ children }) {
             localStorage.removeItem(getDeliveryEntriesStorageKey(ownerId));
 
             if (ownerId) {
-                cleanupAccountLegacyData(ownerId);
+                try {
+                    cleanupAccountLegacyData(ownerId);
+                } catch (cleanupError) {
+                    // The server-side deletion has already succeeded; keep any
+                    // remaining local backup rows rather than reporting a false delete failure.
+                    console.error('[DeliveryContext] 계정별 미분류 백업 정리 실패:', cleanupError);
+                }
             } else {
                 localStorage.removeItem(GUEST_ENTRIES_STORAGE_KEY);
                 localStorage.removeItem(GUEST_ENTRIES_IMPORT_BACKUP_KEY);
