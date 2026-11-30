@@ -16,6 +16,9 @@ import {
     getUnclassifiedLegacySettings,
     importUnclassifiedLegacyDataToAccount,
     keepUnclassifiedLegacyDataOnDevice,
+    getDeviceArchivedLegacyData,
+    getDeviceArchivedLegacySettings,
+    cleanupAccountLegacyData,
 } from '../../utils/migration';
 import { getAvailableGuestEntries } from '../../utils/guestLedgerImport';
 
@@ -42,13 +45,17 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
   const [showLogin, setShowLogin] = useState(false);
   const [showGuestLedgerImport, setShowGuestLedgerImport] = useState(false);
   const [guestEntryCount, setGuestEntryCount] = useState(0);
-  const [showFirstGuestImportPrompt, setShowFirstGuestImportPrompt] = useState(false);
   const {
     isLoggedIn, user, profile, refreshProfile, signOut, isAuthLoading
   } = useAuth();
   const { pendingSyncCount, syncPendingData, isDataLoaded } = useDelivery();
   const [unclassifiedCount, setUnclassifiedCount] = useState(0);
   const [hasUnclassifiedSettings, setHasUnclassifiedSettings] = useState(false);
+  const [deviceArchiveEntries, setDeviceArchiveEntries] = useState([]);
+  const [hasDeviceArchiveSettings, setHasDeviceArchiveSettings] = useState(false);
+  const [showDeviceArchive, setShowDeviceArchive] = useState(false);
+  const [isSyncingPending, setIsSyncingPending] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
   const [showLogoutOptions, setShowLogoutOptions] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -63,6 +70,11 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
   const [showUnmasked, setShowUnmasked] = useState(false);
 
   const headerRef = useRef(null);
+
+  const refreshDeviceArchive = () => {
+      setDeviceArchiveEntries(getDeviceArchivedLegacyData());
+      setHasDeviceArchiveSettings(!!getDeviceArchivedLegacySettings());
+  };
 
   const [formData, setFormData] = useState({
       full_name: '',
@@ -99,37 +111,30 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
       };
       refreshGuestCount();
       window.addEventListener('storage', refreshGuestCount);
-      return () => window.removeEventListener('storage', refreshGuestCount);
+      window.addEventListener('deliverytracker:guest-ledger-updated', refreshGuestCount);
+      return () => {
+          window.removeEventListener('storage', refreshGuestCount);
+          window.removeEventListener('deliverytracker:guest-ledger-updated', refreshGuestCount);
+      };
   }, [user?.id, isLoggedIn, isAuthLoading]);
-
-  // 첫 로그인 후 가져올 게스트 장부가 있으면 계정별로 한 번 안내합니다.
-  useEffect(() => {
-      if (isAuthLoading || !isLoggedIn || !user?.id || guestEntryCount <= 0) return undefined;
-
-      const promptKey = `deliverytracker:guest-import-prompt:v1:${user.id}`;
-      try {
-          if (localStorage.getItem(promptKey) === 'shown') return undefined;
-          localStorage.setItem(promptKey, 'shown');
-      } catch (error) {
-          console.warn('[GuestImport] 첫 로그인 안내 상태 저장 실패:', error);
-      }
-
-      setShowFirstGuestImportPrompt(true);
-      return undefined;
-  }, [isAuthLoading, isLoggedIn, user?.id, guestEntryCount]);
 
   useEffect(() => {
       if (isAuthLoading) return undefined;
       const reviewOwnerId = isLoggedIn && user?.id ? user.id : 'device';
       const refreshLegacyCount = (event) => {
-          if (!event?.detail?.userId || event.detail.userId === reviewOwnerId) {
+          if (!event?.detail?.userId || event.detail.userId === reviewOwnerId || event.detail.userId === 'device') {
               setUnclassifiedCount(getUnclassifiedLegacyData(reviewOwnerId).length);
               setHasUnclassifiedSettings(!!getUnclassifiedLegacySettings(reviewOwnerId));
           }
+          refreshDeviceArchive();
       };
       refreshLegacyCount();
       window.addEventListener('deliverytracker:legacy-data-prepared', refreshLegacyCount);
-      return () => window.removeEventListener('deliverytracker:legacy-data-prepared', refreshLegacyCount);
+      window.addEventListener('deliverytracker:device-archive-updated', refreshLegacyCount);
+      return () => {
+          window.removeEventListener('deliverytracker:legacy-data-prepared', refreshLegacyCount);
+          window.removeEventListener('deliverytracker:device-archive-updated', refreshLegacyCount);
+      };
   }, [user?.id, isLoggedIn, isAuthLoading]);
 
   // Profile-required redirects open this view directly in edit mode.
@@ -328,10 +333,11 @@ const handleEditClick = () => {
         throw new Error(data?.error || '회원 탈퇴를 완료하지 못했습니다.');
       }
 
-      // Remove only this account's local records. Guest and other-account data stay untouched.
+      // Restore this account's imported guest originals and release its migration archive.
+      // Other accounts' guest-import backups and snapshots remain untouched.
+      cleanupAccountLegacyData(user.id);
       localStorage.removeItem(`deliveryEntries:v2:user:${user.id}`);
       localStorage.removeItem(`appSettings:v2:user:${user.id}`);
-      localStorage.removeItem(`migration_state:v2:${user.id}`);
       const dailyInspectionPrefix = getDailyInspectionStoragePrefix(user.id);
       Object.keys(localStorage).forEach((key) => {
         if (key.startsWith(dailyInspectionPrefix)) {
@@ -371,29 +377,103 @@ const handleEditClick = () => {
       }
   };
 
-  const handleImportLegacyData = () => {
-      if (!user?.id || !window.confirm(`이 기기의 게스트 데이터${unclassifiedCount > 0 ? ` 장부 ${unclassifiedCount}건` : ''}${hasUnclassifiedSettings ? ' 및 앱 설정' : ''}을 현재 계정에 귀속할까요?\n현재 계정에 저장된 설정은 덮어쓰지 않습니다. 원본 백업은 유지하며 서버로 전송하지 않습니다.`)) return;
+  const handleImportLegacyData = async () => {
+      if (!user?.id) return;
+      const accountLabel = user.email || user.id;
+      const isDeviceArchive = deviceArchiveEntries.length > 0 || hasDeviceArchiveSettings;
+      const entryCount = isDeviceArchive ? deviceArchiveEntries.length : unclassifiedCount;
+      const hasSettings = isDeviceArchive ? hasDeviceArchiveSettings : hasUnclassifiedSettings;
+      const confirmed = window.confirm(
+          `이 기기의 기존 데이터${entryCount > 0 ? ` 장부 ${entryCount}건` : ''}${hasSettings ? ' 및 앱 설정' : ''}을\n현재 로그인 계정(${accountLabel})에 귀속할까요?\n\n계정이 본인 계정인지 확인해주세요. 기존 계정 설정은 덮어쓰지 않습니다.`
+      );
+      if (!confirmed) return;
+
       const result = importUnclassifiedLegacyDataToAccount(user.id);
+      if (!result || (result.imported === 0 && !result.importedSettings && result.totalEntries !== 0)) {
+          alert('가져올 수 있는 보관 데이터가 없습니다. 목록을 새로고침해주세요.');
+          return;
+      }
+
       setUnclassifiedCount(0);
       setHasUnclassifiedSettings(false);
-      alert(`${result.imported}건의 장부${result.importedSettings ? '와 앱 설정' : ''}을 현재 계정에 로컬 귀속했습니다. 서버 전송은 진행하지 않았습니다.`);
-      window.location.reload();
+      setDeviceArchiveEntries([]);
+      setHasDeviceArchiveSettings(false);
+      window.dispatchEvent(new CustomEvent('deliverytracker:device-archive-updated'));
+
+      let syncResult = { success: true, message: '서버에 전송할 장부가 없습니다.', successCount: 0, failedCount: 0 };
+      if (result.imported > 0) {
+          setIsSyncingPending(true);
+          try {
+              syncResult = await syncPendingData();
+          } finally {
+              setIsSyncingPending(false);
+          }
+      }
+
+      const summary = `${result.imported}건의 장부${result.importedSettings ? '와 앱 설정' : ''}을 ${accountLabel} 계정에 귀속했습니다.\n${syncResult.message}`;
+      setSyncNotice(syncResult.message);
+      alert(summary);
+
+      // Imported settings are read at app startup; reload only when settings changed.
+      if (result.importedSettings) window.location.reload();
   };
 
   const handleKeepLegacyDataOnDevice = () => {
       if (!window.confirm(isLoggedIn
-          ? '미분류 장부를 계정에 연결하지 않고 이 기기에만 보관할까요?'
-          : '미분류 장부를 게스트 장부로 보관할까요?')) return;
+          ? '이 자료를 현재 계정과 연결하지 않고 별도 기기 보관함에 보관할까요?'
+          : '미분류 자료를 게스트 장부로 복구할까요?')) return;
       const reviewOwnerId = isLoggedIn && user?.id ? user.id : 'device';
-      keepUnclassifiedLegacyDataOnDevice(reviewOwnerId);
+      const saved = keepUnclassifiedLegacyDataOnDevice(reviewOwnerId);
+      if (!saved) {
+          alert('보관 상태를 변경하지 못했습니다. 다시 시도해주세요.');
+          return;
+      }
       setUnclassifiedCount(0);
-      if (!isLoggedIn) window.location.reload();
+      setHasUnclassifiedSettings(false);
+      refreshDeviceArchive();
+      window.dispatchEvent(new CustomEvent('deliverytracker:device-archive-updated'));
+      if (!isLoggedIn) {
+          window.dispatchEvent(new CustomEvent('deliverytracker:guest-ledger-updated'));
+          window.location.reload();
+      }
+  };
+
+  const handleRestoreDeviceArchiveToGuest = () => {
+      const confirmed = window.confirm('기기 보관함의 자료를 계정에 연결하지 않고 게스트 장부로 복구할까요?');
+      if (!confirmed) return;
+      const restored = keepUnclassifiedLegacyDataOnDevice('device');
+      if (!restored) {
+          alert('기기 보관함 자료를 복구하지 못했습니다.');
+          return;
+      }
+      setDeviceArchiveEntries([]);
+      setHasDeviceArchiveSettings(false);
+      setGuestEntryCount(getAvailableGuestEntries(user?.id).length);
+      window.dispatchEvent(new CustomEvent('deliverytracker:guest-ledger-updated'));
+      window.dispatchEvent(new CustomEvent('deliverytracker:device-archive-updated'));
+      alert('기기 보관함의 자료를 게스트 장부로 복구했습니다.');
+  };
+
+  const handleSyncPending = async () => {
+      if (!isLoggedIn || pendingSyncCount <= 0 || isSyncingPending) return;
+      setIsSyncingPending(true);
+      setSyncNotice('');
+      try {
+          const result = await syncPendingData();
+          setSyncNotice(result.message || '');
+          if (!result.success) {
+              alert(result.message || '서버 백업에 실패했습니다. 미전송 기록은 기기에 보관됩니다.');
+          }
+      } finally {
+          setIsSyncingPending(false);
+      }
   };
 
   if (showGuestLedgerImport && isLoggedIn && user?.id) {
     return (
       <GuestLedgerImportView
         userId={user.id}
+        userEmail={user.email}
         isDarkMode={isDarkMode}
         onBack={() => {
           setGuestEntryCount(getAvailableGuestEntries(user.id).length);
