@@ -35,6 +35,63 @@ export function getAvailableGuestEntries(userId) {
         .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 }
 
+const GUEST_LEDGER_VISIBILITY_KEY_PREFIX = 'guestLedgerImportCardHidden:v1:';
+
+export function isGuestLedgerImportCardHidden(userId) {
+    if (!userId) return false;
+    try {
+        return localStorage.getItem(`${GUEST_LEDGER_VISIBILITY_KEY_PREFIX}${userId}`) === '1';
+    } catch (error) {
+        console.warn('[GuestLedger] 숨김 설정을 읽지 못했습니다.', error);
+        return false;
+    }
+}
+
+export function setGuestLedgerImportCardHidden(userId, hidden) {
+    if (!userId) return false;
+    try {
+        const key = `${GUEST_LEDGER_VISIBILITY_KEY_PREFIX}${userId}`;
+        if (hidden) localStorage.setItem(key, '1');
+        else localStorage.removeItem(key);
+
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('deliverytracker:guest-ledger-visibility-changed', {
+                detail: { userId }
+            }));
+        }
+        return true;
+    } catch (error) {
+        console.error('[GuestLedger] 숨김 설정을 저장하지 못했습니다.', error);
+        return false;
+    }
+}
+
+// Delete only guest originals that are still available to import.
+// Imported originals are archived separately and account entries are untouched.
+export function deleteAvailableGuestEntries(userId) {
+    if (!userId) throw new Error('로그인한 계정이 필요합니다.');
+
+    const availableIds = new Set(
+        getAvailableGuestEntries(userId).map((entry) => String(entry.id))
+    );
+    if (availableIds.size === 0) return 0;
+
+    const allGuestEntries = readArray(GUEST_ENTRIES_STORAGE_KEY);
+    const remainingEntries = allGuestEntries.filter((entry) => !(
+        entry &&
+        entry.id != null &&
+        (entry.ownerId === null || entry.ownerId === undefined) &&
+        availableIds.has(String(entry.id))
+    ));
+    const deletedCount = allGuestEntries.length - remainingEntries.length;
+
+    localStorage.setItem(GUEST_ENTRIES_STORAGE_KEY, JSON.stringify(remainingEntries));
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('deliverytracker:guest-ledger-updated'));
+    }
+    return deletedCount;
+}
+
 export function buildGuestImportBatch({
     guestEntries,
     accountEntries,
