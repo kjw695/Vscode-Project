@@ -274,6 +274,10 @@ describe('legacy data classification and account isolation', () => {
         const legacyEntry = makeEntry({ id: 'legacy-owned' });
         setPendingReview('account-a', [legacyEntry], true);
         const accountSnapshotKey = 'legacy_snapshot:v2:account-a';
+        writeJsonStorage(UNCLASSIFIED_KEY, {
+            ...readJsonStorage(UNCLASSIFIED_KEY, null),
+            snapshotKey: accountSnapshotKey,
+        });
         const otherSnapshotKey = 'legacy_snapshot:v2:account-b';
         writeJsonStorage(getMigrationStateStorageKey('account-a'), {
             prepared: true,
