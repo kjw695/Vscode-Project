@@ -67,7 +67,8 @@ function StatsDisplay({
     setCurrentCalendarDate,
     selectedItemsForAverage = [],
     showMessage,
-    onProtectedTabClick
+    onProtectedTabClick,
+    onOpenCompare
 }) {
     const [showRevenueDetails, setShowRevenueDetails] = useState(false);
     const [showExpensesDetails, setShowExpensesDetails] = useState(false);
@@ -449,10 +450,21 @@ function StatsDisplay({
 
     return (
         <div className={`w-full max-w-lg mx-auto p-3 rounded-lg ${isDarkMode ? 'bg-gray-800' : 'bg-stone-100'}`}>
-            <div className="flex justify-center border-b mb-4">
-                <button onClick={() => setStatisticsView('monthly')} className={`py-2 px-4 font-semibold ${statisticsView === 'monthly' ? (isDarkMode ? 'border-yellow-400 text-yellow-400' : 'border-yellow-500 text-yellow-600') : (isDarkMode ? 'border-transparent text-gray-300' : 'border-transparent text-gray-500')} border-b-2`}>{t.monthly}</button>
-                <button onClick={() => onProtectedTabClick('yearly')} className={`py-2 px-4 font-semibold ${statisticsView === 'yearly' ? (isDarkMode ? 'border-yellow-400 text-yellow-400' : 'border-yellow-500 text-yellow-600') : (isDarkMode ? 'border-transparent text-gray-300' : 'border-transparent text-gray-500')} border-b-2`}>{t.yearly}</button>
-                <button onClick={() => onProtectedTabClick('cumulative')} className={`py-2 px-4 font-semibold ${statisticsView === 'cumulative' ? (isDarkMode ? 'border-yellow-400 text-yellow-400' : 'border-yellow-500 text-yellow-600') : (isDarkMode ? 'border-transparent text-gray-300' : 'border-transparent text-gray-500')} border-b-2`}>{t.cumulative}</button>
+            <div className="flex items-center gap-1 border-b mb-4">
+                <div className="flex min-w-0 flex-1 justify-center">
+                    <button onClick={() => setStatisticsView('monthly')} className={`flex-1 py-2 px-1 sm:px-2 font-semibold text-sm sm:text-base ${statisticsView === 'monthly' ? (isDarkMode ? 'border-yellow-400 text-yellow-400' : 'border-yellow-500 text-yellow-600') : (isDarkMode ? 'border-transparent text-gray-300' : 'border-transparent text-gray-500')} border-b-2`}>{t.monthly}</button>
+                    <button onClick={() => onProtectedTabClick('yearly')} className={`flex-1 py-2 px-1 sm:px-2 font-semibold text-sm sm:text-base ${statisticsView === 'yearly' ? (isDarkMode ? 'border-yellow-400 text-yellow-400' : 'border-yellow-500 text-yellow-600') : (isDarkMode ? 'border-transparent text-gray-300' : 'border-transparent text-gray-500')} border-b-2`}>{t.yearly}</button>
+                    <button onClick={() => onProtectedTabClick('cumulative')} className={`flex-1 py-2 px-1 sm:px-2 font-semibold text-sm sm:text-base ${statisticsView === 'cumulative' ? (isDarkMode ? 'border-yellow-400 text-yellow-400' : 'border-yellow-500 text-yellow-600') : (isDarkMode ? 'border-transparent text-gray-300' : 'border-transparent text-gray-500')} border-b-2`}>{t.cumulative}</button>
+                </div>
+                {onOpenCompare && (
+                    <button
+                        type="button"
+                        onClick={onOpenCompare}
+                        className={`shrink-0 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold ${isDarkMode ? 'bg-yellow-400 text-gray-900' : 'bg-yellow-500 text-white'}`}
+                    >
+                        비교
+                    </button>
+                )}
             </div>
             <SwipeableView 
                 onSwipeLeft={handleNext} 
