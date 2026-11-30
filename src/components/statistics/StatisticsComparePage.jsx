@@ -147,25 +147,15 @@ export default function StatisticsComparePage({
         const endDay = Number(monthlyEndDay) || 25;
 
         if (preset === 'month') {
-            // 택배메이트에서 설정한 정산 집계일(예: 26일~25일)을 기준으로 비교합니다.
+            // 월간 비교는 택배메이트 정산 집계일로 계산한 전체 정산 기간을 그대로 비교합니다.
             const first = getMonthlyDateRange(baseYear, baseMonth, startDay, endDay);
             const priorMonth = previousMonth(baseYear, baseMonth);
             const second = getMonthlyDateRange(priorMonth.year, priorMonth.month, startDay, endDay);
 
-            // 진행 중인 정산 기간은 오늘까지, 완료된 기간은 전체 기간을 비교합니다.
-            const firstEnd = today < first.startStr
-                ? first.endStr
-                : (today < first.endStr ? today : first.endStr);
-            const elapsed = inclusiveDays(first.startStr, firstEnd);
-            const secondEndCandidate = shiftDate(second.startStr, Math.max(0, elapsed - 1));
-            const secondEnd = secondEndCandidate > second.endStr
-                ? second.endStr
-                : secondEndCandidate;
-
             return {
                 valid: true,
-                first: { start: first.startStr, end: firstEnd, title: '이번 정산 기간' },
-                second: { start: second.startStr, end: secondEnd, title: '이전 정산 기간' }
+                first: { start: first.startStr, end: first.endStr, title: '이번 정산 기간' },
+                second: { start: second.startStr, end: second.endStr, title: '이전 정산 기간' }
             };
         }
 
