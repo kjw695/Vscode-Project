@@ -9,6 +9,7 @@ import { showToast } from './utils/toast';
 import { triggerHaptic } from './utils/haptics';
 import MessageModal from './components/common/MessageModal';
 import StatsDisplay from './StatsDisplay';
+import StatisticsComparePage from './components/statistics/StatisticsComparePage';
 import FilterModal from './components/DataScreen/FilterModal';
 import EntriesList from './components/DataScreen/EntriesList';
 import DataEntryForm from './DataEntryForm';
@@ -341,6 +342,7 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
 
     const [statisticsView, setStatisticsView] = useState('monthly');
     const [monthlyStatsSubTab, setMonthlyStatsSubTab] = useState('overview');
+    const [isStatisticsCompareOpen, setIsStatisticsCompareOpen] = useState(false);
 
     // --- 설정값 관리 ---
     const [favoriteUnitPrices, setFavoriteUnitPrices] = useState([]);
@@ -1783,7 +1785,23 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                         )}
 
                         {activeContentTab === 'statistics' && (
-    <StatsDisplay statisticsView={statisticsView} setStatisticsView={setStatisticsView} handleMonthChange={handleMonthChange} selectedYear={selectedYear} currentCalendarDate={currentCalendarDate} monthlyProfit={monthlyProfit} yearlyProfit={yearlyProfit} cumulativeProfit={cumulativeProfit} previousMonthlyProfit={previousMonthlyProfit} isDarkMode={isDarkMode} showMessage={showMessage} monthlyStatsSubTab={monthlyStatsSubTab} setMonthlyStatsSubTab={setMonthlyStatsSubTab} setSelectedYear={setSelectedYear} yearlyPeriod={yearlyPeriod} cumulativePeriod={cumulativePeriod} setSelectedMonth={setSelectedMonth} setCurrentCalendarDate={setCurrentCalendarDate} onProtectedTabClick={handleProtectedTabClick} selectedItemsForAverage={selectedItemsForAverage} />
+    isStatisticsCompareOpen ? (
+        <StatisticsComparePage
+            entries={entries}
+            itemLabels={itemLabels}
+            monthlyStartDay={monthlyStartDay}
+            monthlyEndDay={monthlyEndDay}
+            isDarkMode={isDarkMode}
+            initialMode={statisticsView === 'monthly' ? 'monthly' : 'yearly'}
+            initialYear={statisticsView === 'monthly' ? currentCalendarDate.getFullYear() : selectedYear}
+            initialMonth={currentCalendarDate.getMonth() + 1}
+            statisticsView={statisticsView}
+            onProtectedTabClick={handleProtectedTabClick}
+            onClose={() => setIsStatisticsCompareOpen(false)}
+        />
+    ) : (
+        <StatsDisplay statisticsView={statisticsView} setStatisticsView={setStatisticsView} handleMonthChange={handleMonthChange} selectedYear={selectedYear} currentCalendarDate={currentCalendarDate} monthlyProfit={monthlyProfit} yearlyProfit={yearlyProfit} cumulativeProfit={cumulativeProfit} previousMonthlyProfit={previousMonthlyProfit} isDarkMode={isDarkMode} showMessage={showMessage} monthlyStatsSubTab={monthlyStatsSubTab} setMonthlyStatsSubTab={setMonthlyStatsSubTab} setSelectedYear={setSelectedYear} yearlyPeriod={yearlyPeriod} cumulativePeriod={cumulativePeriod} setSelectedMonth={setSelectedMonth} setCurrentCalendarDate={setCurrentCalendarDate} onProtectedTabClick={handleProtectedTabClick} selectedItemsForAverage={selectedItemsForAverage} onOpenCompare={() => setIsStatisticsCompareOpen(true)} />
+    )
 )}
 
 {activeContentTab === 'search' && (
