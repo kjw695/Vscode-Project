@@ -31,6 +31,13 @@ const formatLocalDate = (date) => {
     return `${y}-${m}-${d}`;
 };
 
+const HOME_CALENDAR_VOLUME_METRICS = [
+    { key: 'deliveryCount', label: '배송', shortLabel: '배' },
+    { key: 'deliveryInterruptionAmount', label: '중단', shortLabel: '중' },
+    { key: 'returnCount', label: '반품', shortLabel: '반' },
+    { key: 'freshBagCount', label: '프레시백', shortLabel: '프' }
+];
+
 const isStandaloneDayOffEntry = (entry) => {
     const items = Array.isArray(entry.customItems) ? entry.customItems : [];
     const hasDayOffMarker = entry.memo === '[휴무]' ||
@@ -46,12 +53,19 @@ const isStandaloneDayOffEntry = (entry) => {
 
 export default function CalendarTab({ 
     isDarkMode, showMessage, monthlyStartDay, monthlyEndDay, selectedMonth, onClose,
-    teamId, currentUser, homeCalendarDesign = 'current', onNavigateToExchange, refreshKey, registerBackHandler
+    teamId, currentUser, homeCalendarDesign = 'current',
+    currentCalendarDate, homeCalendarDays = [], calendarMode = 'money',
+    onToggleCalendarMode, onMonthChange, onToday,
+    homeCalendarVolumeItems = {}, incomeConfig = [],
+    onNavigateToExchange, refreshKey, registerBackHandler
 }) {
     const { entries, saveEntry, deleteEntry } = useDelivery();
 
     // 달력 렌더링용 날짜 상태
     const [currentViewDate, setCurrentViewDate] = useState(() => {
+        if (currentCalendarDate instanceof Date && !Number.isNaN(currentCalendarDate.getTime())) {
+            return new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth(), 1, 12, 0, 0);
+        }
         if (selectedMonth) {
             const [y, m] = selectedMonth.split('-').map(Number);
             return new Date(y, m - 1, 1, 12, 0, 0); 
@@ -199,11 +213,15 @@ export default function CalendarTab({
     }, [myExtraDayOffRequests]);
 
     useEffect(() => {
+        if (currentCalendarDate instanceof Date && !Number.isNaN(currentCalendarDate.getTime())) {
+            setCurrentViewDate(new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth(), 1, 12, 0, 0));
+            return;
+        }
         if (selectedMonth) {
             const [y, m] = selectedMonth.split('-').map(Number);
             setCurrentViewDate(new Date(y, m - 1, 1, 12, 0, 0));
         }
-    }, [selectedMonth]);
+    }, [currentCalendarDate, selectedMonth]);
 
     const todayStr = useMemo(() => {
         const now = new Date();
@@ -230,6 +248,13 @@ export default function CalendarTab({
     useEffect(() => {
         setSelectedDates(Object.keys(existingDayOffs));
     }, [existingDayOffs]);
+
+    const homeCalendarDayByDate = useMemo(
+        () => new Map((Array.isArray(homeCalendarDays) ? homeCalendarDays : [])
+            .filter((day) => day?.date)
+            .map((day) => [day.date, day])),
+        [homeCalendarDays]
+    );
 
     const year = currentViewDate.getFullYear();
     const month = currentViewDate.getMonth();
@@ -657,7 +682,10 @@ export default function CalendarTab({
         
         const dayOfWeek = dayIterator.getDay();
         const isToday = dateStr === todayStr;
-        const inPeriod = dayIterator >= periodStartDate && dayIterator <= periodEndDate; // 집계 기간 내 여부
+        const homeDayInfo = homeCalendarDayByDate.get(dateStr);
+        const inPeriod = homeDayInfo
+            ? Boolean(homeDayInfo.isCurrentMonth)
+            : dayIterator >= periodStartDate && dayIterator <= periodEndDate;
         
         const isBeforeScheduleSync = Boolean(teamId && scheduleSyncFrom && dateStr < scheduleSyncFrom);
         // 회사 연동 시작일 이후에는 기존 개인 휴무 기록을 선택 상태로도 표시하지 않습니다.
@@ -665,7 +693,8 @@ export default function CalendarTab({
         const isMyOffDate = dateStr === myOffDate;
         const isTargetDate = dateStr === targetDate;
         const isExtraDayOffDate = dateStr === extraDayOffDate;
-        const extraRequestStatus = extraDayOffRequestStatusByDate[dateStr];
+        const extraRequestStatus = homeDayInfo?.extraDayOffRequestStatus ||
+            extraDayOffRequestStatusByDate[dateStr];
         const requestDotClass = extraRequestStatus === 'pending'
             ? 'bg-orange-500'
             : extraRequestStatus === 'approved'
@@ -729,7 +758,10 @@ export default function CalendarTab({
         }
 
         const useCurrentHomeDesign = homeCalendarDesign !== 'classic';
-        const isDisplayedDayOff = teamId ? dayStatus === 'off' : isSelected;
+        const isDisplayedDayOff = teamId
+            ? (homeDayInfo ? Boolean(homeDayInfo.isDayOff) : dayStatus === 'off')
+            : (isSelected || Boolean(homeDayInfo?.isDayOff));
+        const volumeTotal = Number(homeDayInfo?.volumeDisplayTotal ?? homeDayInfo?.volume) || 0;
         const cellBackgroundClass = isActionSelected
             ? (isDarkMode ? 'bg-blue-900/40 ring-1 ring-inset ring-blue-500' : 'bg-blue-50 ring-1 ring-inset ring-blue-500')
             : isToday
@@ -787,18 +819,14 @@ export default function CalendarTab({
                 </div>
 
                 <div className={dayInfoClass}>
-                    {!teamId ? (
-                        inPeriod && isSelected ? (
-                            <span className="whitespace-nowrap text-[clamp(7px,2.35vw,10px)] font-bold leading-tight text-slate-500 dark:text-slate-400">
-                                ○ 휴무
-                            </span>
-                        ) : null
-                    ) : inPeriod ? (
-                        dayStatus === 'off' ? (
-                            <span className="whitespace-nowrap text-[clamp(7px,2.35vw,10px)] font-bold leading-tight text-slate-500 dark:text-slate-400">
-                                ○ 휴무
-                            </span>
-                        ) : dayStatus === 'backup' ? (
+                    {inPeriod && isDisplayedDayOff && (
+                        <span className="whitespace-nowrap text-[clamp(7px,2.35vw,10px)] font-bold leading-tight text-slate-500 dark:text-slate-400">
+                            ○ 휴무
+                        </span>
+                    )}
+
+                    {teamId && inPeriod && dayStatus !== 'off' && (
+                        dayStatus === 'backup' ? (
                             <>
                                 <span className="text-[9px] font-bold px-1.5 py-[2px] bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300 rounded-full mt-0.5">
                                     백업
@@ -816,12 +844,51 @@ export default function CalendarTab({
                                     {dayDescription}
                                 </span>
                             </>
-                        ) : (
+                        ) : dayStatus === 'pending' || dayStatus === 'unpublished' ? (
                             <span className={`text-[9px] font-bold mt-2 ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>
                                 {dayDescription}
                             </span>
-                        )
-                    ) : null}
+                        ) : null
+                    )}
+
+                    {calendarMode === 'money' ? (
+                        <>
+                            {inPeriod && volumeTotal > 0 && (
+                                <span className="whitespace-nowrap text-[clamp(7px,2.25vw,10px)] font-bold leading-tight text-slate-600 dark:text-slate-300">
+                                    {volumeTotal.toLocaleString()}건
+                                </span>
+                            )}
+                            {inPeriod && Number(homeDayInfo?.revenue) > 0 && (
+                                <span className="whitespace-nowrap text-rose-500 text-[clamp(7px,2.25vw,10px)] font-semibold leading-tight">
+                                    {Number(homeDayInfo.revenue).toLocaleString()}원
+                                </span>
+                            )}
+                            {inPeriod && Number(homeDayInfo?.expenses) > 0 && (
+                                <span className="whitespace-nowrap text-blue-500 text-[clamp(7px,2.25vw,10px)] font-medium leading-tight">
+                                    {Number(homeDayInfo.expenses).toLocaleString()}원
+                                </span>
+                            )}
+                        </>
+                    ) : (
+                        <div className={useCurrentHomeDesign
+                            ? 'flex w-full flex-col items-center gap-y-0'
+                            : 'grid w-full grid-cols-2 gap-x-0.5 gap-y-0'
+                        }>
+                            {inPeriod && HOME_CALENDAR_VOLUME_METRICS.map((metric) => {
+                                if (homeCalendarVolumeItems && homeCalendarVolumeItems[metric.key] === false) return null;
+                                const amount = Number(homeDayInfo?.volumeBreakdown?.[metric.key] || 0);
+                                if (amount <= 0) return null;
+                                const label = incomeConfig.find((item) => item.key === metric.key)?.label || metric.label;
+                                return (
+                                    <span
+                                        key={metric.key}
+                                        className="min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight text-slate-700 dark:text-slate-300"
+                                        title={label + ' ' + amount + '건'}
+                                    >{homeCalendarDesign === 'classic' ? metric.shortLabel : label} {amount}</span>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
             </button>
         );
@@ -868,24 +935,24 @@ export default function CalendarTab({
                 </section>
             )}
             <section className={`mt-0 overflow-hidden rounded-2xl border shadow-sm ${isDarkMode ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'}`}>
-                <div className="flex items-center justify-center gap-1 px-2 py-2">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1 px-2 py-2">
                     <button
                         type="button"
-                        onClick={() => setCurrentViewDate(new Date(year, month - 1, 1, 12, 0, 0))}
-                        className={`rounded-md p-0.5 ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
-                        aria-label="이전 달"
+                        onClick={() => onToggleCalendarMode?.(calendarMode === 'money' ? 'volume' : 'money')}
+                        className={`inline-flex items-center justify-center justify-self-start rounded-lg border px-2 py-1 text-[12px] font-bold ${isDarkMode ? 'border-slate-700 bg-slate-800 text-slate-200' : 'border-slate-200 bg-slate-50 text-slate-700'}`}
                     >
-                        <ChevronLeft size={19} />
+                        <span className="inline-flex items-center gap-1">
+                            <span className="font-extrabold">{calendarMode === 'money' ? '금액' : '물량'}</span>
+                        </span>
                     </button>
-                    <div className="whitespace-nowrap text-base font-black">{year}년 {month + 1}월</div>
-                    <button
-                        type="button"
-                        onClick={() => setCurrentViewDate(new Date(year, month + 1, 1, 12, 0, 0))}
-                        className={`rounded-md p-0.5 ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
-                        aria-label="다음 달"
-                    >
-                        <ChevronRight size={19} />
-                    </button>
+                    <div className="flex items-center justify-self-center gap-1">
+                        <button type="button" onClick={() => onMonthChange ? onMonthChange(-1) : setCurrentViewDate(new Date(year, month - 1, 1, 12, 0, 0))} className="rounded-md p-0.5" aria-label="이전 달"><ChevronLeft size={19} /></button>
+                        <div className="whitespace-nowrap text-base font-black">{currentCalendarDate instanceof Date ? currentCalendarDate.getFullYear() : year}년 {(currentCalendarDate instanceof Date ? currentCalendarDate.getMonth() : month) + 1}월</div>
+                        <button type="button" onClick={() => onMonthChange ? onMonthChange(1) : setCurrentViewDate(new Date(year, month + 1, 1, 12, 0, 0))} className="rounded-md p-0.5" aria-label="다음 달"><ChevronRight size={19} /></button>
+                    </div>
+                    <div className="flex items-center justify-self-end gap-1">
+                        <button type="button" onClick={() => onToday ? onToday() : setCurrentViewDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1, 12, 0, 0))} className="whitespace-nowrap rounded-lg border border-amber-300 px-2 py-1 text-[12px] font-bold text-amber-500">오늘</button>
+                    </div>
                 </div>
 
                 <div className={`grid grid-cols-7 border-y text-center text-[10px] font-black ${isDarkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-50'}`}>
