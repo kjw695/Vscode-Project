@@ -711,6 +711,7 @@ export function cleanupAccountLegacyData(userId) {
  * all guest data. Account-owned migration snapshots are never touched.
  */
 export function clearDeviceLegacyData() {
+    const hasPreparedAccounts = getPreparedMigrationUserIds().length > 0;
     const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
     if (bucket?.reviewUserId === 'device') {
         if (bucket.snapshotKey) localStorage.removeItem(bucket.snapshotKey);
@@ -721,10 +722,14 @@ export function clearDeviceLegacyData() {
         const key = localStorage.key(index);
         if (!key || !key.startsWith(SNAPSHOT_PREFIX)) continue;
         const snapshot = readJsonStorage(key, null);
-        if (snapshot?.ownerId === 'device') localStorage.removeItem(key);
+        const belongsToDevice = snapshot?.ownerId === 'device' ||
+            (!hasPreparedAccounts && !snapshot?.ownerId);
+        if (belongsToDevice) localStorage.removeItem(key);
     }
 
-    if (getPreparedMigrationUserIds().length === 0) {
+    // Older snapshots did not record an owner. Remove those unowned legacy
+    // source keys only when no account migration state exists on this device.
+    if (!hasPreparedAccounts) {
         localStorage.removeItem(LEGACY_ENTRIES_KEY);
         localStorage.removeItem(LEGACY_SETTINGS_KEY);
     }
