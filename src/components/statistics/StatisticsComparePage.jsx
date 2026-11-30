@@ -121,9 +121,12 @@ export default function StatisticsComparePage({
 
     useEffect(() => {
         if (statisticsView === 'yearly' || statisticsView === 'cumulative') {
+            const selected = Number(initialYear) || new Date().getFullYear();
             setPreset('year');
+            setFirstYear(selected);
+            setSecondYear(selected - 1);
         }
-    }, [statisticsView]);
+    }, [statisticsView, initialYear]);
 
     const years = useMemo(() => {
         const earliestYear = (Array.isArray(entries) ? entries : []).reduce((minimum, entry) => {
