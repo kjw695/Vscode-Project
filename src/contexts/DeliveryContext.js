@@ -888,8 +888,9 @@ export function DeliveryProvider({ children }) {
                     console.error('[DeliveryContext] 계정별 미분류 백업 정리 실패:', cleanupError);
                 }
             } else {
+                // Guest deletion must not remove backup markers owned by a
+                // previously signed-in account on this device.
                 localStorage.removeItem(GUEST_ENTRIES_STORAGE_KEY);
-                localStorage.removeItem(GUEST_ENTRIES_IMPORT_BACKUP_KEY);
                 clearDeviceLegacyData();
             }
 
