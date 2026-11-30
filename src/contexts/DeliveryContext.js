@@ -639,54 +639,65 @@ export function DeliveryProvider({ children }) {
         setIsLoading(true);
         try {
             let successCount = 0;
+            let failedCount = 0;
             const currentEntries = [...storedEntries];
 
             for (const entry of pendingEntries) {
-                const payload = {
-                    user_id: user.id, date: entry.date, type: entry.type,
-                    unit_price: Number(entry.unitPrice) || 0, round: Number(entry.round) || 0,
-                    memo: entry.memo || null, custom_items: entry.customItems || [],
-                    ...(entry.groupId ? { group_id: entry.groupId } : {}),
-                    is_edited: entry.isEdited, created_at: entry.timestamp
-                };
+                try {
+                    const payload = {
+                        user_id: user.id, date: entry.date, type: entry.type,
+                        unit_price: Number(entry.unitPrice) || 0, round: Number(entry.round) || 0,
+                        memo: entry.memo || null, custom_items: entry.customItems || [],
+                        ...(entry.groupId ? { group_id: entry.groupId } : {}),
+                        is_edited: entry.isEdited, created_at: entry.timestamp
+                    };
 
-                const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
-                let res;
-                if (isLocalId && entry.groupId) {
-                    res = await supabase.from('entries')
-                        .upsert(payload, { onConflict: 'user_id,group_id,date' })
-                        .select()
-                        .single();
-                } else if (isLocalId) {
-                    res = await supabase.from('entries').insert(payload).select().single();
-                } else {
-                    res = await supabase.from('entries')
-                        .update(payload)
-                        .eq('id', entry.id)
-                        .eq('user_id', user.id)
-                        .select()
-                        .single();
-                }
-
-                if (!res.error && res.data) {
-                    successCount++;
-                    const idx = currentEntries.findIndex(item => item.id === entry.id);
-                    if (idx !== -1) {
-                        currentEntries[idx] = {
-                            ...currentEntries[idx],
-                            id: res.data.id,
-                            isSynced: true
-                        };
+                    const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
+                    let res;
+                    if (isLocalId && entry.groupId) {
+                        res = await supabase.from('entries')
+                            .upsert(payload, { onConflict: 'user_id,group_id,date' })
+                            .select()
+                            .single();
+                    } else if (isLocalId) {
+                        res = await supabase.from('entries').insert(payload).select().single();
+                    } else {
+                        res = await supabase.from('entries')
+                            .update(payload)
+                            .eq('id', entry.id)
+                            .eq('user_id', user.id)
+                            .select()
+                            .single();
                     }
-                } else {
-                    console.error('[Delivery] 개별 동기화 실패:', res.error);
+
+                    if (!res.error && res.data) {
+                        successCount++;
+                        const idx = currentEntries.findIndex(item => item.id === entry.id);
+                        if (idx !== -1) {
+                            currentEntries[idx] = {
+                                ...currentEntries[idx],
+                                id: res.data.id,
+                                isSynced: true
+                            };
+                        }
+
+                        // Persist each confirmed success immediately. A later
+                        // failed request must not return earlier rows to pending.
+                        syncToStorage(currentEntries, user.id);
+                        if (currentOwnerRef.current === user.id) setEntries([...currentEntries]);
+                    } else {
+                        failedCount++;
+                        console.error('[Delivery] 개별 동기화 실패:', res.error);
+                    }
+                } catch (entryError) {
+                    failedCount++;
+                    console.error('[Delivery] 개별 장부 전송 중 오류:', entryError);
                 }
             }
 
             syncToStorage(currentEntries, user.id);
             if (currentOwnerRef.current === user.id) setEntries(currentEntries);
 
-            const failedCount = pendingEntries.length - successCount;
             return {
                 success: failedCount === 0,
                 successCount,
