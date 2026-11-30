@@ -229,7 +229,7 @@ export async function addCampReturnRecord(userId, request) {
             .insert({
                 user_id: userId,
                 ...record,
-                client_record_key: globalThis.crypto?.randomUUID?.() ||
+                client_record_key: window.crypto?.randomUUID?.() ||
                     `record-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
             })
             .select('id, invoice_text, driver_id, quantity, camp, form_key, user_confirmed_at, created_at, target_date')
