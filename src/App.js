@@ -3,7 +3,7 @@
 //사장님(App.js): 손님 응대(화면 표시)만 함.
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { ArrowUp, ArrowDown, Home, BarChart2, List, MoreHorizontal } from 'lucide-react';
+import { ArrowUp, ArrowDown, Home, BarChart2, List, MoreHorizontal, FileText } from 'lucide-react';
 import { Preferences } from '@capacitor/preferences';
 import { showToast } from './utils/toast';
 import { triggerHaptic } from './utils/haptics';
