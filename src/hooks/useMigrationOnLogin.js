@@ -17,6 +17,12 @@ export function useMigrationOnLogin() {
             setMigrationResult(result);
             setIsMigrating(false);
             window.dispatchEvent(new CustomEvent('deliverytracker:legacy-data-prepared', { detail: { userId: 'device' } }));
+
+            // DeliveryProvider가 기존 게스트 저장소를 이미 읽은 경우,
+            // 복구된 장부와 설정을 새 저장소 기준으로 다시 불러옵니다.
+            if (result.restoredToGuest) {
+                window.location.reload();
+            }
             return undefined;
         }
 
