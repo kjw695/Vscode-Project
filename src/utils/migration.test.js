@@ -280,7 +280,10 @@ describe('legacy data classification and account isolation', () => {
             preparedAt: '2026-11-18T10:00:00.000Z',
             snapshotKey: accountSnapshotKey,
         });
-        writeJsonStorage(accountSnapshotKey, { ownerId: 'account-a', rawValues: {} });
+        writeJsonStorage(accountSnapshotKey, {
+            ownerId: 'account-a',
+            rawValues: { appSettings: JSON.stringify({ homeCalendarDesign: 'classic', goalAmount: 5000000 }) }
+        });
         writeJsonStorage(otherSnapshotKey, { ownerId: 'account-b', rawValues: {} });
         writeJsonStorage(GUEST_ENTRIES_STORAGE_KEY, []);
         writeJsonStorage(GUEST_ENTRIES_IMPORT_BACKUP_KEY, [
@@ -320,6 +323,7 @@ describe('legacy data classification and account isolation', () => {
             status: 'device_only',
             entries: [legacyEntry],
         }));
+        expect(getDeviceArchivedLegacySettings()).toEqual({ homeCalendarDesign: 'classic', goalAmount: 5000000 });
         expect(readJsonStorage(getMigrationStateStorageKey('account-a'), null)).toBeNull();
         expect(readJsonStorage(accountSnapshotKey, null)).toBeNull();
         expect(readJsonStorage(otherSnapshotKey, null)).not.toBeNull();
