@@ -1850,6 +1850,14 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         currentUser={user} 
             teamId={profile?.organization_id}
             homeCalendarDesign={homeCalendarDesign}
+            currentCalendarDate={currentCalendarDate}
+            homeCalendarDays={calendarDaysWithDayOff}
+            calendarMode={calendarMode}
+            onToggleCalendarMode={(mode) => setCalendarMode(mode)}
+            onMonthChange={handleMonthChange}
+            onToday={handleTodayClick}
+            homeCalendarVolumeItems={homeCalendarVolumeItems}
+            incomeConfig={incomeConfig}
             registerBackHandler={registerDayOffBackHandler}
     />
 )}
@@ -2176,6 +2184,14 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 currentUser={user}
                 teamId={profile?.organization_id}
                 homeCalendarDesign={homeCalendarDesign}
+                currentCalendarDate={currentCalendarDate}
+                homeCalendarDays={calendarDaysWithDayOff}
+                calendarMode={calendarMode}
+                onToggleCalendarMode={(mode) => setCalendarMode(mode)}
+                onMonthChange={handleMonthChange}
+                onToday={handleTodayClick}
+                homeCalendarVolumeItems={homeCalendarVolumeItems}
+                incomeConfig={incomeConfig}
                 registerBackHandler={registerDayOffBackHandler}
             /> 
         </div>
