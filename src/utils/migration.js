@@ -290,7 +290,7 @@ export function prepareLegacyDataForGuest() {
     const existingBucket = readJsonStorage(UNCLASSIFIED_KEY, null);
     if (existingBucket) {
         // 계정에 귀속되지 않은 기기 소유의 데이터는 로그인하지 않은 동안
-        // 별도 검토함에 두지 않고 실제 게스트 저장소へ自動 복구합니다.
+        // 별도 검토함에 두지 않고 실제 게스트 저장소로 자동 복구합니다.
         if (existingBucket.reviewUserId === 'device' && existingBucket.status === 'pending') {
             const restoredToGuest = keepUnclassifiedLegacyDataOnDevice('device');
             return {
@@ -449,7 +449,12 @@ export function keepUnclassifiedLegacyDataOnDevice(userId) {
                 .filter((id) => id !== null && id !== undefined)
                 .map(String)
         );
-        const existingFingerprints = new Set(current.map(legacyEntryFingerprint));
+        const existingFingerprints = new Set(
+            current.flatMap((entry) => [
+                entry?.legacySourceFingerprint,
+                legacyEntryFingerprint(entry),
+            ]).filter(Boolean)
+        );
         const missingEntries = sourceEntries.filter((entry) => (
             entry &&
             (entry.id == null || !existingSourceIds.has(String(entry.id))) &&
@@ -460,6 +465,7 @@ export function keepUnclassifiedLegacyDataOnDevice(userId) {
             ...entry,
             id: `${entry.type === 'expense' ? 'z' : 's'}legacy_guest_${timestamp}_${index}`,
             legacyId: entry.id ?? null,
+            legacySourceFingerprint: legacyEntryFingerprint(entry),
             ownerId: null,
             timestamp: entry.timestamp || new Date().toISOString(),
             isEdited: entry.isEdited || false,
