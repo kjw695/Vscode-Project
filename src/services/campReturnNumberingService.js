@@ -144,34 +144,33 @@ export async function saveCampReturnProfile(userId, {
 export async function fetchCampReturnRecords(userId) {
     if (!userId) return sortCampReturnRecords(readLocal(null, 'records', []));
 
-    // Migrate records created by older app versions once. A stable key prevents
-    // the same device's legacy records from being inserted more than once.
-    await runLegacyMigration(userId, 'legacyRecordsMigrated', async () => {
-        const localRecords = readLocal(userId, 'records', []);
-        if (Array.isArray(localRecords) && localRecords.length > 0) {
-            const legacyRows = localRecords.map(record => ({
-                user_id: userId,
-                form_key: String(record.form_key || 'chungju1_return_numbering_v1'),
-                invoice_text: String(record.invoice_text || ''),
-                driver_id: String(record.driver_id || ''),
-                quantity: Number(record.quantity) || 1,
-                camp: String(record.camp || '기타'),
-                user_confirmed_at: record.user_confirmed_at || record.created_at || new Date().toISOString(),
-                target_date: record.target_date || null,
-                client_record_key: String(record.id || '')
-            })).filter(record => record.client_record_key);
+    // Upload legacy records still cached on this device. This is intentionally
+    // independent of the old migration marker because older releases may already
+    // have set that marker after copying server records into local storage.
+    const localRecords = readLocal(userId, 'records', []);
+    const legacyRows = (Array.isArray(localRecords) ? localRecords : [])
+        .filter(record => String(record?.id || '').startsWith('local-'))
+        .map(record => ({
+            user_id: userId,
+            form_key: String(record.form_key || 'chungju1_return_numbering_v1'),
+            invoice_text: String(record.invoice_text || ''),
+            driver_id: String(record.driver_id || ''),
+            quantity: Number(record.quantity) || 1,
+            camp: String(record.camp || '기타'),
+            user_confirmed_at: record.user_confirmed_at || record.created_at || new Date().toISOString(),
+            target_date: record.target_date || null,
+            client_record_key: String(record.id)
+        }));
 
-            if (legacyRows.length > 0) {
-                const { error } = await supabase
-                    .from('camp_return_records')
-                    .upsert(legacyRows, {
-                        onConflict: 'user_id,client_record_key',
-                        ignoreDuplicates: true
-                    });
-                if (error) throw error;
-            }
-        }
-    });
+    if (legacyRows.length > 0) {
+        const { error } = await supabase
+            .from('camp_return_records')
+            .upsert(legacyRows, {
+                onConflict: 'user_id,client_record_key',
+                ignoreDuplicates: true
+            });
+        if (error) throw error;
+    }
 
     const { data, error } = await supabase
         .from('camp_return_records')
