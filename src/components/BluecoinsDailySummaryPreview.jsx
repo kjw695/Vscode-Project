@@ -955,33 +955,24 @@ const BluecoinsDailySummaryPreview = ({
 {isReportVisible && (
             <>
                 <style>{`
-                    @keyframes homeReportBackdropEnter {
-                        from { opacity: 0; }
-                        to { opacity: 1; }
-                    }
                     @keyframes homeReportSheetEnter {
-                        from { transform: translateY(-100%); }
-                        to { transform: translateY(0); }
+                        from { opacity: 0; transform: translateY(-8px); }
+                        to { opacity: 1; transform: translateY(0); }
                     }
                 `}</style>
-                <button
-                    type="button"
-                    aria-label="상세 내역 닫기"
-                    onClick={() => setIsReportVisible(false)}
-                    className="fixed inset-0 z-[80] cursor-default bg-black/45 backdrop-blur-[1px]"
-                    style={{ animation: 'homeReportBackdropEnter 180ms ease-out' }}
-                />
                 <section
                     ref={reportSectionRef}
-                    role="dialog"
-                    aria-modal="true"
+                    role="region"
                     aria-label={`${selectedDateLabel} 상세 내역`}
                     onClick={(event) => event.stopPropagation()}
-                    className={`fixed inset-x-0 top-0 z-[81] mx-auto h-[60vh] h-[60dvh] w-full max-w-2xl flex flex-col overflow-hidden rounded-b-2xl border-b p-3 shadow-2xl ${dark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'}`}
+                    className={`relative z-10 mx-auto mt-2 w-full max-w-2xl flex flex-col overflow-hidden rounded-2xl border p-3 shadow-lg ${dark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'}`}
                     style={{
-                        paddingTop: 'calc(2.25rem + env(safe-area-inset-top))',
-                        paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))',
-                        animation: 'homeReportSheetEnter 260ms cubic-bezier(0.2, 0.8, 0.2, 1)'
+                        height: '42dvh',
+                        maxHeight: '42dvh',
+                        minHeight: '250px',
+                        paddingTop: '0.75rem',
+                        paddingBottom: '0.75rem',
+                        animation: 'homeReportSheetEnter 180ms ease-out'
                     }}
                 >
                     <div className="mb-1 flex shrink-0 items-center justify-between gap-3">
