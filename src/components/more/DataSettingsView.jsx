@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Download, Upload, Trash2, FileText, AlertTriangle, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, Download, Upload, Trash2, FileText, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react';
 import DataMigrationTool from './DataMigrationTool';
-import { Eye, EyeOff, Trash2 as TrashIcon } from 'lucide-react';
 import { getAvailableGuestEntries, isGuestLedgerImportCardHidden, setGuestLedgerImportCardHidden } from '../../utils/guestLedgerImport';
+import { showToast } from '../../utils/toast';
 
 const DataSettingsView = ({ 
     onBack, 
@@ -40,8 +40,13 @@ const DataSettingsView = ({
 
     const handleRestoreGuestLedger = () => {
         if (!userId) return;
-        setGuestLedgerImportCardHidden(userId, false);
-        setIsGuestLedgerCardHidden(false);
+        const restored = setGuestLedgerImportCardHidden(userId, false);
+        if (restored) {
+            setIsGuestLedgerCardHidden(false);
+            showToast('게스트 장부 표시를 다시 켰습니다.');
+        } else {
+            showToast('게스트 장부 표시 설정을 변경하지 못했습니다.');
+        }
     };
 
     const handleUploadClick = () => {
@@ -141,7 +146,7 @@ const DataSettingsView = ({
                                 onClick={handleDeleteGuestLedger}
                                 className={`mt-2 ${buttonBaseClass} ${isDarkMode ? 'bg-red-900/30 text-red-300 border border-red-900/50 hover:bg-red-900/50' : 'bg-red-50 text-red-700 border border-red-100 hover:bg-red-100'}`}
                             >
-                                <TrashIcon size={18} />
+                                <Trash2 size={18} />
                                 아직 가져오지 않은 게스트 장부 삭제 ({guestEntryCount.toLocaleString()}건)
                             </button>
                         )}
