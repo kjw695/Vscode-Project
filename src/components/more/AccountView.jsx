@@ -641,9 +641,14 @@ const handleEditClick = () => {
               aria-label="게스트 장부 숨기기"
               title="게스트 장부 숨기기"
               onClick={() => {
-                setGuestLedgerImportCardHidden(user.id, true);
-                setIsGuestLedgerCardHidden(true);
-                setIsGuestLedgerDetailsExpanded(false);
+                const hidden = setGuestLedgerImportCardHidden(user.id, true);
+                if (hidden) {
+                  setIsGuestLedgerCardHidden(true);
+                  setIsGuestLedgerDetailsExpanded(false);
+                  showToast('게스트 장부를 숨겼습니다. 데이터 관리에서 다시 표시할 수 있습니다.');
+                } else {
+                  showToast('게스트 장부 숨김 설정을 저장하지 못했습니다.');
+                }
               }}
               className={`shrink-0 rounded-lg p-2 ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-500 hover:bg-gray-100'}`}
             >
