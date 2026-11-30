@@ -388,6 +388,11 @@ function getImportableLegacyBucket(userId) {
 }
 
 function readLegacySettingsForBucket(bucket) {
+    if (bucket?.archivedSettings && typeof bucket.archivedSettings === 'object' &&
+        Object.keys(bucket.archivedSettings).length > 0) {
+        return bucket.archivedSettings;
+    }
+
     const directSettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
     if (directSettings && typeof directSettings === 'object' && Object.keys(directSettings).length > 0) {
         return directSettings;
@@ -582,11 +587,13 @@ export function keepUnclassifiedLegacyDataOnDevice(userId) {
 
     // "기기에만 보관"은 계정 귀속을 해제하는 동작입니다.
     // 원본은 전용 device-only 보관함에서 조회·복구할 수 있도록 보존합니다.
+    const archivedSettings = bucket.hasSettings ? readLegacySettingsForBucket(bucket) : null;
     writeJsonStorage(UNCLASSIFIED_KEY, {
         ...bucket,
         reviewUserId: 'device',
         previousReviewUserId: userId,
         status: 'device_only',
+        archivedSettings: archivedSettings || bucket.archivedSettings || null,
         deviceArchivedAt: new Date().toISOString(),
         resolvedAt: new Date().toISOString(),
     });
@@ -655,11 +662,13 @@ export function cleanupAccountLegacyData(userId) {
         const bucketEntries = Array.isArray(bucket.entries) ? bucket.entries : [];
         archivedLegacyCount = bucketEntries.length;
         const hasRecoverableContent = bucketEntries.length > 0 || Boolean(bucket.hasSettings);
+        const archivedSettings = bucket.hasSettings ? readLegacySettingsForBucket(bucket) : null;
         writeJsonStorage(UNCLASSIFIED_KEY, {
             ...bucket,
             reviewUserId: 'device',
             previousReviewUserId: userId,
             status: hasRecoverableContent ? 'device_only' : 'classified',
+            archivedSettings: archivedSettings || bucket.archivedSettings || null,
             deviceArchivedAt: hasRecoverableContent ? new Date().toISOString() : bucket.deviceArchivedAt,
             resolvedAt: new Date().toISOString(),
             entries: bucketEntries,
