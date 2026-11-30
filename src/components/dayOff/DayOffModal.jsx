@@ -8,7 +8,7 @@ import ExtraDayOffRequestTab from './ExtraDayOffRequestTab';
 export const DayOffModal = ({ 
     isOpen, onClose, isDarkMode, showMessage, 
     monthlyStartDay, monthlyEndDay, selectedMonth,
-    currentUser, teamId, registerBackHandler
+    currentUser, teamId, homeCalendarDesign = 'current', registerBackHandler
 }) => {
     // ✨ 화면 모드 상태: 'main'(나의 스케줄 달력) | 'settings'(휴무 설정)
     const [viewMode, setViewMode] = useState('main');
@@ -118,6 +118,7 @@ export const DayOffModal = ({
                                 onClose={onClose}
                                 teamId={teamId}
                                 currentUser={currentUser}
+                                homeCalendarDesign={homeCalendarDesign}
                                 refreshKey={scheduleRefreshKey}
                                 registerBackHandler={registerCalendarBackHandler}
                                 onNavigateToExchange={() => {
