@@ -10,7 +10,7 @@ import {
 } from './accountDataStorage';
 import { GUEST_ENTRIES_STORAGE_KEY, GUEST_ENTRIES_IMPORT_BACKUP_KEY } from './guestLedgerImport';
 import { isDuplicateEntry } from './calculator';
-import { hasUniqueDayOffMarker, isSameUniqueDayOffDate } from './dayOffEntry';
+import { isSameUniqueDayOffDate } from './dayOffEntry';
 
 const LEGACY_ENTRIES_KEY = 'deliveryEntries';
 const LEGACY_SETTINGS_KEY = 'appSettings';
