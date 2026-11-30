@@ -249,7 +249,7 @@ useEffect(() => {
                 summary.hasDeviceArchiveSettings;
             if (!hasData) return;
 
-            const promptKey = `deliverytracker:guest-import-prompt:v1:${user.id}`;
+            const promptKey = `deliverytracker:legacy-data-prompt:v2:${user.id}`;
             try {
                 if (localStorage.getItem(promptKey) === 'shown') return;
                 localStorage.setItem(promptKey, 'shown');
@@ -2096,7 +2096,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                             </h3>
                         </div>
                         <p className="mt-3 text-sm leading-6 text-gray-500">
-                            로그인 전에 이 기기에 저장된 자료를 확인했습니다. 현재 로그인 계정이 본인 계정인지 먼저 확인해주세요.
+                            이 기기에 계정과 연결되지 않은 자료가 있습니다. 현재 로그인 계정이 본인 계정인지 먼저 확인해주세요.
                         </p>
                         <div className={`mt-3 rounded-lg p-3 text-sm ${isDarkMode ? 'bg-gray-700' : 'bg-gray-50'}`}>
                             <p className="font-bold break-all">대상 계정: {user?.email || user?.id}</p>
