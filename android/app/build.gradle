@@ -26,8 +26,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
        //버전 아래두개 수정
        // 👇 이 두 곳을 수정합니다! 👇
-        versionCode 16 // Google Play 업로드용 버전 코드는 매 출시마다 증가
-        versionName "1.1.4" // 사용자에게 표시되는 앱 버전
+        versionCode 17 // Google Play 업로드용 버전 코드는 매 출시마다 증가
+        versionName "1.1.5" // 사용자에게 표시되는 앱 버전
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
