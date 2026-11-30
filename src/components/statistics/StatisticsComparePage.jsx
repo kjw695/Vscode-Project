@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { calculateData, getMonthlyDateRange } from '../../utils/calculator';
 
@@ -105,6 +105,8 @@ export default function StatisticsComparePage({
     initialMode = 'monthly',
     initialYear,
     initialMonth,
+    statisticsView = 'monthly',
+    onProtectedTabClick,
     onClose
 }) {
     const currentYear = new Date().getFullYear();
@@ -115,6 +117,24 @@ export default function StatisticsComparePage({
     const [firstMonth, setFirstMonth] = useState(safeInitialMonth);
     const [secondYear, setSecondYear] = useState(safeInitialYear - 1);
     const [secondMonth, setSecondMonth] = useState(safeInitialMonth);
+
+    useEffect(() => {
+        if (statisticsView === 'yearly' || statisticsView === 'cumulative') {
+            setCompareMode('yearly');
+        }
+    }, [statisticsView]);
+
+    const handleYearlyModeClick = () => {
+        if (statisticsView === 'yearly' || statisticsView === 'cumulative') {
+            setCompareMode('yearly');
+            return;
+        }
+        if (onProtectedTabClick) {
+            onProtectedTabClick('yearly');
+        } else {
+            setCompareMode('yearly');
+        }
+    };
 
     const years = useMemo(() => {
         const minimumEntryYear = (Array.isArray(entries) ? entries : []).reduce((minimum, entry) => {
@@ -247,7 +267,7 @@ export default function StatisticsComparePage({
                 </button>
                 <button
                     type="button"
-                    onClick={() => setCompareMode('yearly')}
+                    onClick={handleYearlyModeClick}
                     className={'rounded-lg py-2 text-sm font-bold ' + (
                         compareMode === 'yearly'
                             ? (isDarkMode ? 'bg-yellow-400 text-gray-900' : 'bg-white text-yellow-700 shadow-sm')
