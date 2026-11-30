@@ -189,6 +189,58 @@ describe('legacy data classification and account isolation', () => {
         expect(supabase.from).not.toHaveBeenCalled();
     });
 
+    test('skips an unclassified source already restored from backup even when its ID changed', () => {
+        const sourceEntry = makeEntry();
+        const restoredBackupEntry = {
+            ...sourceEntry,
+            id: 'restored-server-uuid',
+            ownerId: 'account-a',
+            isSynced: true,
+        };
+        const separateSameDayEntry = makeEntry({
+            id: 'legacy-separate-entry',
+            round: 2,
+            timestamp: '2026-11-10T10:20:00.000Z',
+            customItems: [{ key: 'deliveryCount', value: 2 }],
+        });
+        const duplicateInsideBucket = {
+            ...separateSameDayEntry,
+            id: 'legacy-separate-entry-duplicate',
+        };
+
+        writeJsonStorage(getDeliveryEntriesStorageKey('account-a'), [restoredBackupEntry]);
+        setPendingReview('account-a', [
+            sourceEntry,
+            separateSameDayEntry,
+            duplicateInsideBucket,
+        ]);
+
+        const result = importUnclassifiedLegacyDataToAccount('account-a');
+        const savedEntries = readJsonStorage(getDeliveryEntriesStorageKey('account-a'), []);
+
+        expect(result).toEqual(expect.objectContaining({
+            imported: 1,
+            importedSettings: false,
+            skipped: 2,
+            totalEntries: 3,
+        }));
+        expect(savedEntries).toHaveLength(2);
+        expect(savedEntries[0]).toEqual(expect.objectContaining({
+            id: 'restored-server-uuid',
+            isSynced: true,
+        }));
+        expect(savedEntries[1]).toEqual(expect.objectContaining({
+            legacyId: 'legacy-separate-entry',
+            round: 2,
+            isSynced: false,
+        }));
+        expect(readJsonStorage(UNCLASSIFIED_KEY, null)).toEqual(expect.objectContaining({
+            status: 'imported_locally',
+            entries: [sourceEntry, separateSameDayEntry, duplicateInsideBucket],
+        }));
+        expect(supabase.from).not.toHaveBeenCalled();
+    });
+
     test('imports guest settings only when the destination account has none', () => {
         const guestSettings = { homeCalendarDesign: 'classic', goalAmount: 5000000 };
         setLegacyData([], guestSettings);
