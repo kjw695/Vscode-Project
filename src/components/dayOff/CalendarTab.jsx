@@ -21,25 +21,8 @@ import {
     fetchMyOrganizationScheduleSyncFrom,
     fetchMyOrganizationWeeklyScheduleChangeNotices
 } from '../../services/organizationScheduleService';
-import Holidays from 'date-holidays';
 
 
-
-// ✨ [여기 1] 함수와 인스턴스 선언
-const getUserCountryCode = () => {
-    try {
-        const locale = navigator.language || 'ko-KR'; 
-        return locale.split('-')[1] || 'KR'; 
-    } catch (e) {
-        return 'KR'; 
-    }
-};
-
-const hd = new Holidays(getUserCountryCode());
-
-const checkIsHoliday = (dateStr) => {
-    return hd.isHoliday(new Date(dateStr)) ? true : false;
-};
 
 const formatLocalDate = (date) => {
     const y = date.getFullYear();
@@ -63,7 +46,7 @@ const isStandaloneDayOffEntry = (entry) => {
 
 export default function CalendarTab({ 
     isDarkMode, showMessage, monthlyStartDay, monthlyEndDay, selectedMonth, onClose,
-    teamId, currentUser, onNavigateToExchange, refreshKey, registerBackHandler
+    teamId, currentUser, homeCalendarDesign = 'current', onNavigateToExchange, refreshKey, registerBackHandler
 }) {
     const { entries, saveEntry, deleteEntry } = useDelivery();
 
@@ -698,33 +681,9 @@ export default function CalendarTab({
                     ? '추가휴무 거절'
                     : '';
 
-        // 4. 선택(터치) 상태 여부 종합 확인
-        const isTouched = isSelected || isMyOffDate || isTargetDate || isExtraDayOffDate;
+        // 홈 달력과 동일하게 날짜 배경과 선택 상태를 구분합니다.
+        const isActionSelected = isMyOffDate || isTargetDate || isExtraDayOffDate;
 
-        // 4. 오늘/선택 시 배경색 (A방식: 칸 전체 색칠)
-        let bgClass = isDarkMode ? 'bg-gray-800' : 'bg-white';
-        if (isToday) {
-            bgClass = isDarkMode ? 'bg-green-900/60' : 'bg-green-100';  // 오늘 날짜 연한 노랑
-        } else if (isTouched) {
-            bgClass = isDarkMode ? 'bg-orange-900/60' : 'bg-orange-100'; // 선택 시 연한 주황
-        }
-
-     // ✨ 일요일 또는 공휴일일 때만 빨간색 적용
-        const isHoliday = checkIsHoliday(dateStr);
-
-        let dateColor = isDarkMode ? 'text-gray-300' : 'text-gray-700';
-        
-        if (dayOfWeek === 0 || isHoliday) {
-            dateColor = 'text-red-500';
-        } else if (dayOfWeek === 6) {
-            dateColor = 'text-blue-500';
-        }
-
-        // 집계 기간 이외의 날짜는 흐리게 처리
-        if (!inPeriod) {
-            dateColor = isDarkMode ? 'text-gray-600' : 'text-gray-400';
-        }
-        
         // 교환 단계 Dim 처리 (다른 주는 비활성화)
         const inSameWeek = exchangeStep === 1 && isSameWeek(dateStr);
         const isDimmed = exchangeStep === 1 && !inSameWeek && !isMyOffDate;
@@ -769,37 +728,75 @@ export default function CalendarTab({
             dayDescription = personalIsOff ? '휴무' : '배송';
         }
 
+        const useCurrentHomeDesign = homeCalendarDesign !== 'classic';
+        const isDisplayedDayOff = teamId ? dayStatus === 'off' : isSelected;
+        const cellBackgroundClass = isActionSelected
+            ? (isDarkMode ? 'bg-blue-900/40 ring-1 ring-inset ring-blue-500' : 'bg-blue-50 ring-1 ring-inset ring-blue-500')
+            : isToday
+                ? (isDarkMode ? 'bg-green-900/50' : 'bg-green-100')
+                : isDisplayedDayOff
+                    ? (isDarkMode ? 'bg-slate-800' : 'bg-slate-100')
+                    : (isDarkMode ? 'bg-slate-900' : 'bg-white');
+        const cellOpacityClass = isDimmed ? 'opacity-20' : !inPeriod ? 'opacity-40' : '';
+        const dateTextClass = useCurrentHomeDesign
+            ? 'text-[clamp(11px,3.8vw,14px)] font-bold ' +
+                (!inPeriod ? (isDarkMode ? 'text-slate-600' : 'text-slate-400') : '') +
+                (inPeriod && dayOfWeek === 0 ? ' text-rose-500' : '') +
+                (inPeriod && dayOfWeek === 6 ? ' text-blue-500' : '') +
+                (isToday ? (isDarkMode ? ' text-green-200' : ' text-green-800') : '')
+            : 'flex h-8 w-8 items-center justify-center rounded-full text-[clamp(11px,3.8vw,14px)] font-semibold ' +
+                (!inPeriod ? (isDarkMode ? 'text-slate-600' : 'text-slate-300') : '') +
+                (inPeriod && dayOfWeek === 0 ? ' text-rose-500' : '') +
+                (inPeriod && dayOfWeek === 6 ? ' text-blue-500' : '') +
+                (isToday ? ' border-4 border-yellow-400 shadow-sm' : '');
+        const cellLayoutClass = useCurrentHomeDesign
+            ? 'relative flex h-20 min-w-0 flex-col items-center justify-start border-b border-r p-1 text-left transition-colors ' +
+                (isDarkMode ? 'border-slate-700' : 'border-slate-200')
+            : 'relative flex h-[62px] min-w-0 flex-col items-center justify-start rounded-md transition-colors';
+        const dateHeaderClass = useCurrentHomeDesign
+            ? 'relative flex w-full items-center justify-between px-1'
+            : 'relative flex h-[30px] w-full items-center justify-center';
+        const dayInfoClass = useCurrentHomeDesign
+            ? 'mt-1 flex w-full flex-col items-center justify-start gap-y-0.5'
+            : 'flex w-full flex-col items-center justify-start px-0.5 -mt-0.5';
+
         days.push(
-            <div 
-                key={dateStr} 
-                onClick={() => !isDimmed && toggleDate(dateStr)}
-                className={`flex flex-col items-center justify-start p-1 h-20 border-b border-r transition-colors relative
-                ${isDarkMode ? 'border-gray-700' : 'border-gray-200'} 
-                ${bgClass} 
-                ${isDimmed ? 'opacity-20' : ''} 
-                ${!inPeriod ? 'bg-opacity-50' : ''}`}
+            <button
+                type="button"
+                key={dateStr}
+                disabled={isDimmed}
+                onClick={() => toggleDate(dateStr)}
+                aria-label={`${dateStr}${isDisplayedDayOff ? ' 휴무' : ''}`}
+                aria-pressed={Boolean(isSelected || isActionSelected)}
+                className={`select-none ${cellLayoutClass} ${cellBackgroundClass} ${cellOpacityClass}`}
             >
                 {/* 같은 주 표시용 연한 초록색 배경 (교환 2단계일 때) */}
                 {inSameWeek && !isMyOffDate && !isTargetDate && (
                     <div className="absolute inset-0 bg-green-100 dark:bg-green-900 opacity-20 pointer-events-none" />
                 )}
 
-                {/* 날짜 숫자와 추가휴무 요청 상태 점 */}
-                <span className={`text-[13px] font-bold ${dateColor}`}>{dayIterator.getDate()}</span>
-                {inPeriod && requestDotClass && (
-                    <span
-                        className={`absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full ${requestDotClass}`}
-                        title={requestDotLabel}
-                        aria-label={requestDotLabel}
-                    />
-                )}
+                <div className={dateHeaderClass}>
+                    <span className={dateTextClass}>{dayIterator.getDate()}</span>
+                    {inPeriod && requestDotClass && (
+                        <span
+                            className={`absolute top-1 right-1 h-1.5 w-1.5 rounded-full ${requestDotClass}`}
+                            title={requestDotLabel}
+                            aria-label={requestDotLabel}
+                        />
+                    )}
+                </div>
 
-                {/* 2. 하단 정보 영역: 휴무 vs 근무일 */}
-                {inPeriod && (
-                    <div className="flex flex-col items-center mt-1 w-full space-y-0.5">
-                        {dayStatus === 'off' ? (
-                            <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mt-2 flex items-center gap-0.5">
-                                <span className="text-gray-300 dark:text-gray-600">○</span> 휴무
+                <div className={dayInfoClass}>
+                    {!teamId ? (
+                        inPeriod && isSelected ? (
+                            <span className="whitespace-nowrap text-[clamp(7px,2.35vw,10px)] font-bold leading-tight text-slate-500 dark:text-slate-400">
+                                ○ 휴무
+                            </span>
+                        ) : null
+                    ) : inPeriod ? (
+                        dayStatus === 'off' ? (
+                            <span className="whitespace-nowrap text-[clamp(7px,2.35vw,10px)] font-bold leading-tight text-slate-500 dark:text-slate-400">
+                                ○ 휴무
                             </span>
                         ) : dayStatus === 'backup' ? (
                             <>
@@ -823,10 +820,10 @@ export default function CalendarTab({
                             <span className={`text-[9px] font-bold mt-2 ${isDarkMode ? 'text-gray-500' : 'text-gray-400'}`}>
                                 {dayDescription}
                             </span>
-                        )}
-                    </div>
-                )}
-            </div>
+                        )
+                    ) : null}
+                </div>
+            </button>
         );
 
         dayIterator.setDate(dayIterator.getDate() + 1); // 다음 날로 이동
@@ -870,46 +867,48 @@ export default function CalendarTab({
                     </div>
                 </section>
             )}
-            {/* 달력 헤더 (상단 여백 최소화) */}
-            <div className="flex items-center justify-between mb-1 px-1 py-1">
-                <button 
-                    onClick={() => setCurrentViewDate(new Date(year, month - 1, 1, 12, 0, 0))} 
-                    className="p-1.5 opacity-80 hover:opacity-100 transition-opacity active:scale-95"
-                >
-                    <ChevronLeft size={22}/>
-                </button>
-                <div className="flex items-center justify-center">
-                    <span className="font-black text-base tracking-tight">{year}년 {month + 1}월</span>
+            <section className={`mt-0 overflow-hidden rounded-2xl border shadow-sm ${isDarkMode ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'}`}>
+                <div className="flex items-center justify-center gap-1 px-2 py-2">
+                    <button
+                        type="button"
+                        onClick={() => setCurrentViewDate(new Date(year, month - 1, 1, 12, 0, 0))}
+                        className={`rounded-md p-0.5 ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
+                        aria-label="이전 달"
+                    >
+                        <ChevronLeft size={19} />
+                    </button>
+                    <div className="whitespace-nowrap text-base font-black">{year}년 {month + 1}월</div>
+                    <button
+                        type="button"
+                        onClick={() => setCurrentViewDate(new Date(year, month + 1, 1, 12, 0, 0))}
+                        className={`rounded-md p-0.5 ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
+                        aria-label="다음 달"
+                    >
+                        <ChevronRight size={19} />
+                    </button>
                 </div>
-                <button 
-                    onClick={() => setCurrentViewDate(new Date(year, month + 1, 1, 12, 0, 0))} 
-                    className="p-1.5 opacity-80 hover:opacity-100 transition-opacity active:scale-95"
-                >
-                    <ChevronRight size={22}/>
-                </button>
-            </div>
-            
-            {/* 요일 헤더 */}
-            <div className={`grid grid-cols-7 mb-0 text-center text-[11px] font-black uppercase w-full py-1.5 border-y ${isDarkMode ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-gray-50'}`}>
-                <div className="text-red-500">일</div><div className="text-gray-500">월</div><div className="text-gray-500">화</div>
-                <div className="text-gray-500">수</div><div className="text-gray-500">목</div><div className="text-gray-500">금</div><div className="text-blue-500">토</div>
-            </div>
-            
-            {/* 달력 그리드 박스 */}
-            <div className={`grid grid-cols-7 w-full border-l ${isDarkMode ? 'border-gray-700' : 'border-gray-200'}`}>
-                {days}
-            </div>
 
-            {/* 하단 안내 범례 (Legend) */}
-            <div className={`flex flex-wrap gap-4 px-2 py-2 text-[11px] font-bold mt-1
-                ${isDarkMode ? 'text-gray-400 border-gray-700' : 'text-gray-600 border-gray-200'}
-            `}>
-                <div className="flex items-center gap-1"><span className="text-gray-300 dark:text-gray-500">○</span> 휴무</div>
-                <div className="flex items-center gap-1"><span className="text-orange-500">●</span> 대기</div>
-                <div className="flex items-center gap-1"><span className="text-blue-500">●</span> 승인</div>
-                <div className="flex items-center gap-1"><span className="text-red-500">●</span> 거절</div>
-            </div>
-            
+                <div className={`grid grid-cols-7 border-y text-center text-[10px] font-black ${isDarkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-50'}`}>
+                    {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => (
+                        <div key={day} className={`py-1.5 ${index === 0 ? 'text-rose-500' : index === 6 ? 'text-blue-500' : (isDarkMode ? 'text-slate-400' : 'text-slate-500')}`}>{day}</div>
+                    ))}
+                </div>
+
+                <div className={homeCalendarDesign === 'classic'
+                    ? 'grid grid-cols-7 gap-x-0 gap-y-0'
+                    : `grid w-full grid-cols-7 border-l ${isDarkMode ? 'border-slate-700' : 'border-slate-200'}`
+                }>
+                    {days}
+                </div>
+
+                <div className={`flex flex-wrap justify-center gap-x-3 gap-y-1 px-1 py-1.5 text-[9px] font-bold ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                    <span><span className="text-slate-400">○</span> 휴무</span>
+                    {teamId && <span><span className="text-orange-500">●</span> 대기</span>}
+                    {teamId && <span><span className="text-blue-500">●</span> 승인</span>}
+                    {teamId && <span><span className="text-red-500">●</span> 거절</span>}
+                </div>
+            </section>
+
             {/* ✨ 하단 내비게이션 바 위에 항상 떠 있는 플로팅 컨트롤 패널 */}
             <div
                 className="fixed left-0 right-0 px-4 py-2 bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm z-[60] shadow-lg border-t border-gray-100 dark:border-gray-800 transition-[bottom] duration-150"
