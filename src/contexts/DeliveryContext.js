@@ -3,6 +3,7 @@ import { isDuplicateEntry } from '../utils/calculator';
 import { supabase } from '../lib/supabaseClient';
 import { useAuth } from './AuthContext';
 import { getDeliveryEntriesStorageKey, readJsonStorage } from '../utils/accountDataStorage';
+import { cleanupAccountLegacyData, clearDeviceLegacyData } from '../utils/migration';
 import { buildGuestImportBatch, GUEST_ENTRIES_STORAGE_KEY, GUEST_ENTRIES_IMPORT_BACKUP_KEY } from '../utils/guestLedgerImport';
 
 const DeliveryContext = createContext();
@@ -616,15 +617,26 @@ export function DeliveryProvider({ children }) {
 
    // ✨ [동기화 버튼용] 쌓여있는 미전송 데이터를 한 번에 서버로 올리는 함수 (ID 충돌 해결버전)
     const syncPendingData = useCallback(async () => {
-        if (!isLoggedIn || !user) return { success: false, message: '로그인이 필요합니다.' };
-        
-        const pendingEntries = entries.filter(e => e.isSynced === false && e.ownerId === user.id);
-        if (pendingEntries.length === 0) return { success: true, message: '동기화할 데이터가 없습니다.' };
+        if (!isLoggedIn || !user?.id) return { success: false, message: '로그인이 필요합니다.' };
+
+        // Read the account queue at call time so newly attributed legacy rows
+        // can be synced immediately without waiting for a React state refresh.
+        const accountKey = getDeliveryEntriesStorageKey(user.id);
+        const storedValue = readJsonStorage(accountKey, []);
+        const storedEntries = Array.isArray(storedValue) ? storedValue : [];
+        const pendingEntries = storedEntries.filter(
+            entry => entry.isSynced === false && entry.ownerId === user.id
+        );
+
+        if (pendingEntries.length === 0) {
+            if (currentOwnerRef.current === user.id) setEntries(storedEntries);
+            return { success: true, message: '동기화할 데이터가 없습니다.', successCount: 0, failedCount: 0 };
+        }
 
         setIsLoading(true);
         try {
             let successCount = 0;
-            let currentEntries = [...entries]; // 실시간 상태 반영을 위한 복사본
+            const currentEntries = [...storedEntries];
 
             for (const entry of pendingEntries) {
                 const payload = {
@@ -636,7 +648,6 @@ export function DeliveryProvider({ children }) {
                 };
 
                 const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
-                
                 let res;
                 if (isLocalId && entry.groupId) {
                     res = await supabase.from('entries')
@@ -646,40 +657,57 @@ export function DeliveryProvider({ children }) {
                 } else if (isLocalId) {
                     res = await supabase.from('entries').insert(payload).select().single();
                 } else {
-                    res = await supabase.from('entries').update(payload).eq('id', entry.id).select().single();
+                    res = await supabase.from('entries')
+                        .update(payload)
+                        .eq('id', entry.id)
+                        .eq('user_id', user.id)
+                        .select()
+                        .single();
                 }
 
                 if (!res.error && res.data) {
                     successCount++;
-                    // 개별 성공 시 진짜 번호로 바꿔주고 꼬리표 떼기
-                    const idx = currentEntries.findIndex(e => e.id === entry.id);
+                    const idx = currentEntries.findIndex(item => item.id === entry.id);
                     if (idx !== -1) {
-                        currentEntries[idx] = { ...currentEntries[idx], id: res.data.id, isSynced: true };
+                        currentEntries[idx] = {
+                            ...currentEntries[idx],
+                            id: res.data.id,
+                            isSynced: true
+                        };
                     }
                 } else {
-                    console.error("개별 동기화 에러:", res.error);
+                    console.error('[Delivery] 개별 동기화 실패:', res.error);
                 }
             }
 
-            // 모두 처리 후 화면에 전체 덮어쓰기
             syncToStorage(currentEntries, user.id);
-            if (currentOwnerRef.current === user.id) {
-                setEntries(currentEntries);
-            }
+            if (currentOwnerRef.current === user.id) setEntries(currentEntries);
 
-            if (successCount === pendingEntries.length) {
-                return { success: true, message: `✅ ${successCount}건 서버 전송 완료!` };
-            } else {
-                return { success: false, message: `⚠️ ${successCount}건 성공, ${pendingEntries.length - successCount}건 실패` };
-            }
+            const failedCount = pendingEntries.length - successCount;
+            return {
+                success: failedCount === 0,
+                successCount,
+                failedCount,
+                message: failedCount === 0
+                    ? `✅ ${successCount}건 서버 전송 완료!`
+                    : `⚠️ ${successCount}건 성공, ${failedCount}건은 미전송 상태로 보관했습니다.`
+            };
         } catch (error) {
-            console.error(error);
-            return { success: false, message: '❌ 동기화 실패. 통신 상태를 확인해주세요.' };
+            console.error('[Delivery] 미전송 데이터 동기화 실패:', error);
+            // Do not alter the stored queue on unexpected errors.
+            const latestValue = readJsonStorage(accountKey, []);
+            const latestEntries = Array.isArray(latestValue) ? latestValue : [];
+            if (currentOwnerRef.current === user.id) setEntries(latestEntries);
+            return {
+                success: false,
+                successCount: 0,
+                failedCount: pendingEntries.length,
+                message: '❌ 동기화에 실패했습니다. 네트워크를 확인한 뒤 다시 시도해주세요.'
+            };
         } finally {
             setIsLoading(false);
         }
-    }, [entries, isLoggedIn, user, syncToStorage]);
-
+    }, [isLoggedIn, user, syncToStorage]);
     const importStrictly = useCallback(async (incomingData) => {
         setIsLoading(true);
         try {
@@ -848,9 +876,12 @@ export function DeliveryProvider({ children }) {
             const ownerId = isLoggedIn && user?.id ? user.id : null;
             localStorage.removeItem(getDeliveryEntriesStorageKey(ownerId));
 
-            if (!ownerId) {
+            if (ownerId) {
+                cleanupAccountLegacyData(ownerId);
+            } else {
                 localStorage.removeItem(GUEST_ENTRIES_STORAGE_KEY);
                 localStorage.removeItem(GUEST_ENTRIES_IMPORT_BACKUP_KEY);
+                clearDeviceLegacyData();
             }
 
             lastSRef.current = 0;
