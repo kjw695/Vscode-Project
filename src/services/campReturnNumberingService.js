@@ -144,34 +144,47 @@ export async function saveCampReturnProfile(userId, {
 export async function fetchCampReturnRecords(userId) {
     if (!userId) return sortCampReturnRecords(readLocal(null, 'records', []));
 
-    try {
-        await runLegacyMigration(userId, 'legacyRecordsMigrated', async () => {
-            const { data, error } = await supabase
-                .from('camp_return_records')
-                .select('id, invoice_text, driver_id, quantity, camp, form_key, user_confirmed_at, created_at')
-                .eq('user_id', userId)
-                .order('user_confirmed_at', { ascending: false })
-                .limit(500);
-            if (error) throw error;
+    // Migrate records created by older app versions once. A stable key prevents
+    // the same device's legacy records from being inserted more than once.
+    await runLegacyMigration(userId, 'legacyRecordsMigrated', async () => {
+        const localRecords = readLocal(userId, 'records', []);
+        if (Array.isArray(localRecords) && localRecords.length > 0) {
+            const legacyRows = localRecords.map(record => ({
+                user_id: userId,
+                form_key: String(record.form_key || 'chungju1_return_numbering_v1'),
+                invoice_text: String(record.invoice_text || ''),
+                driver_id: String(record.driver_id || ''),
+                quantity: Number(record.quantity) || 1,
+                camp: String(record.camp || '기타'),
+                user_confirmed_at: record.user_confirmed_at || record.created_at || new Date().toISOString(),
+                target_date: record.target_date || null,
+                client_record_key: String(record.id || '')
+            })).filter(record => record.client_record_key);
 
-            const localRecords = readLocal(userId, 'records', []);
-            const merged = new Map();
-            [...(Array.isArray(data) ? data : []), ...(Array.isArray(localRecords) ? localRecords : [])]
-                .forEach(record => {
-                    const key = record?.id ? String(record.id) : JSON.stringify(record);
-                    merged.set(key, record);
-                });
-            writeLocal(userId, 'records', sortCampReturnRecords(Array.from(merged.values())).slice(0, 500));
-        });
-    } catch (error) {
-        const existingLocalRecords = readLocal(userId, 'records', []);
-        if (!Array.isArray(existingLocalRecords) || existingLocalRecords.length === 0) throw error;
-        console.warn('[CampReturnNumbering] 기존 기록의 서버 이전을 다음 조회로 미룹니다:', error);
-    }
+            if (legacyRows.length > 0) {
+                const { error } = await supabase
+                    .from('camp_return_records')
+                    .upsert(legacyRows, {
+                        onConflict: 'user_id,client_record_key',
+                        ignoreDuplicates: true
+                    });
+                if (error) throw error;
+            }
+        }
+    });
 
-    return sortCampReturnRecords(readLocal(userId, 'records', []));
+    const { data, error } = await supabase
+        .from('camp_return_records')
+        .select('id, invoice_text, driver_id, quantity, camp, form_key, user_confirmed_at, created_at, target_date')
+        .eq('user_id', userId)
+        .order('user_confirmed_at', { ascending: false })
+        .limit(500);
+    if (error) throw error;
+
+    const records = sortCampReturnRecords(Array.isArray(data) ? data : []);
+    writeLocal(userId, 'records', records);
+    return records;
 }
-
 
 function extractInvoiceIdentifiers(value) {
     const text = String(value || '').replace(/\s+/g, ' ').trim();
@@ -199,31 +212,57 @@ export async function findCampReturnDuplicateRecord(userId, invoiceIdentifiers) 
 
 
 export async function addCampReturnRecord(userId, request) {
-    await fetchCampReturnRecords(userId);
     const now = new Date().toISOString();
-    const localRecord = {
-        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    const record = {
+        form_key: String(request.formKey || 'chungju1_return_numbering_v1'),
         invoice_text: String(request.invoiceText || '').trim(),
         driver_id: String(request.driverId || '').trim(),
         quantity: Number(request.quantity),
         camp: String(request.camp || ''),
-        form_key: String(request.formKey || 'chungju1_return_numbering_v1'),
         ...(request.targetDate ? { target_date: String(request.targetDate).trim() } : {}),
         user_confirmed_at: now,
         created_at: now
     };
-    const records = readLocal(userId || null, 'records', []);
-    writeLocal(userId || null, 'records', [localRecord, ...records].slice(0, 500));
+
+    if (userId) {
+        const { data, error } = await supabase
+            .from('camp_return_records')
+            .insert({
+                user_id: userId,
+                ...record,
+                client_record_key: globalThis.crypto?.randomUUID?.() ||
+                    `record-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+            })
+            .select('id, invoice_text, driver_id, quantity, camp, form_key, user_confirmed_at, created_at, target_date')
+            .single();
+        if (error) throw error;
+        return data;
+    }
+
+    const localRecord = {
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        ...record
+    };
+    const records = readLocal(null, 'records', []);
+    writeLocal(null, 'records', [localRecord, ...records].slice(0, 500));
     return localRecord;
 }
 
-
 export async function deleteCampReturnRecord(userId, recordId) {
     if (!recordId) throw new Error('삭제할 채번 기록을 찾을 수 없습니다.');
+    if (userId && !String(recordId).startsWith('local-')) {
+        const { error } = await supabase
+            .from('camp_return_records')
+            .delete()
+            .eq('user_id', userId)
+            .eq('id', recordId);
+        if (error) throw error;
+        return;
+    }
+
     const records = await fetchCampReturnRecords(userId);
     writeLocal(userId || null, 'records', records.filter(record => String(record.id) !== String(recordId)));
 }
-
 
 export async function fetchCampReturnForms(userId) {
     if (!userId) return [];
