@@ -176,7 +176,7 @@ describe('legacy data classification and account isolation', () => {
 
         const result = importUnclassifiedLegacyDataToAccount('account-a');
 
-        expect(result).toEqual({ imported: 1, importedSettings: false });
+        expect(result).toEqual(expect.objectContaining({ imported: 1, importedSettings: false, skipped: 0, totalEntries: 1 }));
         expect(readJsonStorage(getAppSettingsStorageKey('account-a'), null)).toEqual({
             homeCalendarDesign: 'current',
             goalAmount: 7000000,
@@ -196,7 +196,7 @@ describe('legacy data classification and account isolation', () => {
 
         const result = importUnclassifiedLegacyDataToAccount('account-a');
 
-        expect(result).toEqual({ imported: 0, importedSettings: true });
+        expect(result).toEqual(expect.objectContaining({ imported: 0, importedSettings: true, skipped: 0, totalEntries: 0 }));
         expect(readJsonStorage(getAppSettingsStorageKey('account-a'), null)).toEqual(guestSettings);
         expect(supabase.from).not.toHaveBeenCalled();
     });
