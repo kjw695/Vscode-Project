@@ -58,6 +58,13 @@ import { getCampReturnNumberingStoragePrefix } from './services/campReturnNumber
 import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
+import { getAvailableGuestEntries } from './utils/guestLedgerImport';
+import {
+    getUnclassifiedLegacyData,
+    getUnclassifiedLegacySettings,
+    getDeviceArchivedLegacyData,
+    getDeviceArchivedLegacySettings
+} from './utils/migration';
 // ✨ 휴무관리 모달 추가
 import { DayOffModal } from './components/dayOff/DayOffModal';
 import { supabase } from './lib/supabaseClient';
@@ -208,8 +215,62 @@ useEffect(() => {
     const [isEditingGoal, setIsEditingGoal] = useState(false);
     const [newGoalAmountInput, setNewGoalAmountInput] = useState('');
 
-   const { isAuthLoading } = useAuth(); 
+   const { isAuthLoading } = useAuth();
     const isAuthReady = !isAuthLoading;
+    const [showLegacyImportPrompt, setShowLegacyImportPrompt] = useState(false);
+    const [legacyImportPromptSummary, setLegacyImportPromptSummary] = useState({
+        guestCount: 0,
+        unclassifiedCount: 0,
+        hasUnclassifiedSettings: false,
+        deviceArchiveCount: 0,
+        hasDeviceArchiveSettings: false
+    });
+
+    // First-login legacy-data notice belongs at app level, not only inside AccountView.
+    // "Later" dismisses the one-time prompt, while AccountView keeps all data-access cards.
+    useEffect(() => {
+        if (isAuthLoading || !isLoggedIn || !user?.id) {
+            setShowLegacyImportPrompt(false);
+            return undefined;
+        }
+
+        const checkLegacyData = () => {
+            const summary = {
+                guestCount: getAvailableGuestEntries(user.id).length,
+                unclassifiedCount: getUnclassifiedLegacyData(user.id).length,
+                hasUnclassifiedSettings: !!getUnclassifiedLegacySettings(user.id),
+                deviceArchiveCount: getDeviceArchivedLegacyData().length,
+                hasDeviceArchiveSettings: !!getDeviceArchivedLegacySettings()
+            };
+            const hasData = summary.guestCount > 0 ||
+                summary.unclassifiedCount > 0 ||
+                summary.hasUnclassifiedSettings ||
+                summary.deviceArchiveCount > 0 ||
+                summary.hasDeviceArchiveSettings;
+            if (!hasData) return;
+
+            const promptKey = `deliverytracker:guest-import-prompt:v1:${user.id}`;
+            try {
+                if (localStorage.getItem(promptKey) === 'shown') return;
+                localStorage.setItem(promptKey, 'shown');
+            } catch (error) {
+                console.warn('[GuestImport] 첫 로그인 안내 상태 저장 실패:', error);
+            }
+
+            setLegacyImportPromptSummary(summary);
+            setShowLegacyImportPrompt(true);
+        };
+
+        checkLegacyData();
+        window.addEventListener('deliverytracker:legacy-data-prepared', checkLegacyData);
+        window.addEventListener('deliverytracker:device-archive-updated', checkLegacyData);
+        window.addEventListener('deliverytracker:guest-ledger-updated', checkLegacyData);
+        return () => {
+            window.removeEventListener('deliverytracker:legacy-data-prepared', checkLegacyData);
+            window.removeEventListener('deliverytracker:device-archive-updated', checkLegacyData);
+            window.removeEventListener('deliverytracker:guest-ledger-updated', checkLegacyData);
+        };
+    }, [isAuthLoading, isLoggedIn, user?.id]);
 
     // --- UI 테마 및 화면 제어 ---
     const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -2020,6 +2081,66 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
     logoImage={logoImage} 
 />
             {/* 더보기, 검색, 일상점검표 화면에서 상단 배너 광고 표시 */}
+            {showLegacyImportPrompt && isLoggedIn && (
+                <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 p-4">
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="legacy-import-prompt-title"
+                        className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${isDarkMode ? 'bg-gray-800 text-white' : 'bg-white text-gray-900'}`}
+                    >
+                        <div className="flex items-center gap-2">
+                            <FileText size={22} className="text-blue-500" />
+                            <h3 id="legacy-import-prompt-title" className="text-lg font-bold">
+                                이 기기에 기존 장부가 있습니다
+                            </h3>
+                        </div>
+                        <p className="mt-3 text-sm leading-6 text-gray-500">
+                            로그인 전에 이 기기에 저장된 자료를 확인했습니다. 현재 로그인 계정이 본인 계정인지 먼저 확인해주세요.
+                        </p>
+                        <div className={`mt-3 rounded-lg p-3 text-sm ${isDarkMode ? 'bg-gray-700' : 'bg-gray-50'}`}>
+                            <p className="font-bold break-all">대상 계정: {user?.email || user?.id}</p>
+                            {legacyImportPromptSummary.guestCount > 0 && (
+                                <p className="mt-1">게스트 장부 {legacyImportPromptSummary.guestCount.toLocaleString()}건</p>
+                            )}
+                            {legacyImportPromptSummary.unclassifiedCount > 0 && (
+                                <p className="mt-1">미분류 장부 {legacyImportPromptSummary.unclassifiedCount.toLocaleString()}건</p>
+                            )}
+                            {legacyImportPromptSummary.hasUnclassifiedSettings && <p className="mt-1">미분류 앱 설정 포함</p>}
+                            {legacyImportPromptSummary.deviceArchiveCount > 0 && (
+                                <p className="mt-1">기기 보관함 {legacyImportPromptSummary.deviceArchiveCount.toLocaleString()}건</p>
+                            )}
+                            {legacyImportPromptSummary.hasDeviceArchiveSettings && <p className="mt-1">기기 보관함 앱 설정 포함</p>}
+                        </div>
+                        <p className="mt-2 text-xs leading-5 text-gray-500">
+                            자료는 자동으로 계정에 합쳐지지 않습니다. 계정 관리에서 내용을 확인하고 직접 선택할 수 있습니다.
+                        </p>
+                        <div className="mt-5 flex gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setShowLegacyImportPrompt(false)}
+                                className={`flex-1 rounded-lg py-3 text-sm font-semibold ${isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-100 text-gray-700'}`}
+                            >
+                                나중에
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowLegacyImportPrompt(false);
+                                    setSelectedMainTab('more');
+                                    setActiveContentTab('adminSettings');
+                                    setMoreSubView('account');
+                                    setIsFabVisible(false);
+                                    mainScrollContainerRef.current?.scrollTo(0, 0);
+                                }}
+                                className="flex-1 rounded-lg bg-blue-600 py-3 text-sm font-semibold text-white"
+                            >
+                                계정 관리에서 확인
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
             <AdBanner
                 isVisible={selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'}
                 activeTab={activeContentTab === 'dailyInspection' ? 'dailyInspection' : selectedMainTab}
