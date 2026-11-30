@@ -88,6 +88,11 @@ const getDifferenceText = (currentValue, previousValue) => {
     return '차이 ' + sign + formatNumber(difference) + ' (' + (percent > 0 ? '+' : '') + percent.toFixed(1) + '%)';
 };
 
+const formatSignedDifference = (firstValue, secondValue) => {
+    const difference = (Number(firstValue) || 0) - (Number(secondValue) || 0);
+    return (difference > 0 ? '+' : '') + formatNumber(difference);
+};
+
 export default function StatisticsComparePage({
     entries = [],
     itemLabels = {},
@@ -348,6 +353,9 @@ export default function StatisticsComparePage({
                                         <p className="mt-1 text-sm font-black tabular-nums">{formatNumber(second.count)}개</p>
                                         <p className={'text-[11px] tabular-nums ' + mutedClass}>{formatMoney(second.amount)}</p>
                                     </div>
+                                    <p className={'col-span-2 text-right text-[10px] tabular-nums ' + mutedClass}>
+                                        수량 차이 {formatSignedDifference(first.count, second.count)}개 · 금액 차이 {formatSignedDifference(first.amount, second.amount)}원
+                                    </p>
                                 </div>
                             );
                         })}
@@ -374,6 +382,9 @@ export default function StatisticsComparePage({
                                         <p className="truncate text-xs font-bold">{name}</p>
                                         <p className="mt-1 text-sm font-black tabular-nums">{formatMoney(second.amount)}</p>
                                     </div>
+                                    <p className={'col-span-2 text-right text-[10px] tabular-nums ' + mutedClass}>
+                                        금액 차이 {formatSignedDifference(first.amount, second.amount)}원
+                                    </p>
                                 </div>
                             );
                         })}
