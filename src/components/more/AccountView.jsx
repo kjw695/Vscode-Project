@@ -42,6 +42,7 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
   const [showLogin, setShowLogin] = useState(false);
   const [showGuestLedgerImport, setShowGuestLedgerImport] = useState(false);
   const [guestEntryCount, setGuestEntryCount] = useState(0);
+  const [showFirstGuestImportPrompt, setShowFirstGuestImportPrompt] = useState(false);
   const {
     isLoggedIn, user, profile, refreshProfile, signOut, isAuthLoading
   } = useAuth();
@@ -100,6 +101,22 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
       window.addEventListener('storage', refreshGuestCount);
       return () => window.removeEventListener('storage', refreshGuestCount);
   }, [user?.id, isLoggedIn, isAuthLoading]);
+
+  // 첫 로그인 후 가져올 게스트 장부가 있으면 계정별로 한 번 안내합니다.
+  useEffect(() => {
+      if (isAuthLoading || !isLoggedIn || !user?.id || guestEntryCount <= 0) return undefined;
+
+      const promptKey = `deliverytracker:guest-import-prompt:v1:${user.id}`;
+      try {
+          if (localStorage.getItem(promptKey) === 'shown') return undefined;
+          localStorage.setItem(promptKey, 'shown');
+      } catch (error) {
+          console.warn('[GuestImport] 첫 로그인 안내 상태 저장 실패:', error);
+      }
+
+      setShowFirstGuestImportPrompt(true);
+      return undefined;
+  }, [isAuthLoading, isLoggedIn, user?.id, guestEntryCount]);
 
   useEffect(() => {
       if (isAuthLoading) return undefined;
@@ -712,6 +729,50 @@ const handleEditClick = () => {
             >
               회원 탈퇴
             </button>
+          </div>
+        </div>
+      )}
+
+      {showFirstGuestImportPrompt && isLoggedIn && guestEntryCount > 0 && (
+        <div className="fixed inset-0 z-[115] flex items-center justify-center bg-black/60 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="first-guest-import-title"
+            className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${isDarkMode ? 'bg-gray-800 text-white' : 'bg-white text-gray-900'}`}
+          >
+            <div className="flex items-center gap-2">
+              <FileText size={22} className="text-blue-500" />
+              <h3 id="first-guest-import-title" className="text-lg font-bold">
+                게스트 장부를 가져올까요?
+              </h3>
+            </div>
+            <p className="mt-3 text-sm leading-6 text-gray-500">
+              로그인 전에 이 기기에 저장한 게스트 장부 {guestEntryCount.toLocaleString()}건을 찾았습니다.
+              가져올 장부를 확인하고 현재 계정에 추가할 수 있습니다.
+            </p>
+            <p className="mt-2 text-xs leading-5 text-gray-500">
+              가져올 장부를 직접 선택할 수 있으며, 선택하지 않은 게스트 장부는 기기에 그대로 남습니다.
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowFirstGuestImportPrompt(false)}
+                className={`flex-1 rounded-lg py-3 text-sm font-semibold ${isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-100 text-gray-700'}`}
+              >
+                나중에
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowFirstGuestImportPrompt(false);
+                  setShowGuestLedgerImport(true);
+                }}
+                className="flex-1 rounded-lg bg-blue-600 py-3 text-sm font-semibold text-white"
+              >
+                장부 선택하기
+              </button>
+            </div>
           </div>
         </div>
       )}
