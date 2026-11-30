@@ -188,6 +188,18 @@ useEffect(() => {
 
 // ✨ 추가: 관리자 센터 수동 오픈 상태
     const [showAdminCenter, setShowAdminCenter] = useState(false);
+    const [isDailyInspectionPreviewOpen, setIsDailyInspectionPreviewOpen] = useState(false);
+
+    useEffect(() => {
+        const handlePreviewOpen = () => setIsDailyInspectionPreviewOpen(true);
+        const handlePreviewClose = () => setIsDailyInspectionPreviewOpen(false);
+        window.addEventListener('deliverytracker:daily-inspection-preview-open', handlePreviewOpen);
+        window.addEventListener('deliverytracker:daily-inspection-preview-close', handlePreviewClose);
+        return () => {
+            window.removeEventListener('deliverytracker:daily-inspection-preview-open', handlePreviewOpen);
+            window.removeEventListener('deliverytracker:daily-inspection-preview-close', handlePreviewClose);
+        };
+    }, []);
 
     // ✨ [추가] 현재 폰이 아이폰(iOS)인지 안드로이드인지 확인하는 마법!
     const isIOS = Capacitor.getPlatform() === 'ios';
@@ -2142,7 +2154,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 </div>
             )}
             <AdBanner
-                isVisible={selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'}
+                isVisible={!isDailyInspectionPreviewOpen && (selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection')}
                 activeTab={activeContentTab === 'dailyInspection' ? 'dailyInspection' : selectedMainTab}
             />
 
