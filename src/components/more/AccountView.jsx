@@ -438,7 +438,7 @@ const handleEditClick = () => {
       window.dispatchEvent(new CustomEvent('deliverytracker:device-archive-updated'));
 
       let syncResult = { success: true, message: '서버에 전송할 장부가 없습니다.', successCount: 0, failedCount: 0 };
-      if (result.totalEntries > 0) {
+      if (result.imported > 0) {
           setIsSyncingPending(true);
           try {
               syncResult = await syncPendingData();
@@ -447,7 +447,7 @@ const handleEditClick = () => {
           }
       }
 
-      const summary = `${result.imported}건의 장부${result.importedSettings ? '와 앱 설정' : ''}을 ${accountLabel} 계정에 귀속했습니다.\n${syncResult.message}`;
+      const summary = `새로 추가: ${result.imported}건\n중복·기존 기록 제외: ${result.skipped}건${result.importedSettings ? '\n앱 설정도 복구했습니다.' : ''}\n${accountLabel} 계정에 귀속했습니다.\n${syncResult.message}`;
       setSyncNotice(syncResult.message);
       alert(summary);
 
