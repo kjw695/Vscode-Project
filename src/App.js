@@ -59,7 +59,7 @@ import { getCampReturnNumberingStoragePrefix } from './services/campReturnNumber
 import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
-import { getAvailableGuestEntries } from './utils/guestLedgerImport';
+import { getAvailableGuestEntries, deleteAvailableGuestEntries } from './utils/guestLedgerImport';
 import {
     getUnclassifiedLegacyData,
     getUnclassifiedLegacySettings,
@@ -898,6 +898,31 @@ useEffect(() => {
                     showMessage(error?.message || '설정을 초기화하지 못했습니다. 네트워크 연결을 확인해주세요.');
                 } finally {
                     setIsLoading(false);
+                }
+            }
+        );
+    };
+
+    const handleDeleteGuestLedgerRequest = () => {
+        if (!isLoggedIn || !user?.id) {
+            showMessage('게스트 장부 관리를 위해 로그인해주세요.');
+            return;
+        }
+        const targetCount = getAvailableGuestEntries(user.id).length;
+        if (targetCount === 0) {
+            showMessage('삭제할 수 있는 게스트 장부가 없습니다.');
+            return;
+        }
+
+        showConfirmation(
+            `아직 현재 계정으로 가져오지 않은 게스트 장부 ${targetCount.toLocaleString()}건을 삭제할까요?\n\n이 작업은 기기에 남아 있는 미가져온 게스트 원본만 삭제합니다. 이미 계정으로 가져온 기록과 로그인 장부는 삭제하지 않습니다.\n\n삭제한 게스트 장부는 복구할 수 없습니다.`,
+            () => {
+                try {
+                    const deletedCount = deleteAvailableGuestEntries(user.id);
+                    window.alert(`${deletedCount.toLocaleString()}건의 미가져온 게스트 장부를 삭제했습니다. 로그인 장부는 유지됩니다.`);
+                } catch (error) {
+                    console.error('[GuestLedger] 게스트 장부 삭제 실패:', error);
+                    showMessage(error?.message || '게스트 장부 삭제에 실패했습니다.');
                 }
             }
         );
@@ -1892,7 +1917,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                     }
                                 }} isDarkMode={isDarkMode} adminFavoritePricesInput={adminFavoritePricesInput} setAdminFavoritePricesInput={setAdminFavoritePricesInput} handleSaveFavoritePrices={handleSaveFavoritePrices} favoriteUnitPrices={favoriteUnitPrices} targetItemKey={targetItemKey} incomeConfig={incomeConfig} setIncomeConfig={setIncomeConfig} />}
                                 {moreSubView === 'period' && <PeriodView onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} adminMonthlyStartDayInput={adminMonthlyStartDayInput} setAdminMonthlyStartDayInput={setAdminMonthlyStartDayInput} adminMonthlyEndDayInput={adminMonthlyEndDayInput} setAdminMonthlyEndDayInput={setAdminMonthlyEndDayInput} handleSaveMonthlyPeriodSettings={handleSaveMonthlyPeriodSettings} monthlyStartDay={monthlyStartDay} monthlyEndDay={monthlyEndDay} />}
-                                {moreSubView === 'data' && <DataSettingsView onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} isLoggedIn={isLoggedIn} handleExportCsv={() => exportDataAsCsv(entries, showMessage)} handleImportCsv={(e) => handleLocalCsvImport(e.target.files[0])} handleResetSettings={handleResetSettingsRequest} handleDeleteAllData={handleDeleteAllDataRequest} />}
+                                {moreSubView === 'data' && <DataSettingsView onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} isLoggedIn={isLoggedIn} userId={user?.id || null} handleExportCsv={() => exportDataAsCsv(entries, showMessage)} handleImportCsv={(e) => handleLocalCsvImport(e.target.files[0])} handleResetSettings={handleResetSettingsRequest} handleDeleteAllData={handleDeleteAllDataRequest} handleDeleteGuestLedger={handleDeleteGuestLedgerRequest} />}
                             {/* ✨ 더보기 메뉴에서 진입할 때는 무조건 '수익(income)' 탭으로 고정! */}
                                 {moreSubView === 'expenseSettings' && <ExpenseSettingsView initialTab="income" onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} expenseConfig={expenseConfig} setExpenseConfig={setExpenseConfig} incomeConfig={incomeConfig} setIncomeConfig={setIncomeConfig} onNavigate={(view, key) => { setMoreSubView(view); if (key) setTargetItemKey(key); }} />}
 {moreSubView === 'calendar_volume_settings' && (
