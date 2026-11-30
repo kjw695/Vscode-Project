@@ -6,6 +6,7 @@ import {
     readJsonStorage,
     writeJsonStorage,
 } from './accountDataStorage';
+import { GUEST_ENTRIES_STORAGE_KEY, GUEST_ENTRIES_IMPORT_BACKUP_KEY } from './guestLedgerImport';
 import {
     migrateLocalDataToServer,
     prepareLegacyDataForGuest,
@@ -14,6 +15,9 @@ import {
     getUnclassifiedLegacySettings,
     importUnclassifiedLegacyDataToAccount,
     keepUnclassifiedLegacyDataOnDevice,
+    getDeviceArchivedLegacyData,
+    getDeviceArchivedLegacySettings,
+    cleanupAccountLegacyData,
 } from './migration';
 
 jest.mock('../lib/supabaseClient', () => ({
@@ -197,19 +201,128 @@ describe('legacy data classification and account isolation', () => {
         expect(supabase.from).not.toHaveBeenCalled();
     });
 
-    test('keeps unclassified data on the device without assigning it to another account', () => {
+    test('keeps unclassified data in a separate device archive without assigning it to an account', () => {
         const guestEntry = makeEntry();
         setPendingReview('account-a', [guestEntry], true);
 
         expect(keepUnclassifiedLegacyDataOnDevice('account-a')).toBe(true);
 
         expect(readJsonStorage(UNCLASSIFIED_KEY, null)).toEqual(expect.objectContaining({
-            reviewUserId: 'account-a',
+            reviewUserId: 'device',
+            previousReviewUserId: 'account-a',
             status: 'device_only',
             entries: [guestEntry],
         }));
         expect(getUnclassifiedLegacyData('account-a')).toEqual([]);
+        expect(getDeviceArchivedLegacyData()).toEqual([guestEntry]);
         expect(readJsonStorage(getDeliveryEntriesStorageKey('account-b'), [])).toEqual([]);
+    });
+
+    test('restores device-only archive into guest storage only after explicit restore', () => {
+        const guestEntry = makeEntry();
+        setPendingReview('device', [guestEntry], true);
+        writeJsonStorage(UNCLASSIFIED_KEY, {
+            ...readJsonStorage(UNCLASSIFIED_KEY, null),
+            status: 'device_only',
+        });
+        writeJsonStorage('appSettings', { homeCalendarDesign: 'classic' });
+
+        expect(getDeviceArchivedLegacyData()).toEqual([guestEntry]);
+        expect(keepUnclassifiedLegacyDataOnDevice('device')).toBe(true);
+
+        expect(readJsonStorage(GUEST_ENTRIES_STORAGE_KEY, [])).toEqual([
+            expect.objectContaining({
+                legacyId: guestEntry.id,
+                ownerId: null,
+                isSynced: false,
+                date: guestEntry.date,
+            }),
+        ]);
+        expect(readJsonStorage(getAppSettingsStorageKey(null), null)).toEqual({ homeCalendarDesign: 'classic' });
+        expect(readJsonStorage(UNCLASSIFIED_KEY, null)?.status).toBe('guest_local');
+        expect(getDeviceArchivedLegacyData()).toEqual([]);
+    });
+
+    test('allows explicit device archive import into the selected account and skips duplicate sources', () => {
+        const archiveEntry = makeEntry();
+        setPendingReview('device', [archiveEntry], false);
+        writeJsonStorage(UNCLASSIFIED_KEY, {
+            ...readJsonStorage(UNCLASSIFIED_KEY, null),
+            status: 'device_only',
+        });
+
+        const first = importUnclassifiedLegacyDataToAccount('account-b');
+        const secondAttempt = importUnclassifiedLegacyDataToAccount('account-b');
+        const accountEntries = readJsonStorage(getDeliveryEntriesStorageKey('account-b'), []);
+
+        expect(first.imported).toBe(1);
+        expect(first.importedEntries).toHaveLength(1);
+        expect(secondAttempt.imported).toBe(0);
+        expect(accountEntries).toHaveLength(1);
+        expect(accountEntries[0]).toEqual(expect.objectContaining({
+            ownerId: 'account-b',
+            legacyId: archiveEntry.id,
+            isSynced: false,
+        }));
+        expect(readJsonStorage(UNCLASSIFIED_KEY, null)).toEqual(expect.objectContaining({
+            reviewUserId: 'account-b',
+            status: 'imported_locally',
+        }));
+    });
+
+    test('cleans only one account migration artifacts and restores that account guest imports', () => {
+        const legacyEntry = makeEntry({ id: 'legacy-owned' });
+        setPendingReview('account-a', [legacyEntry], true);
+        const accountSnapshotKey = 'legacy_snapshot:v2:account-a';
+        const otherSnapshotKey = 'legacy_snapshot:v2:account-b';
+        writeJsonStorage(getMigrationStateStorageKey('account-a'), {
+            prepared: true,
+            preparedAt: '2026-11-18T10:00:00.000Z',
+            snapshotKey: accountSnapshotKey,
+        });
+        writeJsonStorage(accountSnapshotKey, { ownerId: 'account-a', rawValues: {} });
+        writeJsonStorage(otherSnapshotKey, { ownerId: 'account-b', rawValues: {} });
+        writeJsonStorage(GUEST_ENTRIES_STORAGE_KEY, []);
+        writeJsonStorage(GUEST_ENTRIES_IMPORT_BACKUP_KEY, [
+            {
+                id: 'guest-source-a',
+                sourceId: 'guest-source-a',
+                importedAccountId: 'account-a',
+                importedAt: '2026-11-20T10:00:00.000Z',
+                importedEntryId: 'account-row-a',
+                ownerId: null,
+                date: '2026-11-20',
+                type: 'income',
+                unitPrice: 1200,
+            },
+            {
+                id: 'guest-source-b',
+                sourceId: 'guest-source-b',
+                importedAccountId: 'account-b',
+                ownerId: null,
+                date: '2026-11-21',
+                type: 'income',
+                unitPrice: 900,
+            },
+        ]);
+
+        const result = cleanupAccountLegacyData('account-a');
+
+        expect(result.restoredGuestCount).toBe(1);
+        expect(readJsonStorage(GUEST_ENTRIES_STORAGE_KEY, [])).toEqual([
+            expect.objectContaining({ id: 'guest-source-a', ownerId: null, isSynced: false }),
+        ]);
+        expect(readJsonStorage(GUEST_ENTRIES_IMPORT_BACKUP_KEY, [])).toEqual([
+            expect.objectContaining({ sourceId: 'guest-source-b', importedAccountId: 'account-b' }),
+        ]);
+        expect(readJsonStorage(UNCLASSIFIED_KEY, null)).toEqual(expect.objectContaining({
+            reviewUserId: 'device',
+            status: 'device_only',
+            entries: [legacyEntry],
+        }));
+        expect(readJsonStorage(getMigrationStateStorageKey('account-a'), null)).toBeNull();
+        expect(readJsonStorage(accountSnapshotKey, null)).toBeNull();
+        expect(readJsonStorage(otherSnapshotKey, null)).not.toBeNull();
     });
 
     test('automatically restores legacy data and settings into guest storage while logged out', () => {
