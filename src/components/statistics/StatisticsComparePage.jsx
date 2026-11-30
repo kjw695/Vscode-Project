@@ -4,94 +4,94 @@ import { calculateData, getMonthlyDateRange } from '../../utils/calculator';
 
 const formatNumber = (value) => (Number(value) || 0).toLocaleString('ko-KR');
 const formatMoney = (value) => formatNumber(value) + '원';
+const pad = (value) => String(value).padStart(2, '0');
 
-const getPeriodRange = (mode, year, month, startDay, endDay) => {
-    if (mode === 'monthly') {
-        return getMonthlyDateRange(year, month, startDay, endDay);
-    }
+const toDateKey = (date) => (
+    date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+);
 
-    const firstMonth = getMonthlyDateRange(year, 1, startDay, endDay);
-    const lastMonth = getMonthlyDateRange(year, 12, startDay, endDay);
-    return {
-        startStr: firstMonth.startStr,
-        endStr: lastMonth.endStr
-    };
+const parseLocalDate = (value) => {
+    if (!value) return null;
+    const parts = value.split('-').map(Number);
+    if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return null;
+    return new Date(parts[0], parts[1] - 1, parts[2]);
 };
+
+const shiftDate = (value, amount) => {
+    const date = parseLocalDate(value);
+    if (!date) return '';
+    date.setDate(date.getDate() + amount);
+    return toDateKey(date);
+};
+
+const inclusiveDays = (start, end) => {
+    const first = parseLocalDate(start);
+    const last = parseLocalDate(end);
+    if (!first || !last || first > last) return 0;
+    return Math.round((last.getTime() - first.getTime()) / 86400000) + 1;
+};
+
+const previousMonth = (year, month) => (
+    month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 }
+);
 
 const formatDate = (dateString) => {
     if (!dateString) return '-';
-    const date = new Date(dateString + 'T12:00:00');
-    return Number.isNaN(date.getTime())
-        ? dateString
-        : date.toLocaleDateString('ko-KR');
+    const date = parseLocalDate(dateString);
+    return date
+        ? date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric' })
+        : dateString;
 };
 
-const PeriodSelector = ({
-    title,
-    year,
-    month,
-    years,
-    mode,
-    onYearChange,
-    onMonthChange,
-    isDarkMode
-}) => {
-    const selectClass = 'min-w-0 w-full rounded-lg border px-2.5 py-2.5 text-sm font-semibold outline-none ' +
-        (isDarkMode
-            ? 'border-gray-600 bg-gray-800 text-white'
-            : 'border-gray-200 bg-white text-gray-900');
-
-    return (
-        <section className={'min-w-0 rounded-xl border p-3 ' + (
-            isDarkMode ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-white'
-        )}>
-            <h3 className="mb-2 text-sm font-bold">{title}</h3>
-            <div className={mode === 'monthly' ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-1'}>
-                <label className="min-w-0">
-                    <span className="mb-1 block text-[11px] text-gray-500 dark:text-gray-400">연도</span>
-                    <select
-                        value={year}
-                        onChange={(event) => onYearChange(Number(event.target.value))}
-                        className={selectClass}
-                    >
-                        {years.map((value) => (
-                            <option key={value} value={value}>{value}년</option>
-                        ))}
-                    </select>
-                </label>
-                {mode === 'monthly' && (
-                    <label className="min-w-0">
-                        <span className="mb-1 block text-[11px] text-gray-500 dark:text-gray-400">월</span>
-                        <select
-                            value={month}
-                            onChange={(event) => onMonthChange(Number(event.target.value))}
-                            className={selectClass}
-                        >
-                            {Array.from({ length: 12 }, (_, index) => index + 1).map((value) => (
-                                <option key={value} value={value}>{value}월</option>
-                            ))}
-                        </select>
-                    </label>
-                )}
-            </div>
-        </section>
-    );
-};
-
-const getDifferenceText = (currentValue, previousValue) => {
-    const difference = (Number(currentValue) || 0) - (Number(previousValue) || 0);
-    const sign = difference > 0 ? '+' : '';
-    if (previousValue === 0) {
-        return difference === 0 ? '차이 없음' : '차이 ' + sign + formatNumber(difference);
+const getTrend = (current, previous, metric) => {
+    const difference = (Number(current) || 0) - (Number(previous) || 0);
+    if (difference === 0) {
+        return {
+            text: '변동 없음',
+            className: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+        };
     }
-    const percent = (difference / Math.abs(previousValue)) * 100;
-    return '차이 ' + sign + formatNumber(difference) + ' (' + (percent > 0 ? '+' : '') + percent.toFixed(1) + '%)';
+
+    const isFavorable = metric === 'rev' ? difference > 0 : difference < 0;
+    const amountText = (difference > 0 ? '+' : '-') + formatMoney(Math.abs(difference));
+    const percentText = previous > 0
+        ? ' (' + (difference > 0 ? '+' : '') + ((difference / previous) * 100).toFixed(1) + '%)'
+        : ' (비교 기간 기록 없음)';
+
+    return {
+        text: (difference > 0 ? '▲ 증가 ' : '▼ 감소 ') + amountText + percentText,
+        className: isFavorable
+            ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
+            : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+    };
 };
 
-const formatSignedDifference = (firstValue, secondValue) => {
-    const difference = (Number(firstValue) || 0) - (Number(secondValue) || 0);
-    return (difference > 0 ? '+' : '') + formatNumber(difference);
-};
+const PeriodLabel = ({ title, range, align = 'left', mutedClass }) => (
+    <div className={align === 'right' ? 'min-w-0 text-right' : 'min-w-0'}>
+        <p className="text-sm font-black">{title}</p>
+        <p className={'mt-1 text-[10px] leading-4 ' + mutedClass}>
+            {formatDate(range.start)} ~ {formatDate(range.end)}
+        </p>
+    </div>
+);
+
+const DateField = ({ label, value, onChange, disabled, isDarkMode }) => (
+    <label className="min-w-0">
+        <span className="mb-1 block text-[11px] text-gray-500 dark:text-gray-400">{label}</span>
+        <input
+            type="date"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            disabled={disabled}
+            className={
+                'w-full min-w-0 rounded-lg border px-2 py-2 text-xs outline-none ' +
+                (isDarkMode
+                    ? 'border-gray-600 bg-gray-900 text-white disabled:opacity-40'
+                    : 'border-gray-200 bg-gray-50 text-gray-900 disabled:opacity-40')
+            }
+        />
+    </label>
+);
 
 export default function StatisticsComparePage({
     entries = [],
@@ -106,95 +106,136 @@ export default function StatisticsComparePage({
     onProtectedTabClick,
     onClose
 }) {
-    const currentYear = new Date().getFullYear();
-    const safeInitialYear = Number(initialYear) || currentYear;
-    const safeInitialMonth = Math.min(12, Math.max(1, Number(initialMonth) || new Date().getMonth() + 1));
-    const [compareMode, setCompareMode] = useState(initialMode === 'yearly' ? 'yearly' : 'monthly');
-    const [firstYear, setFirstYear] = useState(safeInitialYear);
-    const [firstMonth, setFirstMonth] = useState(safeInitialMonth);
-    const [secondYear, setSecondYear] = useState(safeInitialYear - 1);
-    const [secondMonth, setSecondMonth] = useState(safeInitialMonth);
+    const today = toDateKey(new Date());
+    const baseYear = Number(initialYear) || new Date().getFullYear();
+    const baseMonth = Math.min(12, Math.max(1, Number(initialMonth) || new Date().getMonth() + 1));
+    const [metric, setMetric] = useState('rev');
+    const [preset, setPreset] = useState(initialMode === 'yearly' ? 'year' : 'month');
+    const [firstYear, setFirstYear] = useState(baseYear);
+    const [secondYear, setSecondYear] = useState(baseYear - 1);
+    const [customStart, setCustomStart] = useState(() => shiftDate(today, -6));
+    const [customEnd, setCustomEnd] = useState(today);
+    const [autoPreviousPeriod, setAutoPreviousPeriod] = useState(true);
+    const [manualCompareStart, setManualCompareStart] = useState(() => shiftDate(today, -13));
+    const [manualCompareEnd, setManualCompareEnd] = useState(() => shiftDate(today, -7));
 
     useEffect(() => {
         if (statisticsView === 'yearly' || statisticsView === 'cumulative') {
-            setCompareMode('yearly');
+            setPreset('year');
         }
     }, [statisticsView]);
 
-    const handleYearlyModeClick = () => {
-        if (statisticsView === 'yearly' || statisticsView === 'cumulative') {
-            setCompareMode('yearly');
-            return;
-        }
-        if (onProtectedTabClick) {
-            onProtectedTabClick('yearly');
-        } else {
-            setCompareMode('yearly');
-        }
-    };
-
     const years = useMemo(() => {
-        const minimumEntryYear = (Array.isArray(entries) ? entries : []).reduce((minimum, entry) => {
-            const year = Number(String(entry?.date || '').slice(0, 4));
-            return year >= 1900 && year <= currentYear + 1
+        const earliestYear = (Array.isArray(entries) ? entries : []).reduce((minimum, entry) => {
+            const year = Number(String(entry && entry.date || '').slice(0, 4));
+            return year >= 1900 && year <= new Date().getFullYear() + 1
                 ? Math.min(minimum, year)
                 : minimum;
-        }, currentYear - 10);
-        const firstYearOption = Math.min(minimumEntryYear, currentYear - 10);
+        }, new Date().getFullYear() - 10);
+        const firstOption = Math.min(earliestYear, new Date().getFullYear() - 10);
         return Array.from(
-            { length: currentYear + 1 - firstYearOption + 1 },
-            (_, index) => String(currentYear + 1 - index)
+            { length: new Date().getFullYear() + 2 - firstOption },
+            (_, index) => new Date().getFullYear() + 1 - index
         );
-    }, [entries, currentYear]);
+    }, [entries]);
+
+    const ranges = useMemo(() => {
+        const startDay = Number(monthlyStartDay) || 26;
+        const endDay = Number(monthlyEndDay) || 25;
+
+        if (preset === 'month') {
+            const first = getMonthlyDateRange(baseYear, baseMonth, startDay, endDay);
+            const priorMonth = previousMonth(baseYear, baseMonth);
+            const second = getMonthlyDateRange(priorMonth.year, priorMonth.month, startDay, endDay);
+            const cappedFirstEnd = first.endStr > today ? today : first.endStr;
+            const firstEnd = cappedFirstEnd < first.startStr ? first.endStr : cappedFirstEnd;
+            const elapsed = inclusiveDays(first.startStr, firstEnd);
+            const secondEndCandidate = shiftDate(second.startStr, Math.max(0, elapsed - 1));
+            const secondEnd = secondEndCandidate > second.endStr ? second.endStr : secondEndCandidate;
+            return {
+                valid: true,
+                first: { start: first.startStr, end: firstEnd, title: '기준 월' },
+                second: { start: second.startStr, end: secondEnd, title: '이전 월' }
+            };
+        }
+
+        if (preset === 'week') {
+            const todayDate = parseLocalDate(today);
+            const weekdayOffset = (todayDate.getDay() + 6) % 7;
+            const firstStart = shiftDate(today, -weekdayOffset);
+            return {
+                valid: true,
+                first: { start: firstStart, end: today, title: '이번 주' },
+                second: { start: shiftDate(firstStart, -7), end: shiftDate(today, -7), title: '지난주' }
+            };
+        }
+
+        if (preset === 'day') {
+            return {
+                valid: true,
+                first: { start: today, end: today, title: '오늘' },
+                second: { start: shiftDate(today, -1), end: shiftDate(today, -1), title: '어제' }
+            };
+        }
+
+        if (preset === 'year') {
+            const firstStart = getMonthlyDateRange(firstYear, 1, startDay, endDay).startStr;
+            const firstEnd = getMonthlyDateRange(firstYear, 12, startDay, endDay).endStr;
+            const secondStart = getMonthlyDateRange(secondYear, 1, startDay, endDay).startStr;
+            const secondEnd = getMonthlyDateRange(secondYear, 12, startDay, endDay).endStr;
+            return {
+                valid: true,
+                first: { start: firstStart, end: firstEnd, title: firstYear + '년' },
+                second: { start: secondStart, end: secondEnd, title: secondYear + '년' }
+            };
+        }
+
+        const firstValid = Boolean(customStart && customEnd && customStart <= customEnd);
+        if (!firstValid) return { valid: false, message: '기준 기간을 올바르게 입력해 주세요.' };
+
+        const duration = inclusiveDays(customStart, customEnd);
+        const autoEnd = shiftDate(customStart, -1);
+        const autoStart = shiftDate(autoEnd, -(duration - 1));
+        const secondStart = autoPreviousPeriod ? autoStart : manualCompareStart;
+        const secondEnd = autoPreviousPeriod ? autoEnd : manualCompareEnd;
+        const secondValid = Boolean(secondStart && secondEnd && secondStart <= secondEnd);
+
+        if (!secondValid) return { valid: false, message: '비교 기간을 올바르게 입력해 주세요.' };
+
+        return {
+            valid: true,
+            first: { start: customStart, end: customEnd, title: '기준 기간' },
+            second: { start: secondStart, end: secondEnd, title: '비교 기간' }
+        };
+    }, [
+        preset, monthlyStartDay, monthlyEndDay, baseYear, baseMonth, today,
+        firstYear, secondYear, customStart, customEnd,
+        autoPreviousPeriod, manualCompareStart, manualCompareEnd
+    ]);
 
     const firstPeriod = useMemo(() => {
-        const range = getPeriodRange(
-            compareMode,
-            firstYear,
-            firstMonth,
-            Number(monthlyStartDay) || 26,
-            Number(monthlyEndDay) || 25
-        );
+        if (!ranges.valid) return null;
         const filteredEntries = (Array.isArray(entries) ? entries : []).filter((entry) =>
-            entry?.date >= range.startStr && entry?.date <= range.endStr
+            entry && entry.date >= ranges.first.start && entry.date <= ranges.first.end
         );
-        return {
-            ...calculateData(filteredEntries, itemLabels),
-            range,
-            title: compareMode === 'monthly'
-                ? firstYear + '년 ' + firstMonth + '월'
-                : firstYear + '년'
-        };
-    }, [entries, itemLabels, compareMode, firstYear, firstMonth, monthlyStartDay, monthlyEndDay]);
+        return calculateData(filteredEntries, itemLabels);
+    }, [entries, itemLabels, ranges]);
 
     const secondPeriod = useMemo(() => {
-        const range = getPeriodRange(
-            compareMode,
-            secondYear,
-            secondMonth,
-            Number(monthlyStartDay) || 26,
-            Number(monthlyEndDay) || 25
-        );
+        if (!ranges.valid) return null;
         const filteredEntries = (Array.isArray(entries) ? entries : []).filter((entry) =>
-            entry?.date >= range.startStr && entry?.date <= range.endStr
+            entry && entry.date >= ranges.second.start && entry.date <= ranges.second.end
         );
-        return {
-            ...calculateData(filteredEntries, itemLabels),
-            range,
-            title: compareMode === 'monthly'
-                ? secondYear + '년 ' + secondMonth + '월'
-                : secondYear + '년'
-        };
-    }, [entries, itemLabels, compareMode, secondYear, secondMonth, monthlyStartDay, monthlyEndDay]);
+        return calculateData(filteredEntries, itemLabels);
+    }, [entries, itemLabels, ranges]);
 
-    const surfaceClass = isDarkMode
-        ? 'border-gray-700 bg-gray-800 text-gray-100'
-        : 'border-gray-200 bg-white text-gray-900';
-    const mutedClass = isDarkMode ? 'text-gray-400' : 'text-gray-500';
-    const revenueNames = useMemo(() => {
-        const names = new Set([
-            ...Object.keys(firstPeriod.revenueDetails || {}),
-            ...Object.keys(secondPeriod.revenueDetails || {})
+    const names = useMemo(() => {
+        if (!firstPeriod || !secondPeriod) return [];
+        const firstMap = metric === 'rev' ? firstPeriod.revenueDetails : firstPeriod.expenseDetails;
+        const secondMap = metric === 'rev' ? secondPeriod.revenueDetails : secondPeriod.expenseDetails;
+        const allNames = new Set([
+            ...Object.keys(firstMap || {}),
+            ...Object.keys(secondMap || {})
         ]);
         const preferredNames = [
             itemLabels.deliveryCount || '배송',
@@ -203,38 +244,68 @@ export default function StatisticsComparePage({
             itemLabels.freshBagCount100 || itemLabels.freshBagCount200 || itemLabels.freshBagCount || '프레시백'
         ];
         const order = new Map(preferredNames.map((name, index) => [name, index]));
-        return Array.from(names).sort((a, b) => {
+        return Array.from(allNames).sort((a, b) => {
             const aOrder = order.has(a) ? order.get(a) : 100;
             const bOrder = order.has(b) ? order.get(b) : 100;
             return aOrder === bOrder ? a.localeCompare(b, 'ko') : aOrder - bOrder;
         });
-    }, [firstPeriod.revenueDetails, secondPeriod.revenueDetails, itemLabels]);
+    }, [firstPeriod, secondPeriod, metric, itemLabels]);
 
-    const expenseNames = useMemo(() => Array.from(new Set([
-        ...Object.keys(firstPeriod.expenseDetails || {}),
-        ...Object.keys(secondPeriod.expenseDetails || {})
-    ])).sort((a, b) => a.localeCompare(b, 'ko')), [
-        firstPeriod.expenseDetails,
-        secondPeriod.expenseDetails
-    ]);
+    const rows = useMemo(() => {
+        if (!firstPeriod || !secondPeriod) return [];
+        const firstMap = metric === 'rev' ? firstPeriod.revenueDetails : firstPeriod.expenseDetails;
+        const secondMap = metric === 'rev' ? secondPeriod.revenueDetails : secondPeriod.expenseDetails;
+        return names.map((name) => {
+            const first = firstMap[name] || { count: 0, amount: 0 };
+            const second = secondMap[name] || { count: 0, amount: 0 };
+            return {
+                name,
+                firstAmount: Number(first.amount) || 0,
+                secondAmount: Number(second.amount) || 0,
+                firstCount: Number(first.count) || 0,
+                secondCount: Number(second.count) || 0
+            };
+        });
+    }, [firstPeriod, secondPeriod, metric, names]);
 
-    const summaryRows = [
-        { label: '매출', first: firstPeriod.totalRevenue, second: secondPeriod.totalRevenue },
-        { label: '지출', first: firstPeriod.totalExpenses, second: secondPeriod.totalExpenses },
-        { label: '순이익', first: firstPeriod.netProfit, second: secondPeriod.netProfit, strong: true }
+    const totalFirst = firstPeriod
+        ? (metric === 'rev' ? firstPeriod.totalRevenue : firstPeriod.totalExpenses)
+        : 0;
+    const totalSecond = secondPeriod
+        ? (metric === 'rev' ? secondPeriod.totalRevenue : secondPeriod.totalExpenses)
+        : 0;
+    const maxAmount = rows.reduce((maximum, row) => Math.max(
+        maximum, row.firstAmount, row.secondAmount
+    ), 0);
+    const trend = getTrend(totalFirst, totalSecond, metric);
+    const surfaceClass = isDarkMode
+        ? 'border-gray-700 bg-gray-800 text-gray-100'
+        : 'border-gray-200 bg-white text-gray-900';
+    const mutedClass = isDarkMode ? 'text-gray-400' : 'text-gray-500';
+
+    const handleAnnualClick = () => {
+        if (statisticsView === 'yearly' || statisticsView === 'cumulative') {
+            setPreset('year');
+        } else if (onProtectedTabClick) {
+            onProtectedTabClick('yearly');
+        } else {
+            setPreset('year');
+        }
+    };
+
+    const presets = [
+        { key: 'month', label: '이번 달 vs 지난달', onClick: () => setPreset('month') },
+        { key: 'week', label: '이번 주 vs 지난주', onClick: () => setPreset('week') },
+        { key: 'day', label: '오늘 vs 어제', onClick: () => setPreset('day') },
+        { key: 'custom', label: '직접 설정', onClick: () => setPreset('custom') },
+        { key: 'year', label: '연간 비교', onClick: handleAnnualClick }
     ];
-
-    const renderPeriodDetails = (period) => (
-        <p className={'mt-1 text-[10px] leading-4 ' + mutedClass}>
-            {formatDate(period.range.startStr)} ~ {formatDate(period.range.endStr)}
-        </p>
-    );
 
     return (
         <div className={'mx-auto w-full max-w-lg rounded-lg p-3 ' + (
             isDarkMode ? 'bg-gray-800 text-gray-100' : 'bg-stone-100 text-gray-900'
         )}>
-            <div className="mb-4 flex items-center gap-3">
+            <div className="mb-3 flex items-center gap-3">
                 <button
                     type="button"
                     onClick={onClose}
@@ -245,152 +316,235 @@ export default function StatisticsComparePage({
                 >
                     <ArrowLeft size={19} />
                 </button>
-                <h2 className="text-lg font-black">통계 비교</h2>
+                <div className="min-w-0 flex-1">
+                    <h2 className="text-lg font-black">매출·지출 비교</h2>
+                    <p className={'text-[11px] ' + mutedClass}>실제 장부 기록을 기준으로 집계합니다.</p>
+                </div>
             </div>
 
-            <div className={'mb-3 grid grid-cols-2 gap-1 rounded-xl p-1 ' + (
+            <div className={'mb-3 flex rounded-xl p-1 ' + (
                 isDarkMode ? 'bg-gray-900' : 'bg-gray-200'
             )}>
                 <button
                     type="button"
-                    onClick={() => setCompareMode('monthly')}
-                    className={'rounded-lg py-2 text-sm font-bold ' + (
-                        compareMode === 'monthly'
+                    onClick={() => setMetric('rev')}
+                    className={'flex-1 rounded-lg py-2.5 text-sm font-bold ' + (
+                        metric === 'rev'
                             ? (isDarkMode ? 'bg-yellow-400 text-gray-900' : 'bg-white text-yellow-700 shadow-sm')
                             : mutedClass
                     )}
                 >
-                    월간 비교
+                    매출
                 </button>
                 <button
                     type="button"
-                    onClick={handleYearlyModeClick}
-                    className={'rounded-lg py-2 text-sm font-bold ' + (
-                        compareMode === 'yearly'
+                    onClick={() => setMetric('exp')}
+                    className={'flex-1 rounded-lg py-2.5 text-sm font-bold ' + (
+                        metric === 'exp'
                             ? (isDarkMode ? 'bg-yellow-400 text-gray-900' : 'bg-white text-yellow-700 shadow-sm')
                             : mutedClass
                     )}
                 >
-                    연간 비교
+                    지출
                 </button>
             </div>
 
-            <div className="mb-3 grid grid-cols-2 gap-2">
-                <PeriodSelector
-                    title="비교 기간 1"
-                    year={firstYear}
-                    month={firstMonth}
-                    years={years}
-                    mode={compareMode}
-                    onYearChange={setFirstYear}
-                    onMonthChange={setFirstMonth}
-                    isDarkMode={isDarkMode}
-                />
-                <PeriodSelector
-                    title="비교 기간 2"
-                    year={secondYear}
-                    month={secondMonth}
-                    years={years}
-                    mode={compareMode}
-                    onYearChange={setSecondYear}
-                    onMonthChange={setSecondMonth}
-                    isDarkMode={isDarkMode}
-                />
+            <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
+                {presets.map((item) => (
+                    <button
+                        key={item.key}
+                        type="button"
+                        onClick={item.onClick}
+                        className={
+                            'shrink-0 rounded-full border px-3 py-2 text-xs font-bold transition-colors ' +
+                            (preset === item.key
+                                ? 'border-yellow-500 bg-yellow-500 text-black'
+                                : (isDarkMode
+                                    ? 'border-gray-600 bg-gray-800 text-gray-300'
+                                    : 'border-gray-200 bg-white text-gray-600'))
+                        }
+                    >
+                        {item.label}
+                    </button>
+                ))}
             </div>
 
-            <section className={'mb-3 rounded-xl border p-3 ' + surfaceClass}>
-                <div className="mb-3 grid grid-cols-2 gap-3">
-                    <div className="min-w-0">
-                        <p className="text-sm font-black">{firstPeriod.title}</p>
-                        {renderPeriodDetails(firstPeriod)}
+            {preset === 'custom' && (
+                <section className={'mb-3 grid grid-cols-2 gap-2'}>
+                    <div className={'min-w-0 rounded-xl border p-3 ' + surfaceClass}>
+                        <h3 className="mb-2 text-xs font-black">기준 기간</h3>
+                        <div className="grid grid-cols-1 gap-2">
+                            <DateField label="시작일" value={customStart} onChange={setCustomStart} isDarkMode={isDarkMode} />
+                            <DateField label="종료일" value={customEnd} onChange={setCustomEnd} isDarkMode={isDarkMode} />
+                        </div>
                     </div>
-                    <div className="min-w-0 text-right">
-                        <p className="text-sm font-black">{secondPeriod.title}</p>
-                        {renderPeriodDetails(secondPeriod)}
+                    <div className={'min-w-0 rounded-xl border p-3 ' + surfaceClass}>
+                        <h3 className="mb-2 text-xs font-black">비교 기간</h3>
+                        <label className="mb-2 flex items-center gap-1 text-[10px] font-semibold">
+                            <input
+                                type="checkbox"
+                                checked={autoPreviousPeriod}
+                                onChange={(event) => setAutoPreviousPeriod(event.target.checked)}
+                                className="accent-yellow-500"
+                            />
+                            직전 같은 기간
+                        </label>
+                        <div className="grid grid-cols-1 gap-2">
+                            <DateField
+                                label="시작일"
+                                value={autoPreviousPeriod ? shiftDate(customStart, -inclusiveDays(customStart, customEnd)) : manualCompareStart}
+                                onChange={setManualCompareStart}
+                                disabled={autoPreviousPeriod}
+                                isDarkMode={isDarkMode}
+                            />
+                            <DateField
+                                label="종료일"
+                                value={autoPreviousPeriod ? shiftDate(customStart, -1) : manualCompareEnd}
+                                onChange={setManualCompareEnd}
+                                disabled={autoPreviousPeriod}
+                                isDarkMode={isDarkMode}
+                            />
+                        </div>
                     </div>
-                </div>
-                <div className="space-y-3">
-                    {summaryRows.map((row) => (
-                        <div key={row.label} className="border-t border-gray-200 pt-2 first:border-0 first:pt-0 dark:border-gray-700">
-                            <div className="grid grid-cols-[52px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
-                                <span className={'text-sm ' + (row.strong ? 'font-black' : 'font-semibold')}>{row.label}</span>
-                                <span className={'text-right tabular-nums ' + (row.strong ? 'text-base font-black' : 'text-sm font-bold')}>
-                                    {formatMoney(row.first)}
+                </section>
+            )}
+
+            {preset === 'year' && (
+                <section className={'mb-3 grid grid-cols-2 gap-2'}>
+                    <div className={'rounded-xl border p-3 ' + surfaceClass}>
+                        <label className="block text-[11px] text-gray-500 dark:text-gray-400">기준 연도</label>
+                        <select
+                            value={firstYear}
+                            onChange={(event) => setFirstYear(Number(event.target.value))}
+                            className={'mt-1 w-full rounded-lg border px-2 py-2 text-sm font-bold ' + (
+                                isDarkMode ? 'border-gray-600 bg-gray-900 text-white' : 'border-gray-200 bg-gray-50'
+                            )}
+                        >
+                            {years.map((year) => <option key={year} value={year}>{year}년</option>)}
+                        </select>
+                    </div>
+                    <div className={'rounded-xl border p-3 ' + surfaceClass}>
+                        <label className="block text-[11px] text-gray-500 dark:text-gray-400">비교 연도</label>
+                        <select
+                            value={secondYear}
+                            onChange={(event) => setSecondYear(Number(event.target.value))}
+                            className={'mt-1 w-full rounded-lg border px-2 py-2 text-sm font-bold ' + (
+                                isDarkMode ? 'border-gray-600 bg-gray-900 text-white' : 'border-gray-200 bg-gray-50'
+                            )}
+                        >
+                            {years.map((year) => <option key={year} value={year}>{year}년</option>)}
+                        </select>
+                    </div>
+                </section>
+            )}
+
+            {!ranges.valid ? (
+                <section className={'rounded-xl border p-4 text-center text-sm ' + surfaceClass}>
+                    {ranges.message}
+                </section>
+            ) : (
+                <>
+                    <section className={'mb-3 rounded-2xl border p-4 ' + surfaceClass}>
+                        <div className="mb-3 grid grid-cols-2 gap-3">
+                            <PeriodLabel title={ranges.first.title} range={ranges.first} mutedClass={mutedClass} />
+                            <PeriodLabel title={ranges.second.title} range={ranges.second} align="right" mutedClass={mutedClass} />
+                        </div>
+                        <div className={'border-t pt-3 ' + (isDarkMode ? 'border-gray-700' : 'border-gray-100')}>
+                            <p className={'text-xs font-semibold ' + mutedClass}>
+                                기준 기간 총 {metric === 'rev' ? '매출' : '지출'}
+                            </p>
+                            <p className="my-1 text-3xl font-black tracking-tight tabular-nums">
+                                {formatMoney(totalFirst)}
+                            </p>
+                            <span className={'inline-flex max-w-full rounded-full px-2.5 py-1 text-[11px] font-bold ' + trend.className}>
+                                {trend.text}
+                            </span>
+                            <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                                <div>
+                                    <p className={mutedClass}>{ranges.first.title}</p>
+                                    <p className="mt-0.5 font-bold tabular-nums">{formatMoney(totalFirst)}</p>
+                                </div>
+                                <div className="text-right">
+                                    <p className={mutedClass}>{ranges.second.title}</p>
+                                    <p className="mt-0.5 font-bold tabular-nums">{formatMoney(totalSecond)}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section className={'rounded-2xl border p-4 ' + surfaceClass}>
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-black">{metric === 'rev' ? '매출 항목 비교' : '지출 항목 비교'}</h3>
+                            <div className={'flex shrink-0 items-center gap-3 text-[10px] ' + mutedClass}>
+                                <span className="flex items-center gap-1">
+                                    <i className="h-2.5 w-2.5 rounded-sm bg-yellow-500" />
+                                    {ranges.first.title}
                                 </span>
-                                <span className={'text-right tabular-nums ' + (row.strong ? 'text-base font-black' : 'text-sm font-bold')}>
-                                    {formatMoney(row.second)}
+                                <span className="flex items-center gap-1">
+                                    <i className={'h-2.5 w-2.5 rounded-sm ' + (isDarkMode ? 'bg-gray-500' : 'bg-slate-300')} />
+                                    {ranges.second.title}
                                 </span>
                             </div>
-                            <p className={'mt-1 text-right text-[11px] tabular-nums ' + mutedClass}>
-                                {getDifferenceText(row.first, row.second)}
-                            </p>
                         </div>
-                    ))}
-                </div>
-            </section>
 
-            <section className={'mb-3 rounded-xl border p-3 ' + surfaceClass}>
-                <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-sm font-black">매출 항목 및 수량 비교</h3>
-                    <span className={'text-[10px] ' + mutedClass}>수량 · 금액</span>
-                </div>
-                {revenueNames.length === 0 ? (
-                    <p className={'py-4 text-center text-xs ' + mutedClass}>비교할 매출 항목이 없습니다.</p>
-                ) : (
-                    <div className="space-y-2">
-                        {revenueNames.map((name) => {
-                            const first = firstPeriod.revenueDetails?.[name] || { count: 0, amount: 0 };
-                            const second = secondPeriod.revenueDetails?.[name] || { count: 0, amount: 0 };
-                            return (
-                                <div key={name} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 border-t border-gray-200 pt-2 first:border-0 first:pt-0 dark:border-gray-700">
-                                    <div className="min-w-0">
-                                        <p className="truncate text-xs font-bold">{name}</p>
-                                        <p className="mt-1 text-sm font-black tabular-nums">{formatNumber(first.count)}개</p>
-                                        <p className={'text-[11px] tabular-nums ' + mutedClass}>{formatMoney(first.amount)}</p>
+                        {rows.length === 0 ? (
+                            <p className={'py-8 text-center text-xs ' + mutedClass}>
+                                선택한 기간에 비교할 {metric === 'rev' ? '매출' : '지출'} 기록이 없습니다.
+                            </p>
+                        ) : (
+                            <div className="space-y-4">
+                                {rows.map((row) => (
+                                    <div key={row.name} className="border-t border-gray-100 pt-3 first:border-0 first:pt-0 dark:border-gray-700">
+                                        <div className="mb-2 flex items-center justify-between gap-2">
+                                            <span className="min-w-0 truncate text-sm font-bold">{row.name}</span>
+                                            <span className={'shrink-0 text-[10px] ' + mutedClass}>
+                                                차이 {row.firstAmount - row.secondAmount > 0 ? '+' : ''}
+                                                {formatMoney(row.firstAmount - row.secondAmount)}
+                                            </span>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center gap-2">
+                                                <div className={'h-2.5 min-w-0 flex-1 overflow-hidden rounded-full ' + (
+                                                    isDarkMode ? 'bg-gray-700' : 'bg-gray-100'
+                                                )}>
+                                                    <div
+                                                        className="h-full rounded-full bg-yellow-500 transition-all duration-300"
+                                                        style={{ width: (maxAmount > 0 ? (row.firstAmount / maxAmount) * 100 : 0) + '%' }}
+                                                    />
+                                                </div>
+                                                <span className="w-[104px] shrink-0 text-right text-xs font-bold tabular-nums">
+                                                    {formatMoney(row.firstAmount)}
+                                                    {metric === 'rev' && row.firstCount > 0
+                                                        ? <span className={'ml-1 text-[10px] font-medium ' + mutedClass}>({formatNumber(row.firstCount)}건)</span>
+                                                        : null}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <div className={'h-2.5 min-w-0 flex-1 overflow-hidden rounded-full ' + (
+                                                    isDarkMode ? 'bg-gray-700' : 'bg-gray-100'
+                                                )}>
+                                                    <div
+                                                        className={'h-full rounded-full transition-all duration-300 ' + (
+                                                            isDarkMode ? 'bg-gray-500' : 'bg-slate-300'
+                                                        )}
+                                                        style={{ width: (maxAmount > 0 ? (row.secondAmount / maxAmount) * 100 : 0) + '%' }}
+                                                    />
+                                                </div>
+                                                <span className="w-[104px] shrink-0 text-right text-xs font-semibold tabular-nums">
+                                                    {formatMoney(row.secondAmount)}
+                                                    {metric === 'rev' && row.secondCount > 0
+                                                        ? <span className={'ml-1 text-[10px] font-medium ' + mutedClass}>({formatNumber(row.secondCount)}건)</span>
+                                                        : null}
+                                                </span>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="min-w-0 text-right">
-                                        <p className="truncate text-xs font-bold">{name}</p>
-                                        <p className="mt-1 text-sm font-black tabular-nums">{formatNumber(second.count)}개</p>
-                                        <p className={'text-[11px] tabular-nums ' + mutedClass}>{formatMoney(second.amount)}</p>
-                                    </div>
-                                    <p className={'col-span-2 text-right text-[10px] tabular-nums ' + mutedClass}>
-                                        수량 차이 {formatSignedDifference(first.count, second.count)}개 · 금액 차이 {formatSignedDifference(first.amount, second.amount)}원
-                                    </p>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
-            </section>
-
-            <section className={'rounded-xl border p-3 ' + surfaceClass}>
-                <h3 className="mb-2 text-sm font-black">지출 항목 비교</h3>
-                {expenseNames.length === 0 ? (
-                    <p className={'py-4 text-center text-xs ' + mutedClass}>비교할 지출 항목이 없습니다.</p>
-                ) : (
-                    <div className="space-y-2">
-                        {expenseNames.map((name) => {
-                            const first = firstPeriod.expenseDetails?.[name] || { amount: 0 };
-                            const second = secondPeriod.expenseDetails?.[name] || { amount: 0 };
-                            return (
-                                <div key={name} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 border-t border-gray-200 pt-2 first:border-0 first:pt-0 dark:border-gray-700">
-                                    <div className="min-w-0">
-                                        <p className="truncate text-xs font-bold">{name}</p>
-                                        <p className="mt-1 text-sm font-black tabular-nums">{formatMoney(first.amount)}</p>
-                                    </div>
-                                    <div className="min-w-0 text-right">
-                                        <p className="truncate text-xs font-bold">{name}</p>
-                                        <p className="mt-1 text-sm font-black tabular-nums">{formatMoney(second.amount)}</p>
-                                    </div>
-                                    <p className={'col-span-2 text-right text-[10px] tabular-nums ' + mutedClass}>
-                                        금액 차이 {formatSignedDifference(first.amount, second.amount)}원
-                                    </p>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
-            </section>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+                </>
+            )}
         </div>
     );
 }
