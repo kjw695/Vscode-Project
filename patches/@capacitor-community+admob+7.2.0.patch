@@ -1,7 +1,7 @@
 diff --git a/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java b/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
 --- a/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
 +++ b/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
-@@
+@@ -225,8 +225,22 @@
      private void updateExistingAdView(AdOptions adOptions) {
 +        // Keep the AdView that existed when this update was requested.
 +        // removeBanner() or an ad-load failure may clear mAdView before
