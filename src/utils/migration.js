@@ -8,6 +8,7 @@ import {
     readJsonStorage,
     writeJsonStorage,
 } from './accountDataStorage';
+import { GUEST_ENTRIES_STORAGE_KEY, GUEST_ENTRIES_IMPORT_BACKUP_KEY } from './guestLedgerImport';
 
 const LEGACY_ENTRIES_KEY = 'deliveryEntries';
 const LEGACY_SETTINGS_KEY = 'appSettings';
@@ -92,7 +93,7 @@ function matchesServerRecord(localEntry, serverRow) {
         sameValue(localEntry.customItems ?? localEntry.custom_items ?? [], serverRow.custom_items ?? []);
 }
 
-function createLegacySnapshot() {
+function createLegacySnapshot(ownerId = 'device') {
     const timestamp = new Date().toISOString();
     const rawValues = {};
     const otherPendingKeys = [];
@@ -109,6 +110,7 @@ function createLegacySnapshot() {
 
     const snapshotKey = `${SNAPSHOT_PREFIX}${Date.now()}`;
     writeJsonStorage(snapshotKey, {
+        ownerId,
         createdAt: timestamp,
         rawValues,
         relatedPendingAndMigrationKeys: otherPendingKeys,
@@ -146,7 +148,7 @@ export async function migrateLocalDataToServer(userId) {
 
     let snapshotKey;
     try {
-        snapshotKey = createLegacySnapshot();
+        snapshotKey = createLegacySnapshot(userId);
         const legacyEntries = readJsonStorage(LEGACY_ENTRIES_KEY, []);
         const safeLegacyEntries = Array.isArray(legacyEntries) ? legacyEntries : [];
 
@@ -313,7 +315,7 @@ export function prepareLegacyDataForGuest() {
     }
 
     try {
-        const snapshotKey = createLegacySnapshot();
+        const snapshotKey = createLegacySnapshot('device');
         const legacyEntries = readJsonStorage(LEGACY_ENTRIES_KEY, []);
         const entries = Array.isArray(legacyEntries) ? legacyEntries : [];
         const legacySettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
@@ -368,9 +370,42 @@ export function reserveUnclassifiedLegacyDataForAccount(userId) {
 function getPendingAttributionBucket(userId) {
     const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
     if (!userId || !bucket || bucket.status !== 'pending') return null;
-    // Device-level guest data can be offered to the signed-in user, but is not
-    // assigned until that user explicitly confirms the attribution.
     return bucket.reviewUserId === userId ? bucket : null;
+}
+
+function getImportableLegacyBucket(userId) {
+    const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
+    if (!userId || !bucket) return null;
+
+    // Account-reserved legacy data can be assigned only to its reserved account.
+    if (bucket.status === 'pending' && bucket.reviewUserId === userId) return bucket;
+
+    // Device-only archives have no account owner. They can be assigned only
+    // after the signed-in account is explicitly shown and confirmed in the UI.
+    if (bucket.status === 'device_only' && bucket.reviewUserId === 'device') return bucket;
+
+    return null;
+}
+
+function readLegacySettingsForBucket(bucket) {
+    const directSettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
+    if (directSettings && typeof directSettings === 'object' && Object.keys(directSettings).length > 0) {
+        return directSettings;
+    }
+
+    if (bucket?.snapshotKey) {
+        const snapshot = readJsonStorage(bucket.snapshotKey, null);
+        const rawSettings = snapshot?.rawValues?.[LEGACY_SETTINGS_KEY];
+        if (typeof rawSettings === 'string') {
+            try {
+                const parsed = JSON.parse(rawSettings);
+                if (parsed && typeof parsed === 'object') return parsed;
+            } catch (error) {
+                console.warn('[Migration] 보관 스냅샷의 앱 설정을 읽지 못했습니다:', error);
+            }
+        }
+    }
+    return null;
 }
 
 export function getUnclassifiedLegacyData(userId) {
@@ -380,37 +415,70 @@ export function getUnclassifiedLegacyData(userId) {
 
 export function getUnclassifiedLegacySettings(userId) {
     const bucket = getPendingAttributionBucket(userId);
-    if (!bucket) return null;
-    const settings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
-    return settings && typeof settings === 'object' && Object.keys(settings).length > 0 ? settings : null;
+    if (!bucket || !bucket.hasSettings) return null;
+    return readLegacySettingsForBucket(bucket);
+}
+
+export function getDeviceArchivedLegacyData() {
+    const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
+    return bucket?.reviewUserId === 'device' && bucket.status === 'device_only' && Array.isArray(bucket.entries)
+        ? bucket.entries
+        : [];
+}
+
+export function getDeviceArchivedLegacySettings() {
+    const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
+    if (bucket?.reviewUserId !== 'device' || bucket.status !== 'device_only' || !bucket.hasSettings) return null;
+    return readLegacySettingsForBucket(bucket);
 }
 
 /**
- * Explicit user choice: classify legacy records into this account's LOCAL
- * queue only. This function intentionally does not call Supabase.
+ * Explicit user choice: classify legacy records into this account's local
+ * queue. Device-only archives are available only after explicit account
+ * confirmation in the account screen.
  */
 export function importUnclassifiedLegacyDataToAccount(userId) {
-    const bucket = getPendingAttributionBucket(userId);
-    if (!bucket) return { imported: 0, importedSettings: false };
+    const bucket = getImportableLegacyBucket(userId);
+    if (!bucket) return { imported: 0, importedSettings: false, skipped: 0 };
 
     const entries = Array.isArray(bucket.entries) ? bucket.entries : [];
     const accountKey = getDeliveryEntriesStorageKey(userId);
-    const current = readJsonStorage(accountKey, []);
-    const imported = entries.map((entry, index) => ({
-        ...entry,
-        id: `${entry.type === 'expense' ? 'z' : 's'}legacy_${Date.now()}_${index}`,
-        legacyId: entry.id ?? null,
-        ownerId: userId,
-        timestamp: entry.timestamp || new Date().toISOString(),
-        isEdited: entry.isEdited || false,
-        isSynced: false,
-    }));
+    const currentValue = readJsonStorage(accountKey, []);
+    const current = Array.isArray(currentValue) ? currentValue : [];
+    const existingLegacyIds = new Set(
+        current
+            .filter((entry) => entry?.legacyId != null)
+            .map((entry) => String(entry.legacyId))
+    );
+    const existingLegacyFingerprints = new Set(
+        current
+            .filter((entry) => entry?.legacySourceFingerprint)
+            .map((entry) => String(entry.legacySourceFingerprint))
+    );
+    const timestamp = Date.now();
+    const imported = entries
+        .filter((entry) => {
+            const fingerprint = legacyEntryFingerprint(entry);
+            return !existingLegacyIds.has(String(entry?.id ?? '')) &&
+                !existingLegacyFingerprints.has(fingerprint);
+        })
+        .map((entry, index) => ({
+            ...entry,
+            id: `${entry.type === 'expense' ? 'z' : 's'}legacy_${timestamp}_${index}_${encodeURIComponent(String(entry.id ?? index))}`,
+            legacyId: entry.id ?? null,
+            legacySourceFingerprint: legacyEntryFingerprint(entry),
+            legacySourceType: 'unclassified-v2',
+            ownerId: userId,
+            timestamp: entry.timestamp || new Date().toISOString(),
+            isEdited: entry.isEdited || false,
+            isSynced: false,
+        }));
 
     if (imported.length > 0) writeJsonStorage(accountKey, [...current, ...imported]);
 
-    // Preserve existing account settings. Import guest settings only when the
-    // destination account has no settings yet; never overwrite an account.
-    const legacySettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
+    // Preserve destination settings. Legacy settings are copied only when the
+    // destination account has no settings; existing account settings win.
+    const legacySettings = bucket.hasSettings ? readLegacySettingsForBucket(bucket) : null;
     const settingsKey = getAppSettingsStorageKey(userId);
     const currentSettings = readJsonStorage(settingsKey, null);
     let importedSettings = false;
@@ -425,81 +493,84 @@ export function importUnclassifiedLegacyDataToAccount(userId) {
         ...bucket,
         reviewUserId: userId,
         status: 'imported_locally',
+        importedToAccountId: userId,
         resolvedAt: new Date().toISOString(),
         entries,
-        settingsImportedToAccount: importedSettings,
+        settingsImportedToAccount: importedSettings || Boolean(bucket.settingsImportedToAccount),
     });
 
-    return { imported: imported.length, importedSettings };
+    return {
+        imported: imported.length,
+        importedSettings,
+        skipped: entries.length - imported.length,
+        importedEntries: imported,
+        totalEntries: entries.length,
+    };
+}
+
+function restoreLegacyEntriesToGuest(sourceEntries) {
+    const guestCurrentValue = readJsonStorage(GUEST_ENTRIES_STORAGE_KEY, []);
+    const guestCurrent = Array.isArray(guestCurrentValue) ? guestCurrentValue : [];
+    const existingSourceIds = new Set(
+        guestCurrent.flatMap((entry) => [entry?.legacyId, entry?.id])
+            .filter((id) => id !== null && id !== undefined)
+            .map(String)
+    );
+    const existingFingerprints = new Set(
+        guestCurrent.flatMap((entry) => [
+            entry?.legacySourceFingerprint,
+            legacyEntryFingerprint(entry),
+        ]).filter(Boolean)
+    );
+    const missingEntries = (Array.isArray(sourceEntries) ? sourceEntries : []).filter((entry) => (
+        entry &&
+        (entry.id == null || !existingSourceIds.has(String(entry.id))) &&
+        !existingFingerprints.has(legacyEntryFingerprint(entry))
+    ));
+    const timestamp = Date.now();
+    const guestEntries = missingEntries.map((entry, index) => ({
+        ...entry,
+        id: `${entry.type === 'expense' ? 'z' : 's'}legacy_guest_${timestamp}_${index}_${encodeURIComponent(String(entry.id ?? index))}`,
+        legacyId: entry.id ?? null,
+        legacySourceFingerprint: legacyEntryFingerprint(entry),
+        ownerId: null,
+        timestamp: entry.timestamp || new Date().toISOString(),
+        isEdited: entry.isEdited || false,
+        isSynced: false,
+    }));
+
+    if (guestEntries.length > 0) {
+        writeJsonStorage(GUEST_ENTRIES_STORAGE_KEY, [...guestCurrent, ...guestEntries]);
+    }
+    return guestEntries.length;
 }
 
 export function keepUnclassifiedLegacyDataOnDevice(userId) {
     const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
-    if (!bucket || bucket.reviewUserId !== userId || bucket.status !== 'pending') return false;
+    if (!bucket) return false;
 
     if (userId === 'device') {
-        const guestKey = getDeliveryEntriesStorageKey(null);
-        const currentValue = readJsonStorage(guestKey, []);
-        const current = Array.isArray(currentValue) ? currentValue : [];
-        const sourceEntries = Array.isArray(bucket.entries) ? bucket.entries : [];
+        const canRestore = bucket.reviewUserId === 'device' &&
+            (bucket.status === 'pending' || bucket.status === 'device_only');
+        if (!canRestore) return false;
 
-        // 이전 실행이 중간에 끝났더라도 legacyId 또는 원본 ID로 중복 저장하지 않습니다.
-        const existingSourceIds = new Set(
-            current.flatMap((entry) => [entry?.legacyId, entry?.id])
-                .filter((id) => id !== null && id !== undefined)
-                .map(String)
-        );
-        const existingFingerprints = new Set(
-            current.flatMap((entry) => [
-                entry?.legacySourceFingerprint,
-                legacyEntryFingerprint(entry),
-            ]).filter(Boolean)
-        );
-        const missingEntries = sourceEntries.filter((entry) => (
-            entry &&
-            (entry.id == null || !existingSourceIds.has(String(entry.id))) &&
-            !existingFingerprints.has(legacyEntryFingerprint(entry))
-        ));
-        const timestamp = Date.now();
-        const guestEntries = missingEntries.map((entry, index) => ({
-            ...entry,
-            id: `${entry.type === 'expense' ? 'z' : 's'}legacy_guest_${timestamp}_${index}`,
-            legacyId: entry.id ?? null,
-            legacySourceFingerprint: legacyEntryFingerprint(entry),
-            ownerId: null,
-            timestamp: entry.timestamp || new Date().toISOString(),
-            isEdited: entry.isEdited || false,
-            isSynced: false,
-        }));
+        restoreLegacyEntriesToGuest(bucket.entries);
 
-        // 장부를 먼저 저장합니다. 저장 실패 시 미분류 원본과 스냅샷은 그대로 남습니다.
-        if (guestEntries.length > 0) {
-            writeJsonStorage(guestKey, [...current, ...guestEntries]);
-        }
-
-        // 설정도 실제 게스트 저장소로 복구하되 기존 게스트 설정은 덮어쓰지 않습니다.
-        const legacySettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
-        const hasLegacySettings = !!(
-            legacySettings &&
-            typeof legacySettings === 'object' &&
-            Object.keys(legacySettings).length > 0
-        );
+        const legacySettings = bucket.hasSettings ? readLegacySettingsForBucket(bucket) : null;
         const guestSettingsKey = getAppSettingsStorageKey(null);
         const currentSettings = readJsonStorage(guestSettingsKey, null);
         const hasGuestSettings = !!(
-            currentSettings &&
-            typeof currentSettings === 'object' &&
-            Object.keys(currentSettings).length > 0
+            currentSettings && typeof currentSettings === 'object' && Object.keys(currentSettings).length > 0
         );
-        const importedSettings = hasLegacySettings && !hasGuestSettings;
+        const importedSettings = !!(
+            legacySettings && Object.keys(legacySettings).length > 0 && !hasGuestSettings
+        );
 
-        if (importedSettings) {
-            writeJsonStorage(guestSettingsKey, legacySettings);
-        }
+        if (importedSettings) writeJsonStorage(guestSettingsKey, legacySettings);
 
-        // 원본 미분류 버킷과 스냅샷은 복구 확인 및 복원 가능성을 위해 보존합니다.
         writeJsonStorage(UNCLASSIFIED_KEY, {
             ...bucket,
+            reviewUserId: 'device',
             status: 'guest_local',
             resolvedAt: new Date().toISOString(),
             settingsImportedToGuest: importedSettings || Boolean(bucket.settingsImportedToGuest),
@@ -507,11 +578,143 @@ export function keepUnclassifiedLegacyDataOnDevice(userId) {
         return true;
     }
 
+    if (bucket.reviewUserId !== userId || bucket.status !== 'pending') return false;
+
+    // "기기에만 보관"은 계정 귀속을 해제하는 동작입니다.
+    // 원본은 전용 device-only 보관함에서 조회·복구할 수 있도록 보존합니다.
     writeJsonStorage(UNCLASSIFIED_KEY, {
         ...bucket,
+        reviewUserId: 'device',
+        previousReviewUserId: userId,
         status: 'device_only',
+        deviceArchivedAt: new Date().toISOString(),
         resolvedAt: new Date().toISOString(),
     });
+    return true;
+}
+
+/**
+ * Release one account's local migration artifacts without touching another
+ * account's data. Imported guest originals are restored to the device guest
+ * ledger before their account-specific import backup markers are removed.
+ */
+export function cleanupAccountLegacyData(userId) {
+    if (!userId) return { restoredGuestCount: 0, archivedLegacyCount: 0, removedSnapshots: 0 };
+
+    const migrationStateKey = getMigrationStateStorageKey(userId);
+    const migrationState = readJsonStorage(migrationStateKey, null);
+    const linkedSnapshotKey = migrationState?.snapshotKey || null;
+    let restoredGuestCount = 0;
+    let backupRestoreFailed = false;
+
+    try {
+        const backupValue = readJsonStorage(GUEST_ENTRIES_IMPORT_BACKUP_KEY, []);
+        const backupEntries = Array.isArray(backupValue) ? backupValue : [];
+        const accountBackupEntries = backupEntries.filter((entry) => entry?.importedAccountId === userId);
+        if (accountBackupEntries.length > 0) {
+            const guestCurrentValue = readJsonStorage(GUEST_ENTRIES_STORAGE_KEY, []);
+            const guestCurrent = Array.isArray(guestCurrentValue) ? guestCurrentValue : [];
+            const existingIds = new Set(guestCurrent.map((entry) => String(entry?.id ?? '')));
+            const restored = accountBackupEntries
+                .filter((entry) => entry?.sourceId != null && !existingIds.has(String(entry.sourceId)))
+                .map((entry) => {
+                    const {
+                        sourceId,
+                        importedAccountId,
+                        importedAt,
+                        importedEntryId,
+                        ...source
+                    } = entry;
+                    return {
+                        ...source,
+                        id: String(sourceId),
+                        ownerId: null,
+                        isSynced: false,
+                    };
+                });
+
+            // Write restored guest rows first. If the following backup update
+            // fails, a retry will see the source IDs and will not duplicate them.
+            if (restored.length > 0) {
+                writeJsonStorage(GUEST_ENTRIES_STORAGE_KEY, [...guestCurrent, ...restored]);
+                restoredGuestCount = restored.length;
+            }
+            writeJsonStorage(
+                GUEST_ENTRIES_IMPORT_BACKUP_KEY,
+                backupEntries.filter((entry) => entry?.importedAccountId !== userId)
+            );
+        }
+    } catch (error) {
+        backupRestoreFailed = true;
+        console.error('[Migration] 계정 삭제 후 게스트 원본 복구 실패. 원본 백업은 유지합니다:', error);
+    }
+
+    const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
+    let archivedLegacyCount = 0;
+    if (bucket?.reviewUserId === userId) {
+        const bucketEntries = Array.isArray(bucket.entries) ? bucket.entries : [];
+        archivedLegacyCount = bucketEntries.length;
+        const hasRecoverableContent = bucketEntries.length > 0 || Boolean(bucket.hasSettings);
+        writeJsonStorage(UNCLASSIFIED_KEY, {
+            ...bucket,
+            reviewUserId: 'device',
+            previousReviewUserId: userId,
+            status: hasRecoverableContent ? 'device_only' : 'classified',
+            deviceArchivedAt: hasRecoverableContent ? new Date().toISOString() : bucket.deviceArchivedAt,
+            resolvedAt: new Date().toISOString(),
+            entries: bucketEntries,
+        });
+    }
+
+    const snapshotKeysToRemove = new Set();
+    if (linkedSnapshotKey) snapshotKeysToRemove.add(linkedSnapshotKey);
+    for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (!key || !key.startsWith(SNAPSHOT_PREFIX)) continue;
+        const snapshot = readJsonStorage(key, null);
+        if (snapshot?.ownerId === userId) snapshotKeysToRemove.add(key);
+    }
+    snapshotKeysToRemove.forEach((key) => localStorage.removeItem(key));
+
+    if (bucket?.snapshotKey && snapshotKeysToRemove.has(bucket.snapshotKey)) {
+        const currentBucket = readJsonStorage(UNCLASSIFIED_KEY, null);
+        if (currentBucket) {
+            writeJsonStorage(UNCLASSIFIED_KEY, { ...currentBucket, snapshotKey: null });
+        }
+    }
+
+    localStorage.removeItem(migrationStateKey);
+
+    return {
+        restoredGuestCount,
+        archivedLegacyCount,
+        removedSnapshots: snapshotKeysToRemove.size,
+        backupRestoreFailed,
+    };
+}
+
+/**
+ * Remove device-only legacy data when the signed-out user explicitly deletes
+ * all guest data. Account-owned migration snapshots are never touched.
+ */
+export function clearDeviceLegacyData() {
+    const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
+    if (bucket?.reviewUserId === 'device') {
+        if (bucket.snapshotKey) localStorage.removeItem(bucket.snapshotKey);
+        localStorage.removeItem(UNCLASSIFIED_KEY);
+    }
+
+    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+        const key = localStorage.key(index);
+        if (!key || !key.startsWith(SNAPSHOT_PREFIX)) continue;
+        const snapshot = readJsonStorage(key, null);
+        if (snapshot?.ownerId === 'device') localStorage.removeItem(key);
+    }
+
+    if (getPreparedMigrationUserIds().length === 0) {
+        localStorage.removeItem(LEGACY_ENTRIES_KEY);
+        localStorage.removeItem(LEGACY_SETTINGS_KEY);
+    }
     return true;
 }
 
