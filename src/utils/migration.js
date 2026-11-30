@@ -660,8 +660,36 @@ export function cleanupAccountLegacyData(userId) {
         console.error('[Migration] 계정 삭제 후 게스트 원본 복구 실패. 원본 백업은 유지합니다:', error);
     }
 
-    const bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
+    let bucket = readJsonStorage(UNCLASSIFIED_KEY, null);
     let archivedLegacyCount = 0;
+
+    // If server ownership could not be verified before deletion, preserve the
+    // old global source as an unassigned device archive instead of letting the
+    // next guest session silently reclassify or lose it.
+    if (!bucket) {
+        const legacyEntriesValue = readJsonStorage(LEGACY_ENTRIES_KEY, []);
+        const legacyEntries = Array.isArray(legacyEntriesValue) ? legacyEntriesValue : [];
+        const legacySettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
+        const hasLegacySettings = !!(
+            legacySettings && typeof legacySettings === 'object' && Object.keys(legacySettings).length > 0
+        );
+        if (legacyEntries.length > 0 || hasLegacySettings) {
+            bucket = {
+                reviewUserId: 'device',
+                previousReviewUserId: userId,
+                status: 'device_only',
+                createdAt: new Date().toISOString(),
+                deviceArchivedAt: new Date().toISOString(),
+                entries: legacyEntries,
+                hasSettings: hasLegacySettings,
+                archivedSettings: hasLegacySettings ? legacySettings : null,
+                snapshotKey: null,
+            };
+            writeJsonStorage(UNCLASSIFIED_KEY, bucket);
+            archivedLegacyCount = legacyEntries.length;
+        }
+    }
+
     if (bucket?.reviewUserId === userId) {
         const bucketEntries = Array.isArray(bucket.entries) ? bucket.entries : [];
         archivedLegacyCount = bucketEntries.length;
