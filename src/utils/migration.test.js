@@ -128,6 +128,83 @@ describe('legacy data classification and account isolation', () => {
         expect(readJsonStorage(UNCLASSIFIED_KEY, null)?.entries).toEqual([legacyEntry]);
     });
 
+    test('matches a restored day-off row by account and date when its local ID or fields differ', async () => {
+        const localDayOff = makeEntry({
+            id: 'restored-day-off-local',
+            date: '2026-11-25',
+            type: 'income',
+            unitPrice: 0,
+            round: 0,
+            memo: null,
+            customItems: [{ key: 'dayOff', name: '휴무', type: 'income', count: 1, amount: 0, unitPrice: 0 }],
+            timestamp: '2026-11-25T01:00:00.000Z',
+        });
+        setLegacyData([localDayOff]);
+        mockServerRows([{
+            id: 'server-day-off-25',
+            date: '2026-11-25',
+            type: 'income',
+            unit_price: 0,
+            round: 0,
+            memo: '[휴무]',
+            custom_items: [{ key: 'dayOff', name: '휴무', type: 'income', count: 1, amount: 0, unitPrice: 0 }],
+        }]);
+
+        const result = await migrateLocalDataToServer('account-a');
+
+        expect(result).toEqual(expect.objectContaining({
+            success: true,
+            confirmedCount: 1,
+            unclassifiedCount: 0,
+        }));
+        expect(readJsonStorage(getDeliveryEntriesStorageKey('account-a'), [])).toEqual([
+            expect.objectContaining({
+                id: 'server-day-off-25',
+                date: '2026-11-25',
+                ownerId: 'account-a',
+                isSynced: true,
+            }),
+        ]);
+        expect(readJsonStorage(UNCLASSIFIED_KEY, null)).toEqual(expect.objectContaining({
+            status: 'classified',
+            entries: [],
+        }));
+    });
+
+    test('does not import an unclassified day-off when the account already has that date', () => {
+        const legacyDayOff = makeEntry({
+            id: 'legacy-day-off-25',
+            date: '2026-11-25',
+            type: 'income',
+            unitPrice: 0,
+            round: 0,
+            memo: null,
+            customItems: [{ key: 'dayOff', name: '휴무', type: 'income', count: 1, amount: 0, unitPrice: 0 }],
+        });
+        setPendingReview('account-a', [legacyDayOff]);
+        writeJsonStorage(getDeliveryEntriesStorageKey('account-a'), [{
+            id: 'server-day-off-25',
+            ownerId: 'account-a',
+            date: '2026-11-25',
+            type: 'income',
+            unitPrice: 0,
+            round: 0,
+            memo: '[휴무]',
+            customItems: [{ key: 'dayOff', name: '휴무', type: 'income', count: 1, amount: 0, unitPrice: 0 }],
+            isSynced: true,
+        }]);
+
+        const result = importUnclassifiedLegacyDataToAccount('account-a');
+
+        expect(result).toEqual(expect.objectContaining({
+            imported: 0,
+            skipped: 1,
+            totalEntries: 1,
+        }));
+        expect(readJsonStorage(getDeliveryEntriesStorageKey('account-a'), [])).toHaveLength(1);
+        expect(supabase.from).not.toHaveBeenCalled();
+    });
+
     test('reserves unclassified guest data for the first prepared account only', async () => {
         const guestEntry = makeEntry();
         setLegacyData([guestEntry]);
