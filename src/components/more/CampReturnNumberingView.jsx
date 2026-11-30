@@ -17,6 +17,7 @@ import {
     isChungjuDefaultFormHidden
 } from '../../services/campReturnNumberingService';
 import CampReturnFormManager from './CampReturnFormManager';
+import { supabase } from '../../lib/supabaseClient';
 import { getMonthlyDateRange } from '../../utils/calculator';
 
 const FORM_URL = CHUNGJU_DEFAULT_FORM.form_url;
@@ -276,7 +277,9 @@ export default function CampReturnNumberingView({ onBack, onGoToProfile, isDarkM
                     console.warn('[CampReturnNumbering] 기존 양식 선택 복원 실패:', error);
                 });
             }
-            setStorageNotice('채번 기록과 통계는 이 기기에만 저장됩니다. 앱 삭제 또는 앱 데이터 초기화 시 기록이 사라집니다.');
+            setStorageNotice(userId
+                ? '채번 기록과 통계는 서버에 저장되며, 같은 계정으로 로그인한 모든 기기에서 공유됩니다.'
+                : '비로그인 상태의 채번 기록은 이 기기에만 저장됩니다.');
         } catch (error) {
             console.error('[CampReturnNumbering] 데이터 조회 실패:', error);
             setLoadError('채번 기록 이전 또는 Google Forms 양식 정보를 불러오지 못했습니다. 인터넷 연결과 로그인 상태를 확인해주세요.');
@@ -288,6 +291,32 @@ export default function CampReturnNumberingView({ onBack, onGoToProfile, isDarkM
     useEffect(() => {
         loadData();
     }, [loadData]);
+
+    // Keep every signed-in device in sync when a record is added or deleted elsewhere.
+    useEffect(() => {
+        if (!userId) return undefined;
+
+        const channel = supabase
+            .channel(`camp-return-records:${userId}`)
+            .on('postgres_changes', {
+                event: '*',
+                schema: 'public',
+                table: 'camp_return_records',
+                filter: `user_id=eq.${userId}`
+            }, async () => {
+                try {
+                    const latestRecords = await fetchCampReturnRecords(userId);
+                    setRecords(latestRecords);
+                } catch (error) {
+                    console.warn('[CampReturnNumbering] 다른 기기의 채번 기록 동기화 실패:', error);
+                }
+            })
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [userId]);
 
     const todayRecords = useMemo(
         () => records.filter(record => {
