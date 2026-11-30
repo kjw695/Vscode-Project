@@ -393,11 +393,8 @@ function readLegacySettingsForBucket(bucket) {
         return bucket.archivedSettings;
     }
 
-    const directSettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
-    if (directSettings && typeof directSettings === 'object' && Object.keys(directSettings).length > 0) {
-        return directSettings;
-    }
-
+    // Prefer the snapshot taken at classification time over the mutable
+    // global legacy key, which may later be reused by another local session.
     if (bucket?.snapshotKey) {
         const snapshot = readJsonStorage(bucket.snapshotKey, null);
         const rawSettings = snapshot?.rawValues?.[LEGACY_SETTINGS_KEY];
@@ -409,6 +406,11 @@ function readLegacySettingsForBucket(bucket) {
                 console.warn('[Migration] 보관 스냅샷의 앱 설정을 읽지 못했습니다:', error);
             }
         }
+    }
+
+    const directSettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
+    if (directSettings && typeof directSettings === 'object' && Object.keys(directSettings).length > 0) {
+        return directSettings;
     }
     return null;
 }
