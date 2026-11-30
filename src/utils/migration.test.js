@@ -212,6 +212,60 @@ describe('legacy data classification and account isolation', () => {
         expect(readJsonStorage(getDeliveryEntriesStorageKey('account-b'), [])).toEqual([]);
     });
 
+    test('automatically restores legacy data and settings into guest storage while logged out', () => {
+        const legacyEntry = makeEntry();
+        const legacySettings = { homeCalendarDesign: 'classic', goalAmount: 5000000 };
+        setLegacyData([legacyEntry], legacySettings);
+
+        const result = prepareLegacyDataForGuest();
+
+        expect(result).toEqual(expect.objectContaining({
+            prepared: true,
+            unclassifiedCount: 0,
+            hasSettings: true,
+            restoredToGuest: true,
+        }));
+        expect(readJsonStorage(getDeliveryEntriesStorageKey(null), [])).toEqual([
+            expect.objectContaining({
+                legacyId: legacyEntry.id,
+                ownerId: null,
+                isSynced: false,
+                date: legacyEntry.date,
+            }),
+        ]);
+        expect(readJsonStorage(getAppSettingsStorageKey(null), null)).toEqual(legacySettings);
+        expect(readJsonStorage(UNCLASSIFIED_KEY, null)).toEqual(expect.objectContaining({
+            reviewUserId: 'device',
+            status: 'guest_local',
+            settingsImportedToGuest: true,
+        }));
+        // 원본 legacy 데이터도 백업 목적으로 그대로 보존합니다.
+        expect(localStorage.getItem(LEGACY_ENTRIES_KEY)).toBe(JSON.stringify([legacyEntry]));
+        expect(localStorage.getItem(LEGACY_SETTINGS_KEY)).toBe(JSON.stringify(legacySettings));
+    });
+
+    test('retries an interrupted guest restore without adding duplicate entries or overwriting guest settings', () => {
+        const legacyEntry = makeEntry();
+        const legacySettings = { homeCalendarDesign: 'classic', goalAmount: 5000000 };
+        const existingGuestSettings = { homeCalendarDesign: 'current', goalAmount: 7000000 };
+        setLegacyData([legacyEntry], legacySettings);
+        writeJsonStorage(getAppSettingsStorageKey(null), existingGuestSettings);
+
+        prepareLegacyDataForGuest();
+
+        // 게스트 저장은 끝났지만 완료 상태 기록 직전에 종료된 경우를 재현합니다.
+        const pendingBucket = readJsonStorage(UNCLASSIFIED_KEY, null);
+        writeJsonStorage(UNCLASSIFIED_KEY, { ...pendingBucket, status: 'pending' });
+
+        const result = prepareLegacyDataForGuest();
+        const guestEntries = readJsonStorage(getDeliveryEntriesStorageKey(null), []);
+
+        expect(result.restoredToGuest).toBe(true);
+        expect(guestEntries).toHaveLength(1);
+        expect(readJsonStorage(getAppSettingsStorageKey(null), null)).toEqual(existingGuestSettings);
+        expect(readJsonStorage(UNCLASSIFIED_KEY, null)?.status).toBe('guest_local');
+    });
+
     test('preserves source data and does not mark migration complete when the server check fails', async () => {
         const legacyEntry = makeEntry();
         setLegacyData([legacyEntry], { goalAmount: 5000000 });
