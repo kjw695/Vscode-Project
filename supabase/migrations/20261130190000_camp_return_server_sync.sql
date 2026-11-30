@@ -6,8 +6,7 @@ ALTER TABLE public.camp_return_records
     ADD COLUMN IF NOT EXISTS client_record_key text;
 
 CREATE UNIQUE INDEX IF NOT EXISTS camp_return_records_user_client_key_uidx
-    ON public.camp_return_records (user_id, client_record_key)
-    WHERE client_record_key IS NOT NULL;
+    ON public.camp_return_records (user_id, client_record_key);
 
 CREATE INDEX IF NOT EXISTS camp_return_records_user_target_date_idx
     ON public.camp_return_records (user_id, target_date DESC);
