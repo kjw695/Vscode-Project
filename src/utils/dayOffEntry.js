@@ -3,11 +3,10 @@ const DAY_OFF_UNIQUE_CONSTRAINT = 'entries_unique_day_off_per_user_date_idx';
 
 export function hasUniqueDayOffMarker(entry) {
     if (!entry || typeof entry !== 'object') return false;
-    const items = Array.isArray(entry.customItems)
-        ? entry.customItems
-        : Array.isArray(entry.custom_items)
-            ? entry.custom_items
-            : [];
+    const items = [
+        ...(Array.isArray(entry.customItems) ? entry.customItems : []),
+        ...(Array.isArray(entry.custom_items) ? entry.custom_items : []),
+    ];
 
     // Keep this predicate aligned with entries_unique_day_off_per_user_date_idx:
     // memo = '[휴무]' OR custom_items contains an item whose key is 'dayOff'.
