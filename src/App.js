@@ -1849,6 +1849,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         selectedMonth={selectedMonth} 
         currentUser={user} 
             teamId={profile?.organization_id}
+            homeCalendarDesign={homeCalendarDesign}
             registerBackHandler={registerDayOffBackHandler}
     />
 )}
@@ -2174,6 +2175,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 handleDelete={handleDelete}
                 currentUser={user}
                 teamId={profile?.organization_id}
+                homeCalendarDesign={homeCalendarDesign}
                 registerBackHandler={registerDayOffBackHandler}
             /> 
         </div>
