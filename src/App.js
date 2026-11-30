@@ -1793,8 +1793,8 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             monthlyEndDay={monthlyEndDay}
             isDarkMode={isDarkMode}
             initialMode={statisticsView === 'monthly' ? 'monthly' : 'yearly'}
-            initialYear={statisticsView === 'monthly' ? currentCalendarDate.getFullYear() : selectedYear}
-            initialMonth={currentCalendarDate.getMonth() + 1}
+            initialYear={statisticsView === 'monthly' ? (Number(String(selectedMonth).slice(0, 4)) || currentCalendarDate.getFullYear()) : selectedYear}
+            initialMonth={Number(String(selectedMonth).slice(5, 7)) || (currentCalendarDate.getMonth() + 1)}
             statisticsView={statisticsView}
             onProtectedTabClick={handleProtectedTabClick}
             onClose={() => setIsStatisticsCompareOpen(false)}
