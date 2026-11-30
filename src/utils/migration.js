@@ -621,7 +621,11 @@ export function cleanupAccountLegacyData(userId) {
         if (accountBackupEntries.length > 0) {
             const guestCurrentValue = readJsonStorage(GUEST_ENTRIES_STORAGE_KEY, []);
             const guestCurrent = Array.isArray(guestCurrentValue) ? guestCurrentValue : [];
-            const existingIds = new Set(guestCurrent.map((entry) => String(entry?.id ?? '')));
+            const existingIds = new Set(
+                guestCurrent.flatMap((entry) => [entry?.id, entry?.legacyId])
+                    .filter((id) => id !== null && id !== undefined)
+                    .map(String)
+            );
             const restored = accountBackupEntries
                 .filter((entry) => entry?.sourceId != null && !existingIds.has(String(entry.sourceId)))
                 .map((entry) => {
