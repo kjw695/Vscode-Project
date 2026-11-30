@@ -1,5 +1,4 @@
 import {
-    findExistingDayOffEntry,
     insertOrResolveDayOffEntry,
     isDayOffUniqueConflict,
     isSameUniqueDayOffDate,
@@ -52,6 +51,24 @@ describe('day-off duplicate synchronization', () => {
 
         expect(result).toEqual({ data: existingDayOff, error: null });
         expect(insert).not.toHaveBeenCalled();
+    });
+
+    test('inserts a new day-off when no matching server date exists', async () => {
+        const insertedRow = { id: 'new-server-day-off', date: '2026-11-25' };
+        const { client, insert } = makeClient({
+            lookups: [{ data: [], error: null }],
+            insertResult: { data: insertedRow, error: null },
+        });
+
+        const result = await insertOrResolveDayOffEntry(
+            client,
+            'account-a',
+            { date: '2026-11-25', memo: '[휴무]' },
+            { user_id: 'account-a', date: '2026-11-25', memo: '[휴무]' }
+        );
+
+        expect(insert).toHaveBeenCalledTimes(1);
+        expect(result).toEqual({ data: insertedRow, error: null });
     });
 
     test('rechecks after the exact unique-index conflict and adopts the existing row', async () => {
