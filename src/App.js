@@ -37,6 +37,7 @@ import InstallmentPage from './InstallmentPage'; // 👈 할부
 // [추가] 로고 이미지 (경로는 실제 로고 경로에 맞게 조정 필요, 없으면 텍스트만 표시됨)
 import logoImage from './logo.png'; 
 import AdBanner from './AdBanner';
+import { initializeAdMobWithConsent } from './services/adMobConsentService';
 import { AdMob } from '@capacitor-community/admob';
 import LoadingOverlay from './components/common/LoadingOverlay';
 import { useAdReward } from './hooks/useAdReward';
@@ -167,6 +168,16 @@ const normalizeFreshBagIncomeConfig = (config) => {
 function AppContent() {
     useMigrationOnLogin();
 const { isLoggedIn, user, profile } = useAuth();
+
+// Start consent checks and Mobile Ads SDK initialization while app data loads.
+// Actual ad requests remain gated by UMP consent in AdBanner.
+useEffect(() => {
+    if (Capacitor.getPlatform() === 'web') return;
+
+    initializeAdMobWithConsent().catch(error => {
+        console.warn('[AdMob] 앱 시작 시 사전 초기화 실패:', error);
+    });
+}, []);
 
 // ✨ 추가: 관리자 센터 수동 오픈 상태
     const [showAdminCenter, setShowAdminCenter] = useState(false);
