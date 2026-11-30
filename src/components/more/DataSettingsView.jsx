@@ -1,6 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Download, Upload, Trash2, FileText, AlertTriangle, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
 import DataMigrationTool from './DataMigrationTool';
+import { Eye, EyeOff, Trash2 as TrashIcon } from 'lucide-react';
+import { getAvailableGuestEntries, isGuestLedgerImportCardHidden, setGuestLedgerImportCardHidden } from '../../utils/guestLedgerImport';
 
 const DataSettingsView = ({ 
     onBack, 
@@ -9,11 +11,38 @@ const DataSettingsView = ({
     handleImportCsv, 
     handleResetSettings,
     handleDeleteAllData,
+    handleDeleteGuestLedger,
+    userId = null,
     isLoggedIn = false
 }) => {
     const fileInputRef = useRef(null);
     const [showResetDescription, setShowResetDescription] = useState(false);
     const [showDeleteDescription, setShowDeleteDescription] = useState(false);
+    const [isGuestLedgerCardHidden, setIsGuestLedgerCardHidden] = useState(() => isGuestLedgerImportCardHidden(userId));
+    const [guestEntryCount, setGuestEntryCount] = useState(() => userId ? getAvailableGuestEntries(userId).length : 0);
+
+    useEffect(() => {
+        const refreshGuestLedgerState = (event) => {
+            if (event?.detail?.userId && event.detail.userId !== userId) return;
+            setIsGuestLedgerCardHidden(isGuestLedgerImportCardHidden(userId));
+            setGuestEntryCount(userId ? getAvailableGuestEntries(userId).length : 0);
+        };
+        refreshGuestLedgerState();
+        window.addEventListener('storage', refreshGuestLedgerState);
+        window.addEventListener('deliverytracker:guest-ledger-visibility-changed', refreshGuestLedgerState);
+        window.addEventListener('deliverytracker:guest-ledger-updated', refreshGuestLedgerState);
+        return () => {
+            window.removeEventListener('storage', refreshGuestLedgerState);
+            window.removeEventListener('deliverytracker:guest-ledger-visibility-changed', refreshGuestLedgerState);
+            window.removeEventListener('deliverytracker:guest-ledger-updated', refreshGuestLedgerState);
+        };
+    }, [userId]);
+
+    const handleRestoreGuestLedger = () => {
+        if (!userId) return;
+        setGuestLedgerImportCardHidden(userId, false);
+        setIsGuestLedgerCardHidden(false);
+    };
 
     const handleUploadClick = () => {
         fileInputRef.current.click();
@@ -82,6 +111,42 @@ const DataSettingsView = ({
                         </button>
                     </div>
                 </div>
+
+                {/* 게스트 장부 표시 복구 및 별도 삭제 */ }
+                {isLoggedIn && userId && (
+                    <div className={cardClass}>
+                        <div className="flex items-center gap-2 mb-2">
+                            <EyeOff className="text-blue-500" size={20} />
+                            <h2 className="text-lg font-bold">게스트 장부 관리</h2>
+                        </div>
+                        <p className={`text-sm mb-3 leading-5 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                            {isGuestLedgerCardHidden
+                                ? '게스트 장부가 계정 관리 화면에서 숨겨져 있습니다. 다시 표시하면 가져오기 메뉴가 나타납니다.'
+                                : '게스트 장부 가져오기 영역은 계정 관리 화면에서 한 줄로 접거나 숨길 수 있습니다.'}
+                        </p>
+                        <button
+                            type="button"
+                            onClick={handleRestoreGuestLedger}
+                            disabled={!isGuestLedgerCardHidden}
+                            className={`${buttonBaseClass} ${isGuestLedgerCardHidden
+                                ? (isDarkMode ? 'bg-blue-900/40 text-blue-200 hover:bg-blue-900/60 border border-blue-800' : 'bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200')
+                                : (isDarkMode ? 'bg-gray-800 text-gray-500 border border-gray-700 cursor-not-allowed' : 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed')}`}
+                        >
+                            <Eye size={18} />
+                            게스트 장부 다시 표시
+                        </button>
+                        {guestEntryCount > 0 && (
+                            <button
+                                type="button"
+                                onClick={handleDeleteGuestLedger}
+                                className={`mt-2 ${buttonBaseClass} ${isDarkMode ? 'bg-red-900/30 text-red-300 border border-red-900/50 hover:bg-red-900/50' : 'bg-red-50 text-red-700 border border-red-100 hover:bg-red-100'}`}
+                            >
+                                <TrashIcon size={18} />
+                                아직 가져오지 않은 게스트 장부 삭제 ({guestEntryCount.toLocaleString()}건)
+                            </button>
+                        )}
+                    </div>
+                )}
 
                 {/* 2. 설정 초기화: 자세한 설명은 눌러서 확인합니다. */}
                 <div className={cardClass}>
