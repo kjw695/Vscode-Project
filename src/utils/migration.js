@@ -289,6 +289,16 @@ export async function migrateLocalDataToServer(userId) {
 export function prepareLegacyDataForGuest() {
     const existingBucket = readJsonStorage(UNCLASSIFIED_KEY, null);
     if (existingBucket) {
+        // 계정에 귀속되지 않은 기기 소유의 데이터는 로그인하지 않은 동안
+        // 별도 검토함에 두지 않고 실제 게스트 저장소へ自動 복구합니다.
+        if (existingBucket.reviewUserId === 'device' && existingBucket.status === 'pending') {
+            const restoredToGuest = keepUnclassifiedLegacyDataOnDevice('device');
+            return {
+                prepared: Boolean(restoredToGuest),
+                unclassifiedCount: 0,
+                restoredToGuest: Boolean(restoredToGuest),
+            };
+        }
         return {
             prepared: true,
             unclassifiedCount: existingBucket.reviewUserId === 'device' && existingBucket.status === 'pending'
@@ -317,8 +327,16 @@ export function prepareLegacyDataForGuest() {
                 entries,
                 hasSettings,
             });
+            const restoredToGuest = keepUnclassifiedLegacyDataOnDevice('device');
+            return {
+                prepared: Boolean(restoredToGuest),
+                snapshotKey,
+                unclassifiedCount: 0,
+                hasSettings,
+                restoredToGuest: Boolean(restoredToGuest),
+            };
         }
-        return { prepared: true, snapshotKey, unclassifiedCount: entries.length, hasSettings };
+        return { prepared: true, snapshotKey, unclassifiedCount: 0, hasSettings: false };
     } catch (error) {
         console.error('[Migration] 게스트 기존 데이터 보관 준비 실패:', error);
         return { prepared: false, unclassifiedCount: 0, error: error.message };
@@ -421,21 +439,64 @@ export function keepUnclassifiedLegacyDataOnDevice(userId) {
 
     if (userId === 'device') {
         const guestKey = getDeliveryEntriesStorageKey(null);
-        const current = readJsonStorage(guestKey, []);
-        const guestEntries = (bucket.entries || []).map((entry, index) => ({
+        const currentValue = readJsonStorage(guestKey, []);
+        const current = Array.isArray(currentValue) ? currentValue : [];
+        const sourceEntries = Array.isArray(bucket.entries) ? bucket.entries : [];
+
+        // 이전 실행이 중간에 끝났더라도 legacyId 또는 원본 ID로 중복 저장하지 않습니다.
+        const existingSourceIds = new Set(
+            current.flatMap((entry) => [entry?.legacyId, entry?.id])
+                .filter((id) => id !== null && id !== undefined)
+                .map(String)
+        );
+        const existingFingerprints = new Set(current.map(legacyEntryFingerprint));
+        const missingEntries = sourceEntries.filter((entry) => (
+            entry &&
+            (entry.id == null || !existingSourceIds.has(String(entry.id))) &&
+            !existingFingerprints.has(legacyEntryFingerprint(entry))
+        ));
+        const timestamp = Date.now();
+        const guestEntries = missingEntries.map((entry, index) => ({
             ...entry,
-            id: `${entry.type === 'expense' ? 'z' : 's'}legacy_guest_${Date.now()}_${index}`,
+            id: `${entry.type === 'expense' ? 'z' : 's'}legacy_guest_${timestamp}_${index}`,
             legacyId: entry.id ?? null,
             ownerId: null,
             timestamp: entry.timestamp || new Date().toISOString(),
             isEdited: entry.isEdited || false,
             isSynced: false,
         }));
-        writeJsonStorage(guestKey, [...current, ...guestEntries]);
+
+        // 장부를 먼저 저장합니다. 저장 실패 시 미분류 원본과 스냅샷은 그대로 남습니다.
+        if (guestEntries.length > 0) {
+            writeJsonStorage(guestKey, [...current, ...guestEntries]);
+        }
+
+        // 설정도 실제 게스트 저장소로 복구하되 기존 게스트 설정은 덮어쓰지 않습니다.
+        const legacySettings = readJsonStorage(LEGACY_SETTINGS_KEY, null);
+        const hasLegacySettings = !!(
+            legacySettings &&
+            typeof legacySettings === 'object' &&
+            Object.keys(legacySettings).length > 0
+        );
+        const guestSettingsKey = getAppSettingsStorageKey(null);
+        const currentSettings = readJsonStorage(guestSettingsKey, null);
+        const hasGuestSettings = !!(
+            currentSettings &&
+            typeof currentSettings === 'object' &&
+            Object.keys(currentSettings).length > 0
+        );
+        const importedSettings = hasLegacySettings && !hasGuestSettings;
+
+        if (importedSettings) {
+            writeJsonStorage(guestSettingsKey, legacySettings);
+        }
+
+        // 원본 미분류 버킷과 스냅샷은 복구 확인 및 복원 가능성을 위해 보존합니다.
         writeJsonStorage(UNCLASSIFIED_KEY, {
             ...bucket,
             status: 'guest_local',
             resolvedAt: new Date().toISOString(),
+            settingsImportedToGuest: importedSettings || Boolean(bucket.settingsImportedToGuest),
         });
         return true;
     }
