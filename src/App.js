@@ -922,7 +922,7 @@ useEffect(() => {
                     window.alert(`${deletedCount.toLocaleString()}건의 미가져온 게스트 장부를 삭제했습니다. 로그인 장부는 유지됩니다.`);
                 } catch (error) {
                     console.error('[GuestLedger] 게스트 장부 삭제 실패:', error);
-                    showMessage(error?.message || '게스트 장부 삭제에 실패했습니다.');
+                    window.alert(error?.message || '게스트 장부 삭제에 실패했습니다.');
                 }
             }
         );
