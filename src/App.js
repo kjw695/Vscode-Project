@@ -649,6 +649,32 @@ useEffect(() => {
     const showConfirmation = (msg, onConfirmAction) => setModalState({ isOpen: true, content: msg, type: 'confirm', onConfirm: onConfirmAction });
     const closeModal = () => setModalState({ isOpen: false, content: '', type: 'info', onConfirm: null });
     const handleConfirm = () => { if (modalState.onConfirm) modalState.onConfirm(); closeModal(); };
+
+    // 게스트 데이터 가져오기 완료 후 계정별 미전송 장부를 한 번 자동 전송합니다.
+    useEffect(() => {
+        if (!isLoggedIn || !user?.id || !isDataLoaded) return;
+
+        const markerKey = 'deliverytracker:legacy-import-sync-user';
+        const queuedUserId = localStorage.getItem(markerKey);
+        if (queuedUserId !== user.id) return;
+
+        // 재렌더링이나 StrictMode로 중복 전송되지 않도록 시작 전에 표시를 제거합니다.
+        localStorage.removeItem(markerKey);
+
+        if (pendingSyncCount <= 0) {
+            showMessage('서버로 전송할 미전송 장부가 없습니다. 앱 설정은 현재 기기의 계정에 적용되었습니다.');
+            return;
+        }
+
+        syncPendingData()
+            .then((result) => {
+                showMessage(result?.message || '게스트 장부 서버 동기화 결과를 확인해주세요.');
+            })
+            .catch((error) => {
+                showMessage(error?.message || '장부 서버 동기화에 실패했습니다. 미전송 장부는 기기에 보관되어 있습니다.');
+            });
+    }, [isLoggedIn, user?.id, isDataLoaded, pendingSyncCount, syncPendingData]);
+
     const handleApplyFilters = (newFilters) => { setFilters(newFilters); setIsFilterModalOpen(false); };
 
      const { handleProtectedTabClick } = useAdReward({
