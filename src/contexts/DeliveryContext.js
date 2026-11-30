@@ -4,6 +4,12 @@ import { supabase } from '../lib/supabaseClient';
 import { useAuth } from './AuthContext';
 import { getDeliveryEntriesStorageKey, readJsonStorage } from '../utils/accountDataStorage';
 import { cleanupAccountLegacyData, clearDeviceLegacyData } from '../utils/migration';
+import {
+    hasUniqueDayOffMarker,
+    insertOrResolveDayOffEntry,
+    isSameUniqueDayOffDate,
+    reconcileLocalDayOffEntry,
+} from '../utils/dayOffEntry';
 import { buildGuestImportBatch, GUEST_ENTRIES_STORAGE_KEY, GUEST_ENTRIES_IMPORT_BACKUP_KEY } from '../utils/guestLedgerImport';
 
 const DeliveryContext = createContext();
@@ -276,7 +282,11 @@ export function DeliveryProvider({ children }) {
             const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
 
             let res;
-            if (isLocalId && entry.groupId) {
+            if (isLocalId && hasUniqueDayOffMarker(entry)) {
+                // 휴무는 DB 고유키(계정+날짜)에 맞춰 기존 서버 기록을 먼저 찾고,
+                // 이미 있으면 그 ID를 사용해 로컬 중복만 정리합니다.
+                res = await insertOrResolveDayOffEntry(supabase, user.id, entry, payload);
+            } else if (isLocalId && entry.groupId) {
                 // 할부 회차는 (사용자+묶음+날짜) 고유키로 재전송 중복을 방지합니다.
                 res = await supabase.from('entries')
                     .upsert(payload, { onConflict: 'user_id,group_id,date' })
@@ -301,13 +311,22 @@ export function DeliveryProvider({ children }) {
                         } catch (storageError) {
                             console.warn('[Delivery] 계정별 저장 데이터 확인 실패:', storageError);
                         }
-                        const updatedAccountEntries = accountEntries.map(item =>
-                            item.id === entry.id ? { ...item, id: res.data.id, isSynced: true } : item
-                        );
+                        const updatedAccountEntries = isLocalId && hasUniqueDayOffMarker(entry)
+                            ? reconcileLocalDayOffEntry(accountEntries, entry.id, res.data, user.id)
+                            : accountEntries.map(item =>
+                                item.id === entry.id
+                                    ? { ...item, id: res.data.id, isSynced: true }
+                                    : item
+                            );
                         syncToStorage(updatedAccountEntries, user.id);
                         return prev;
                     }
-                    const updated = prev.map(e => e.id === entry.id ? { ...e, id: res.data.id, isSynced: true } : e);
+                    const updated = isLocalId && hasUniqueDayOffMarker(entry)
+                        ? reconcileLocalDayOffEntry(prev, entry.id, res.data, user.id)
+                        : prev.map(item => item.id === entry.id
+                            ? { ...item, id: res.data.id, isSynced: true }
+                            : item
+                        );
                     syncToStorage(updated, user.id);
                     return updated;
                 });
@@ -640,7 +659,7 @@ export function DeliveryProvider({ children }) {
         try {
             let successCount = 0;
             let failedCount = 0;
-            const currentEntries = [...storedEntries];
+            let currentEntries = [...storedEntries];
 
             for (const entry of pendingEntries) {
                 try {
@@ -654,7 +673,9 @@ export function DeliveryProvider({ children }) {
 
                     const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
                     let res;
-                    if (isLocalId && entry.groupId) {
+                    if (isLocalId && hasUniqueDayOffMarker(entry)) {
+                        res = await insertOrResolveDayOffEntry(supabase, user.id, entry, payload);
+                    } else if (isLocalId && entry.groupId) {
                         res = await supabase.from('entries')
                             .upsert(payload, { onConflict: 'user_id,group_id,date' })
                             .select()
@@ -672,13 +693,22 @@ export function DeliveryProvider({ children }) {
 
                     if (!res.error && res.data) {
                         successCount++;
-                        const idx = currentEntries.findIndex(item => item.id === entry.id);
-                        if (idx !== -1) {
-                            currentEntries[idx] = {
-                                ...currentEntries[idx],
-                                id: res.data.id,
-                                isSynced: true
-                            };
+                        if (isLocalId && hasUniqueDayOffMarker(entry)) {
+                            currentEntries = reconcileLocalDayOffEntry(
+                                currentEntries,
+                                entry.id,
+                                res.data,
+                                user.id
+                            );
+                        } else {
+                            const idx = currentEntries.findIndex(item => item.id === entry.id);
+                            if (idx !== -1) {
+                                currentEntries[idx] = {
+                                    ...currentEntries[idx],
+                                    id: res.data.id,
+                                    isSynced: true
+                                };
+                            }
                         }
 
                         // Persist each confirmed success immediately. A later
@@ -732,7 +762,9 @@ export function DeliveryProvider({ children }) {
                 const knownRows = [...entries];
 
                 incomingData.forEach((row) => {
-                    const isDup = knownRows.some((entry) => isDuplicateEntry(entry, row));
+                    const isDup = knownRows.some((entry) =>
+                        isDuplicateEntry(entry, row) || isSameUniqueDayOffDate(entry, row)
+                    );
                     if (isDup) {
                         skippedCount++;
                         return;
