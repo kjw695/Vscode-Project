@@ -472,8 +472,8 @@ export function importUnclassifiedLegacyDataToAccount(userId) {
     const timestamp = Date.now();
     // Existing account rows take priority. The backup restore flow may have
     // assigned a new ID, so legacy IDs/fingerprints alone cannot detect those
-    // already-restored rows. Reuse the same content+timestamp comparison used
-    // by the app's CSV duplicate check before adding any unclassified record.
+    // already-restored rows. Use normal content matching plus the database's
+    // account-and-date identity for day-off records before importing anything.
     const imported = [];
     entries.forEach((entry, index) => {
         const fingerprint = legacyEntryFingerprint(entry);
