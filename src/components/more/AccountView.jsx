@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { showToast } from '../../utils/toast';
 import { triggerHaptic } from '../../utils/haptics';
-import { ChevronLeft, UserX, AlertCircle, Cloud, LogOut, Eye, EyeOff, FileText, ArrowRight } from 'lucide-react';
+import { ChevronLeft, ChevronDown, ChevronUp, UserX, AlertCircle, Cloud, LogOut, Eye, EyeOff, FileText, ArrowRight } from 'lucide-react';
 import LoginPage from '../auth/LoginPage';
 import GuestLedgerImportView from './GuestLedgerImportView';
 import { getDailyInspectionStoragePrefix } from '../../services/dailyInspectionService';
@@ -20,7 +20,7 @@ import {
     getDeviceArchivedLegacySettings,
     cleanupAccountLegacyData,
 } from '../../utils/migration';
-import { getAvailableGuestEntries } from '../../utils/guestLedgerImport';
+import { getAvailableGuestEntries, isGuestLedgerImportCardHidden, setGuestLedgerImportCardHidden } from '../../utils/guestLedgerImport';
 
 const maskName = (name) => {
     if (!name) return '-';
@@ -45,6 +45,8 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
   const [showLogin, setShowLogin] = useState(false);
   const [showGuestLedgerImport, setShowGuestLedgerImport] = useState(false);
   const [guestEntryCount, setGuestEntryCount] = useState(0);
+  const [isGuestLedgerCardHidden, setIsGuestLedgerCardHidden] = useState(false);
+  const [isGuestLedgerDetailsExpanded, setIsGuestLedgerDetailsExpanded] = useState(false);
   const {
     isLoggedIn, user, profile, refreshProfile, signOut, isAuthLoading
   } = useAuth();
@@ -100,6 +102,24 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
           });
       }
   }, [profile, user]);
+
+  useEffect(() => {
+      if (!isLoggedIn || !user?.id) {
+          setIsGuestLedgerCardHidden(false);
+          return undefined;
+      }
+      const refreshVisibility = (event) => {
+          if (event?.detail?.userId && event.detail.userId !== user.id) return;
+          setIsGuestLedgerCardHidden(isGuestLedgerImportCardHidden(user.id));
+      };
+      refreshVisibility();
+      window.addEventListener('storage', refreshVisibility);
+      window.addEventListener('deliverytracker:guest-ledger-visibility-changed', refreshVisibility);
+      return () => {
+          window.removeEventListener('storage', refreshVisibility);
+          window.removeEventListener('deliverytracker:guest-ledger-visibility-changed', refreshVisibility);
+      };
+  }, [user?.id, isLoggedIn]);
 
   useEffect(() => {
       if (isAuthLoading || !isLoggedIn || !user?.id) {
@@ -598,26 +618,53 @@ const handleEditClick = () => {
         </div>
       </div>
 
-      {isLoggedIn && guestEntryCount > 0 && (
+      {isLoggedIn && guestEntryCount > 0 && !isGuestLedgerCardHidden && (
         <div className={`${cardClass} border ${isDarkMode ? 'border-blue-800' : 'border-blue-200'}`}>
-          <div className="flex items-center gap-2 mb-2">
-            <FileText size={18} className="text-blue-500" />
-            <h3 className="font-bold">게스트 장부 가져오기</h3>
-            <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-bold ${isDarkMode ? 'bg-blue-900/50 text-blue-300' : 'bg-blue-50 text-blue-700'}`}>
-              {guestEntryCount.toLocaleString()}건
-            </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={isGuestLedgerDetailsExpanded}
+              onClick={() => setIsGuestLedgerDetailsExpanded((value) => !value)}
+              className="min-w-0 flex-1 flex items-center gap-2 text-left"
+            >
+              <FileText size={18} className="text-blue-500 shrink-0" />
+              <h3 className="font-bold truncate">게스트 장부 가져오기</h3>
+              <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap ${isDarkMode ? 'bg-blue-900/50 text-blue-300' : 'bg-blue-50 text-blue-700'}`}>
+                {guestEntryCount.toLocaleString()}건
+              </span>
+              {isGuestLedgerDetailsExpanded
+                ? <ChevronUp size={18} className="shrink-0 text-gray-400" />
+                : <ChevronDown size={18} className="shrink-0 text-gray-400" />}
+            </button>
+            <button
+              type="button"
+              aria-label="게스트 장부 숨기기"
+              title="게스트 장부 숨기기"
+              onClick={() => {
+                setGuestLedgerImportCardHidden(user.id, true);
+                setIsGuestLedgerCardHidden(true);
+                setIsGuestLedgerDetailsExpanded(false);
+              }}
+              className={`shrink-0 rounded-lg p-2 ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-500 hover:bg-gray-100'}`}
+            >
+              <EyeOff size={18} />
+            </button>
           </div>
-          <p className="text-sm text-gray-500 mb-3">
-            로그인하지 않은 상태에서 저장한 장부를 날짜별로 확인하고, 개별·월별·연도별 또는 전체 단위로 현재 계정에 가져올 수 있습니다.
-          </p>
-          <button
-            type="button"
-            onClick={() => setShowGuestLedgerImport(true)}
-            className="w-full flex items-center justify-center gap-2 rounded-lg bg-blue-600 text-white font-semibold py-2.5 text-sm"
-          >
-            게스트 장부 선택하기
-            <ArrowRight size={16} />
-          </button>
+          {isGuestLedgerDetailsExpanded && (
+            <div className="mt-3">
+              <p className="text-sm text-gray-500 mb-3">
+                로그인하지 않은 상태에서 저장한 장부를 날짜별로 확인하고, 개별·월별·연도별 또는 전체 단위로 현재 계정에 가져올 수 있습니다.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowGuestLedgerImport(true)}
+                className="w-full flex items-center justify-center gap-2 rounded-lg bg-blue-600 text-white font-semibold py-2.5 text-sm"
+              >
+                게스트 장부 선택하기
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
