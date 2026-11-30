@@ -9,6 +9,7 @@ import {
     writeJsonStorage,
 } from './accountDataStorage';
 import { GUEST_ENTRIES_STORAGE_KEY, GUEST_ENTRIES_IMPORT_BACKUP_KEY } from './guestLedgerImport';
+import { isDuplicateEntry } from './calculator';
 
 const LEGACY_ENTRIES_KEY = 'deliveryEntries';
 const LEGACY_SETTINGS_KEY = 'appSettings';
@@ -463,23 +464,39 @@ export function importUnclassifiedLegacyDataToAccount(userId) {
             .map((entry) => String(entry.legacySourceFingerprint))
     );
     const timestamp = Date.now();
-    const imported = entries
-        .filter((entry) => {
-            const fingerprint = legacyEntryFingerprint(entry);
-            return !existingLegacyIds.has(String(entry?.id ?? '')) &&
-                !existingLegacyFingerprints.has(fingerprint);
-        })
-        .map((entry, index) => ({
+    // Existing account rows take priority. The backup restore flow may have
+    // assigned a new ID, so legacy IDs/fingerprints alone cannot detect those
+    // already-restored rows. Reuse the same content+timestamp comparison used
+    // by the app's CSV duplicate check before adding any unclassified record.
+    const imported = [];
+    entries.forEach((entry, index) => {
+        const fingerprint = legacyEntryFingerprint(entry);
+        const alreadyImportedByLegacyMarker =
+            existingLegacyIds.has(String(entry?.id ?? '')) ||
+            existingLegacyFingerprints.has(fingerprint);
+        const alreadyPresentByContent = current.some((existingEntry) =>
+            isDuplicateEntry(existingEntry, entry)
+        );
+        const alreadyAddedFromThisBucket = imported.some((existingEntry) =>
+            isDuplicateEntry(existingEntry, entry)
+        );
+
+        if (alreadyImportedByLegacyMarker || alreadyPresentByContent || alreadyAddedFromThisBucket) {
+            return;
+        }
+
+        imported.push({
             ...entry,
             id: `${entry.type === 'expense' ? 'z' : 's'}legacy_${timestamp}_${index}_${encodeURIComponent(String(entry.id ?? index))}`,
             legacyId: entry.id ?? null,
-            legacySourceFingerprint: legacyEntryFingerprint(entry),
+            legacySourceFingerprint: fingerprint,
             legacySourceType: 'unclassified-v2',
             ownerId: userId,
             timestamp: entry.timestamp || new Date().toISOString(),
             isEdited: entry.isEdited || false,
             isSynced: false,
-        }));
+        });
+    });
 
     if (imported.length > 0) writeJsonStorage(accountKey, [...current, ...imported]);
 
