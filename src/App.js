@@ -1484,8 +1484,8 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             style={{ 
                 position: 'fixed',
                 top: 0, left: 0, right: 0, bottom: 0,
-                paddingTop: selectedMainTab === 'more' 
-                    ? (isIOS ? 'calc(env(safe-area-inset-top) + 60px)' : '70px') 
+                paddingTop: selectedMainTab === 'more' || activeContentTab === 'dailyInspection'
+                    ? (isIOS ? 'calc(env(safe-area-inset-top) + 60px)' : '70px')
                     : selectedMainTab === 'search'
                         ? (isIOS ? 'calc(env(safe-area-inset-top) + 30px)' : '40px') /* 👈 검색 탭 높이 (필요하면 30px을 더 줄이거나 늘리세요!) */
                         : (isIOS ? 'calc(env(safe-area-inset-top) + 10px)' : '25.5px'),
@@ -2008,10 +2008,10 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
     loadingMessage={loadingMessage} 
     logoImage={logoImage} 
 />
-            {/* ✨ 더보기 탭에서만 광고 켜기! 그리고 탭이 바뀔 때마다 신호(activeTab)를 보냅니다 ✨ */}
-            <AdBanner 
-                isVisible={selectedMainTab === 'more' || selectedMainTab === 'search'} 
-                activeTab={selectedMainTab}
+            {/* 더보기, 검색, 일상점검표 화면에서 상단 배너 광고 표시 */}
+            <AdBanner
+                isVisible={selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'}
+                activeTab={activeContentTab === 'dailyInspection' ? 'dailyInspection' : selectedMainTab}
             />
 
             <MessageModal isOpen={modalState.isOpen} content={modalState.content} type={modalState.type} onConfirm={handleConfirm} onClose={closeModal} isDarkMode={isDarkMode} />
