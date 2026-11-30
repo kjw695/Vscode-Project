@@ -335,7 +335,13 @@ const handleEditClick = () => {
 
       // Restore this account's imported guest originals and release its migration archive.
       // Other accounts' guest-import backups and snapshots remain untouched.
-      cleanupAccountLegacyData(user.id);
+      try {
+        cleanupAccountLegacyData(user.id);
+      } catch (cleanupError) {
+        // The remote account deletion has succeeded. A failed local archive
+        // cleanup must not make the account appear to still exist.
+        console.error('[Account] 계정별 백업 정리 실패:', cleanupError);
+      }
       localStorage.removeItem(`deliveryEntries:v2:user:${user.id}`);
       localStorage.removeItem(`appSettings:v2:user:${user.id}`);
       const dailyInspectionPrefix = getDailyInspectionStoragePrefix(user.id);
@@ -379,6 +385,10 @@ const handleEditClick = () => {
 
   const handleImportLegacyData = async () => {
       if (!user?.id) return;
+      if (!isDataLoaded) {
+          alert('현재 계정의 장부를 불러오는 중입니다. 잠시 후 다시 시도해주세요.');
+          return;
+      }
       const accountLabel = user.email || user.id;
       const isDeviceArchive = deviceArchiveEntries.length > 0 || hasDeviceArchiveSettings;
       const entryCount = isDeviceArchive ? deviceArchiveEntries.length : unclassifiedCount;
@@ -388,8 +398,15 @@ const handleEditClick = () => {
       );
       if (!confirmed) return;
 
-      const result = importUnclassifiedLegacyDataToAccount(user.id);
-      if (!result || (result.imported === 0 && !result.importedSettings && result.totalEntries !== 0)) {
+      let result;
+      try {
+          result = importUnclassifiedLegacyDataToAccount(user.id);
+      } catch (error) {
+          console.error('[GuestImport] 미분류 데이터 로컬 귀속 실패:', error);
+          alert('기기에 저장하는 중 오류가 발생했습니다. 원본 자료는 보관 상태로 유지됩니다.');
+          return;
+      }
+      if (!result || result.totalEntries === undefined) {
           alert('가져올 수 있는 보관 데이터가 없습니다. 목록을 새로고침해주세요.');
           return;
       }
@@ -401,7 +418,7 @@ const handleEditClick = () => {
       window.dispatchEvent(new CustomEvent('deliverytracker:device-archive-updated'));
 
       let syncResult = { success: true, message: '서버에 전송할 장부가 없습니다.', successCount: 0, failedCount: 0 };
-      if (result.imported > 0) {
+      if (result.totalEntries > 0) {
           setIsSyncingPending(true);
           try {
               syncResult = await syncPendingData();
@@ -452,6 +469,7 @@ const handleEditClick = () => {
       window.dispatchEvent(new CustomEvent('deliverytracker:guest-ledger-updated'));
       window.dispatchEvent(new CustomEvent('deliverytracker:device-archive-updated'));
       alert('기기 보관함의 자료를 게스트 장부로 복구했습니다.');
+      if (!isLoggedIn) window.location.reload();
   };
 
   const handleSyncPending = async () => {
