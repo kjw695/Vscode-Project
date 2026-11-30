@@ -147,29 +147,25 @@ export default function StatisticsComparePage({
         const endDay = Number(monthlyEndDay) || 25;
 
         if (preset === 'month') {
-            // 비교 화면의 월간 프리셋은 급여 집계 주기와 별도로 달력 월(1일~오늘)을 비교합니다.
-            const monthStart = baseYear + '-' + pad(baseMonth) + '-01';
-            const monthEndDay = new Date(baseYear, baseMonth, 0).getDate();
-            const isCurrentMonth = baseYear === new Date().getFullYear() &&
-                baseMonth === new Date().getMonth() + 1;
-            const firstEnd = isCurrentMonth
-                ? today
-                : baseYear + '-' + pad(baseMonth) + '-' + pad(monthEndDay);
-
+            // 택배메이트에서 설정한 정산 집계일(예: 26일~25일)을 기준으로 비교합니다.
+            const first = getMonthlyDateRange(baseYear, baseMonth, startDay, endDay);
             const priorMonth = previousMonth(baseYear, baseMonth);
-            const secondStart = priorMonth.year + '-' + pad(priorMonth.month) + '-01';
-            const priorMonthEndDay = new Date(priorMonth.year, priorMonth.month, 0).getDate();
-            const secondEndCandidate = shiftDate(secondStart, Math.max(0, inclusiveDays(monthStart, firstEnd) - 1));
-            const secondEnd = secondEndCandidate > (
-                priorMonth.year + '-' + pad(priorMonth.month) + '-' + pad(priorMonthEndDay)
-            )
-                ? priorMonth.year + '-' + pad(priorMonth.month) + '-' + pad(priorMonthEndDay)
+            const second = getMonthlyDateRange(priorMonth.year, priorMonth.month, startDay, endDay);
+
+            // 진행 중인 정산 기간은 오늘까지, 완료된 기간은 전체 기간을 비교합니다.
+            const firstEnd = today < first.startStr
+                ? first.endStr
+                : (today < first.endStr ? today : first.endStr);
+            const elapsed = inclusiveDays(first.startStr, firstEnd);
+            const secondEndCandidate = shiftDate(second.startStr, Math.max(0, elapsed - 1));
+            const secondEnd = secondEndCandidate > second.endStr
+                ? second.endStr
                 : secondEndCandidate;
 
             return {
                 valid: true,
-                first: { start: monthStart, end: firstEnd, title: '이번 달' },
-                second: { start: secondStart, end: secondEnd, title: '지난달' }
+                first: { start: first.startStr, end: firstEnd, title: '이번 정산 기간' },
+                second: { start: second.startStr, end: secondEnd, title: '이전 정산 기간' }
             };
         }
 
