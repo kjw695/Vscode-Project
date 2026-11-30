@@ -39,7 +39,7 @@ const formatDate = (dateString) => {
     if (!dateString) return '-';
     const date = parseLocalDate(dateString);
     return date
-        ? date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric' })
+        ? (date.getMonth() + 1) + '/' + date.getDate()
         : dateString;
 };
 
@@ -68,8 +68,8 @@ const getTrend = (current, previous, metric) => {
 
 const PeriodLabel = ({ title, range, align = 'left', mutedClass }) => (
     <div className={align === 'right' ? 'min-w-0 text-right' : 'min-w-0'}>
-        <p className="text-sm font-black">{title}</p>
-        <p className={'mt-1 text-[10px] leading-4 ' + mutedClass}>
+        <p className="whitespace-nowrap text-xs font-black sm:text-sm">{title}</p>
+        <p className={'mt-1 whitespace-nowrap text-[10px] leading-4 tracking-tight ' + mutedClass}>
             {formatDate(range.start)} ~ {formatDate(range.end)}
         </p>
     </div>
@@ -129,18 +129,52 @@ export default function StatisticsComparePage({
     }, [statisticsView, initialYear]);
 
     const years = useMemo(() => {
-        const earliestYear = (Array.isArray(entries) ? entries : []).reduce((minimum, entry) => {
-            const year = Number(String((entry && entry.date) || '').slice(0, 4));
-            return year >= 1900 && year <= new Date().getFullYear() + 1
-                ? Math.min(minimum, year)
-                : minimum;
-        }, new Date().getFullYear() - 10);
-        const firstOption = Math.min(earliestYear, new Date().getFullYear() - 10);
-        return Array.from(
-            { length: new Date().getFullYear() + 2 - firstOption },
-            (_, index) => new Date().getFullYear() + 1 - index
-        );
-    }, [entries]);
+        const safeEntries = Array.isArray(entries) ? entries : [];
+        const startDay = Number(monthlyStartDay) || 26;
+        const endDay = Number(monthlyEndDay) || 25;
+        const candidateYears = new Set();
+
+        safeEntries.forEach((entry) => {
+            const dateString = String((entry && entry.date) || '');
+            const date = parseLocalDate(dateString);
+            if (!date || toDateKey(date) !== dateString) return;
+
+            const calendarYear = date.getFullYear();
+            candidateYears.add(calendarYear);
+
+            // 시작일이 종료일보다 늦은 정산 주기(예: 26일~25일)에서
+            // 12월 시작일 이후 기록은 다음 정산 연도에 포함됩니다.
+            if (
+                startDay > endDay &&
+                date.getMonth() === 11 &&
+                date.getDate() >= startDay
+            ) {
+                candidateYears.add(calendarYear + 1);
+            }
+        });
+
+        return Array.from(candidateYears)
+            .filter((year) => {
+                const firstRange = getMonthlyDateRange(year, 1, startDay, endDay);
+                const lastRange = getMonthlyDateRange(year, 12, startDay, endDay);
+                const yearEntries = safeEntries.filter((entry) =>
+                    entry && entry.date >= firstRange.startStr && entry.date <= lastRange.endStr
+                );
+                if (yearEntries.length === 0) return false;
+
+                const totals = calculateData(yearEntries, itemLabels);
+                return (Number(totals.totalRevenue) || 0) > 0 ||
+                    (Number(totals.totalExpenses) || 0) > 0;
+            })
+            .sort((a, b) => b - a);
+    }, [entries, itemLabels, monthlyStartDay, monthlyEndDay]);
+
+    const selectedFirstYear = years.includes(firstYear)
+        ? firstYear
+        : (years.includes(baseYear) ? baseYear : (years[0] || firstYear));
+    const selectedSecondYear = years.includes(secondYear) && secondYear !== selectedFirstYear
+        ? secondYear
+        : (years.find((year) => year !== selectedFirstYear) || selectedFirstYear);
 
     const ranges = useMemo(() => {
         const startDay = Number(monthlyStartDay) || 26;
@@ -179,14 +213,14 @@ export default function StatisticsComparePage({
         }
 
         if (preset === 'year') {
-            const firstStart = getMonthlyDateRange(firstYear, 1, startDay, endDay).startStr;
-            const firstEnd = getMonthlyDateRange(firstYear, 12, startDay, endDay).endStr;
-            const secondStart = getMonthlyDateRange(secondYear, 1, startDay, endDay).startStr;
-            const secondEnd = getMonthlyDateRange(secondYear, 12, startDay, endDay).endStr;
+            const firstStart = getMonthlyDateRange(selectedFirstYear, 1, startDay, endDay).startStr;
+            const firstEnd = getMonthlyDateRange(selectedFirstYear, 12, startDay, endDay).endStr;
+            const secondStart = getMonthlyDateRange(selectedSecondYear, 1, startDay, endDay).startStr;
+            const secondEnd = getMonthlyDateRange(selectedSecondYear, 12, startDay, endDay).endStr;
             return {
                 valid: true,
-                first: { start: firstStart, end: firstEnd, title: firstYear + '년' },
-                second: { start: secondStart, end: secondEnd, title: secondYear + '년' }
+                first: { start: firstStart, end: firstEnd, title: selectedFirstYear + '년' },
+                second: { start: secondStart, end: secondEnd, title: selectedSecondYear + '년' }
             };
         }
 
@@ -209,7 +243,7 @@ export default function StatisticsComparePage({
         };
     }, [
         preset, monthlyStartDay, monthlyEndDay, baseYear, baseMonth, today,
-        firstYear, secondYear, customStart, customEnd,
+        selectedFirstYear, selectedSecondYear, customStart, customEnd,
         autoPreviousPeriod, manualCompareStart, manualCompareEnd
     ]);
 
@@ -356,7 +390,7 @@ export default function StatisticsComparePage({
                         type="button"
                         onClick={item.onClick}
                         className={
-                            'shrink-0 rounded-full border px-3 py-2 text-xs font-bold transition-colors ' +
+                            'shrink-0 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-bold transition-colors ' +
                             (preset === item.key
                                 ? 'border-yellow-500 bg-yellow-500 text-black'
                                 : (isDarkMode
@@ -370,7 +404,7 @@ export default function StatisticsComparePage({
             </div>
 
             {preset === 'custom' && (
-                <section className={'mb-3 grid grid-cols-2 gap-2'}>
+                <section className={'mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2'}>
                     <div className={'min-w-0 rounded-xl border p-3 ' + surfaceClass}>
                         <h3 className="mb-2 text-xs font-black">기준 기간</h3>
                         <div className="grid grid-cols-1 gap-2">
@@ -409,36 +443,45 @@ export default function StatisticsComparePage({
                 </section>
             )}
 
-            {preset === 'year' && (
-                <section className={'mb-3 grid grid-cols-2 gap-2'}>
-                    <div className={'rounded-xl border p-3 ' + surfaceClass}>
-                        <label className="block text-[11px] text-gray-500 dark:text-gray-400">기준 연도</label>
+            {preset === 'year' && years.length > 0 && (
+                <section className={'mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2'}>
+                    <div className={'min-w-0 rounded-xl border p-3 ' + surfaceClass}>
+                        <label className="block whitespace-nowrap text-[11px] font-semibold text-gray-500 dark:text-gray-400">기준 연도</label>
                         <select
-                            value={firstYear}
+                            value={selectedFirstYear}
                             onChange={(event) => setFirstYear(Number(event.target.value))}
-                            className={'mt-1 w-full rounded-lg border px-2 py-2 text-sm font-bold ' + (
+                            className={'mt-1 w-full min-w-0 rounded-lg border px-2 py-2 text-sm font-bold ' + (
                                 isDarkMode ? 'border-gray-600 bg-gray-900 text-white' : 'border-gray-200 bg-gray-50'
                             )}
                         >
                             {years.map((year) => <option key={year} value={year}>{year}년</option>)}
                         </select>
                     </div>
-                    <div className={'rounded-xl border p-3 ' + surfaceClass}>
-                        <label className="block text-[11px] text-gray-500 dark:text-gray-400">비교 연도</label>
+                    <div className={'min-w-0 rounded-xl border p-3 ' + surfaceClass}>
+                        <label className="block whitespace-nowrap text-[11px] font-semibold text-gray-500 dark:text-gray-400">비교 연도</label>
                         <select
-                            value={secondYear}
+                            value={selectedSecondYear}
                             onChange={(event) => setSecondYear(Number(event.target.value))}
-                            className={'mt-1 w-full rounded-lg border px-2 py-2 text-sm font-bold ' + (
+                            className={'mt-1 w-full min-w-0 rounded-lg border px-2 py-2 text-sm font-bold ' + (
                                 isDarkMode ? 'border-gray-600 bg-gray-900 text-white' : 'border-gray-200 bg-gray-50'
                             )}
                         >
                             {years.map((year) => <option key={year} value={year}>{year}년</option>)}
                         </select>
                     </div>
+                    {years.length === 1 && (
+                        <p className={'col-span-full text-center text-[11px] ' + mutedClass}>
+                            기록이 있는 연도가 1개라 다른 연도와 비교할 수 없습니다.
+                        </p>
+                    )}
                 </section>
             )}
 
-            {!ranges.valid ? (
+            {preset === 'year' && years.length === 0 ? (
+                <section className={'rounded-xl border p-4 text-center text-sm ' + surfaceClass}>
+                    연간 비교할 매출·지출 기록이 없습니다.
+                </section>
+            ) : !ranges.valid ? (
                 <section className={'rounded-xl border p-4 text-center text-sm ' + surfaceClass}>
                     {ranges.message}
                 </section>
@@ -453,20 +496,20 @@ export default function StatisticsComparePage({
                             <p className={'text-xs font-semibold ' + mutedClass}>
                                 기준 기간 총 {metric === 'rev' ? '매출' : '지출'}
                             </p>
-                            <p className="my-1 text-3xl font-black tracking-tight tabular-nums">
+                            <p className="my-1 whitespace-nowrap text-[clamp(1rem,7vw,1.875rem)] font-black leading-tight tracking-tight tabular-nums">
                                 {formatMoney(totalFirst)}
                             </p>
-                            <span className={'inline-flex max-w-full rounded-full px-2.5 py-1 text-[11px] font-bold ' + trend.className}>
+                            <span className={'inline-flex max-w-full whitespace-normal break-words rounded-full px-2.5 py-1 text-[11px] font-bold leading-tight ' + trend.className}>
                                 {trend.text}
                             </span>
-                            <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                            <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:gap-3 sm:text-xs">
                                 <div>
-                                    <p className={mutedClass}>{ranges.first.title}</p>
-                                    <p className="mt-0.5 font-bold tabular-nums">{formatMoney(totalFirst)}</p>
+                                    <p className={'whitespace-nowrap ' + mutedClass}>{ranges.first.title}</p>
+                                    <p className="mt-0.5 whitespace-nowrap text-xs font-bold tabular-nums sm:text-sm">{formatMoney(totalFirst)}</p>
                                 </div>
                                 <div className="text-right">
-                                    <p className={mutedClass}>{ranges.second.title}</p>
-                                    <p className="mt-0.5 font-bold tabular-nums">{formatMoney(totalSecond)}</p>
+                                    <p className={'whitespace-nowrap ' + mutedClass}>{ranges.second.title}</p>
+                                    <p className="mt-0.5 whitespace-nowrap text-xs font-bold tabular-nums sm:text-sm">{formatMoney(totalSecond)}</p>
                                 </div>
                             </div>
                         </div>
@@ -475,7 +518,7 @@ export default function StatisticsComparePage({
                     <section className={'rounded-2xl border p-4 ' + surfaceClass}>
                         <div className="mb-3 flex items-center justify-between gap-2">
                             <h3 className="text-sm font-black">{metric === 'rev' ? '매출 항목 비교' : '지출 항목 비교'}</h3>
-                            <div className={'flex shrink-0 items-center gap-3 text-[10px] ' + mutedClass}>
+                            <div className={'flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[9px] ' + mutedClass}>
                                 <span className="flex items-center gap-1">
                                     <i className="h-2.5 w-2.5 rounded-sm bg-yellow-500" />
                                     {ranges.first.title}
@@ -512,10 +555,10 @@ export default function StatisticsComparePage({
                                                         style={{ width: (maxAmount > 0 ? (row.firstAmount / maxAmount) * 100 : 0) + '%' }}
                                                     />
                                                 </div>
-                                                <span className="w-[104px] shrink-0 text-right text-xs font-bold tabular-nums">
-                                                    {formatMoney(row.firstAmount)}
+                                                <span className="w-[94px] shrink-0 text-right leading-tight tabular-nums">
+                                                    <span className="block whitespace-nowrap text-[11px] font-bold">{formatMoney(row.firstAmount)}</span>
                                                     {metric === 'rev' && row.firstCount > 0
-                                                        ? <span className={'ml-1 text-[10px] font-medium ' + mutedClass}>({formatNumber(row.firstCount)}건)</span>
+                                                        ? <span className={'mt-0.5 block whitespace-nowrap text-[9px] font-medium ' + mutedClass}>{formatNumber(row.firstCount)}건</span>
                                                         : null}
                                                 </span>
                                             </div>
@@ -530,10 +573,10 @@ export default function StatisticsComparePage({
                                                         style={{ width: (maxAmount > 0 ? (row.secondAmount / maxAmount) * 100 : 0) + '%' }}
                                                     />
                                                 </div>
-                                                <span className="w-[104px] shrink-0 text-right text-xs font-semibold tabular-nums">
-                                                    {formatMoney(row.secondAmount)}
+                                                <span className="w-[94px] shrink-0 text-right leading-tight tabular-nums">
+                                                    <span className="block whitespace-nowrap text-[11px] font-semibold">{formatMoney(row.secondAmount)}</span>
                                                     {metric === 'rev' && row.secondCount > 0
-                                                        ? <span className={'ml-1 text-[10px] font-medium ' + mutedClass}>({formatNumber(row.secondCount)}건)</span>
+                                                        ? <span className={'mt-0.5 block whitespace-nowrap text-[9px] font-medium ' + mutedClass}>{formatNumber(row.secondCount)}건</span>
                                                         : null}
                                                 </span>
                                             </div>
