@@ -48,7 +48,6 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
   const { pendingSyncCount, syncPendingData, isDataLoaded } = useDelivery();
   const [unclassifiedCount, setUnclassifiedCount] = useState(0);
   const [hasUnclassifiedSettings, setHasUnclassifiedSettings] = useState(false);
-  const [showLegacyImportPrompt, setShowLegacyImportPrompt] = useState(false);
   const [showLogoutOptions, setShowLogoutOptions] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -115,23 +114,6 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
       window.addEventListener('deliverytracker:legacy-data-prepared', refreshLegacyCount);
       return () => window.removeEventListener('deliverytracker:legacy-data-prepared', refreshLegacyCount);
   }, [user?.id, isLoggedIn, isAuthLoading]);
-
-  // 로그인 후 미분류 비회원 데이터가 있으면 해당 세션에서 한 번 안내합니다.
-  useEffect(() => {
-      if (isAuthLoading || !isLoggedIn || !user?.id) return undefined;
-      if (unclassifiedCount <= 0 && !hasUnclassifiedSettings) return undefined;
-
-      const promptKey = `deliverytracker:legacy-import-prompt:v1:${user.id}`;
-      try {
-          if (window.sessionStorage.getItem(promptKey) === 'shown') return undefined;
-          window.sessionStorage.setItem(promptKey, 'shown');
-      } catch (error) {
-          console.warn('[Migration] 미분류 데이터 안내 상태 저장 실패:', error);
-      }
-
-      setShowLegacyImportPrompt(true);
-      return undefined;
-  }, [isAuthLoading, isLoggedIn, user?.id, unclassifiedCount, hasUnclassifiedSettings]);
 
   // Profile-required redirects open this view directly in edit mode.
   useEffect(() => {
@@ -373,21 +355,12 @@ const handleEditClick = () => {
   };
 
   const handleImportLegacyData = () => {
-      if (!user?.id) return;
-
-      try {
-          importUnclassifiedLegacyDataToAccount(user.id);
-          setShowLegacyImportPrompt(false);
-          setUnclassifiedCount(0);
-          setHasUnclassifiedSettings(false);
-
-          // 새로고침 후 DeliveryContext가 계정별 로컬 장부를 읽으면 App에서 서버 전송을 시도합니다.
-          localStorage.setItem('deliverytracker:legacy-import-sync-user', user.id);
-          window.location.reload();
-      } catch (error) {
-          console.error('[Migration] 게스트 데이터 계정 귀속 실패:', error);
-          alert(error?.message || '게스트 데이터를 현재 계정으로 가져오지 못했습니다. 원본 데이터는 유지됩니다.');
-      }
+      if (!user?.id || !window.confirm(`이 기기의 게스트 데이터${unclassifiedCount > 0 ? ` 장부 ${unclassifiedCount}건` : ''}${hasUnclassifiedSettings ? ' 및 앱 설정' : ''}을 현재 계정에 귀속할까요?\n현재 계정에 저장된 설정은 덮어쓰지 않습니다. 원본 백업은 유지하며 서버로 전송하지 않습니다.`)) return;
+      const result = importUnclassifiedLegacyDataToAccount(user.id);
+      setUnclassifiedCount(0);
+      setHasUnclassifiedSettings(false);
+      alert(`${result.imported}건의 장부${result.importedSettings ? '와 앱 설정' : ''}을 현재 계정에 로컬 귀속했습니다. 서버 전송은 진행하지 않았습니다.`);
+      window.location.reload();
   };
 
   const handleKeepLegacyDataOnDevice = () => {
@@ -540,12 +513,12 @@ const handleEditClick = () => {
             <h3 className="font-bold">기존 장부 확인</h3>
           </div>
           <p className="text-sm text-gray-500 mb-3">
-            이 기기에 계정 소유권이 정해지지 않은 게스트 데이터가 있습니다. {unclassifiedCount > 0 ? `장부 ${unclassifiedCount}건` : ''}{hasUnclassifiedSettings ? ' 앱 설정 포함' : ''}. {isLoggedIn ? '현재 계정으로 가져오면 장부는 서버 전송을 자동으로 시도합니다. 전송 실패 시 미전송 상태로 기기에 보관됩니다.' : '로그인 후 귀속할 계정을 선택할 수 있습니다.'} 지금 결정하지 않아도 앱 사용에는 영향이 없습니다.
+            이 기기에 계정 소유권이 정해지지 않은 게스트 데이터가 있습니다. {unclassifiedCount > 0 ? `장부 ${unclassifiedCount}건` : ''}{hasUnclassifiedSettings ? ' 앱 설정 포함' : ''}. {isLoggedIn ? '원할 때 현재 계정에 귀속할 수 있습니다. 기존 계정 설정은 덮어쓰지 않으며 서버로 자동 전송하지 않습니다.' : '로그인 후 귀속할 계정을 선택할 수 있습니다.'} 지금 결정하지 않아도 앱 사용에는 영향이 없습니다.
           </p>
           <div className="flex flex-col gap-2">
             {isLoggedIn && (
               <button onClick={handleImportLegacyData} className="w-full rounded-lg bg-blue-600 text-white font-semibold py-2.5 text-sm">
-                현재 계정으로 가져오기
+                게스트 데이터를 이 계정에 귀속
               </button>
             )}
             {!isLoggedIn && (
@@ -739,54 +712,6 @@ const handleEditClick = () => {
             >
               회원 탈퇴
             </button>
-          </div>
-        </div>
-      )}
-
-      {showLegacyImportPrompt && isLoggedIn && (
-        <div className="fixed inset-0 z-[115] flex items-center justify-center bg-black/60 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="legacy-import-title"
-            className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${isDarkMode ? 'bg-gray-800 text-white' : 'bg-white text-gray-900'}`}
-          >
-            <div className="flex items-center gap-2">
-              <AlertCircle size={22} className="text-amber-500" />
-              <h3 id="legacy-import-title" className="text-lg font-bold">
-                기존 비회원 데이터가 발견됐어요
-              </h3>
-            </div>
-            <p className="mt-3 text-sm leading-6 text-gray-500">
-              이 기기에 로그인 전에 저장한 데이터가 있습니다. 현재 로그인한 계정으로 가져올까요?
-            </p>
-            <div className={`mt-3 rounded-xl p-3 text-sm ${isDarkMode ? 'bg-gray-700' : 'bg-gray-50'}`}>
-              {unclassifiedCount > 0 && (
-                <p className="font-bold">미분류 장부 {unclassifiedCount.toLocaleString()}건</p>
-              )}
-              {hasUnclassifiedSettings && (
-                <p className={unclassifiedCount > 0 ? 'mt-1' : 'font-bold'}>기존 앱 설정 포함</p>
-              )}
-            </div>
-            <p className="mt-3 text-xs leading-5 text-gray-500">
-              장부는 계정에 가져온 뒤 서버 전송을 자동으로 시도합니다. 전송에 실패한 장부는 기기에 보관되어 다시 동기화할 수 있습니다. 앱 설정은 이 기기의 계정 설정에 적용하며, 기존 계정 설정이 있으면 덮어쓰지 않습니다. 원본 백업은 유지됩니다.
-            </p>
-            <div className="mt-5 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowLegacyImportPrompt(false)}
-                className={`flex-1 rounded-lg py-3 text-sm font-semibold ${isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-100 text-gray-700'}`}
-              >
-                나중에
-              </button>
-              <button
-                type="button"
-                onClick={handleImportLegacyData}
-                className="flex-1 rounded-lg bg-blue-600 py-3 text-sm font-semibold text-white"
-              >
-                현재 계정으로 가져오기
-              </button>
-            </div>
           </div>
         </div>
       )}
