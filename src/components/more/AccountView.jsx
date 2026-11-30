@@ -610,12 +610,12 @@ const handleEditClick = () => {
             <h3 className="font-bold">기존 장부 확인</h3>
           </div>
           <p className="text-sm text-gray-500 mb-3">
-            이 기기에 계정 소유권이 정해지지 않은 게스트 데이터가 있습니다. {unclassifiedCount > 0 ? `장부 ${unclassifiedCount}건` : ''}{hasUnclassifiedSettings ? ' 앱 설정 포함' : ''}. {isLoggedIn ? '원할 때 현재 계정에 귀속할 수 있습니다. 기존 계정 설정은 덮어쓰지 않으며 서버로 자동 전송하지 않습니다.' : '로그인 후 귀속할 계정을 선택할 수 있습니다.'} 지금 결정하지 않아도 앱 사용에는 영향이 없습니다.
+            이 기기에 계정 소유권이 확인되지 않은 기존 데이터가 있습니다. {unclassifiedCount > 0 ? `장부 ${unclassifiedCount}건` : ''}{hasUnclassifiedSettings ? ' 앱 설정 포함' : ''}. {isLoggedIn ? `현재 로그인 계정(${user?.email || user?.id})이 본인 계정인지 확인한 뒤 귀속할 수 있습니다. 기존 계정 설정은 덮어쓰지 않으며, 귀속 후 서버 백업을 시도합니다.` : '로그인한 뒤 귀속할 계정을 확인할 수 있습니다.'}
           </p>
           <div className="flex flex-col gap-2">
             {isLoggedIn && (
               <button onClick={handleImportLegacyData} className="w-full rounded-lg bg-blue-600 text-white font-semibold py-2.5 text-sm">
-                게스트 데이터를 이 계정에 귀속
+                확인한 계정에 데이터 귀속
               </button>
             )}
             {!isLoggedIn && (
@@ -627,6 +627,96 @@ const handleEditClick = () => {
               나중에 결정
             </button>
           </div>
+        </div>
+      )}
+
+      {(deviceArchiveEntries.length > 0 || hasDeviceArchiveSettings) && (
+        <div className={`${cardClass} border ${isDarkMode ? 'border-slate-600' : 'border-slate-300'}`}>
+          <div className="flex items-center gap-2 mb-2">
+            <FileText size={18} className="text-slate-500" />
+            <h3 className="font-bold">기기 보관함</h3>
+            <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-200">
+              {deviceArchiveEntries.length.toLocaleString()}건
+            </span>
+          </div>
+          <p className="text-sm text-gray-500 mb-3">
+            계정에 연결하지 않고 이 기기에만 보관한 자료입니다. 현재 로그인 계정과 자동으로 연결되지 않습니다.
+            {hasDeviceArchiveSettings ? ' 이전 앱 설정도 포함되어 있습니다.' : ''}
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowDeviceArchive((value) => !value)}
+            aria-expanded={showDeviceArchive}
+            className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold ${isDarkMode ? 'border-slate-600 text-slate-200' : 'border-slate-300 text-slate-700'}`}
+          >
+            {showDeviceArchive ? '보관 자료 접기' : '보관 자료 확인'}
+          </button>
+          {showDeviceArchive && (
+            <div className={`mt-3 max-h-56 space-y-2 overflow-y-auto rounded-lg p-2 ${isDarkMode ? 'bg-slate-900' : 'bg-slate-50'}`}>
+              {deviceArchiveEntries.length === 0 && (
+                <p className="py-2 text-center text-xs text-gray-500">보관된 장부가 없습니다. 앱 설정만 보관되어 있습니다.</p>
+              )}
+              {deviceArchiveEntries.map((entry, index) => {
+                const dateLabel = String(entry?.date || '').slice(0, 10) || '날짜 없음';
+                const kindLabel = entry?.type === 'expense' ? '지출' : '수익';
+                const itemNames = Array.isArray(entry?.customItems)
+                  ? entry.customItems.map((item) => item?.name || item?.key).filter(Boolean).slice(0, 3).join(' · ')
+                  : '';
+                const summary = entry?.memo || itemNames || '상세 항목 없음';
+                return (
+                  <div key={entry?.id || index} className={`flex min-w-0 items-start justify-between gap-2 border-b pb-2 last:border-b-0 ${isDarkMode ? 'border-slate-700' : 'border-slate-200'}`}>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold">{dateLabel} · {kindLabel}</p>
+                      <p className="truncate text-[11px] text-gray-500">{summary}</p>
+                    </div>
+                    <span className="shrink-0 text-[10px] text-gray-400">{entry?.round ? entry.round + '회전' : ''}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="mt-3 flex flex-col gap-2">
+            {isLoggedIn && (
+              <button
+                type="button"
+                onClick={handleImportLegacyData}
+                className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white"
+              >
+                {user?.email ? user.email + ' 계정에 귀속' : '현재 계정에 귀속'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleRestoreDeviceArchiveToGuest}
+              className={`w-full rounded-lg py-2.5 text-sm font-semibold ${isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-100 text-gray-700'}`}
+            >
+              게스트 장부로 복구
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isLoggedIn && pendingSyncCount > 0 && (
+        <div className={`${cardClass} border ${isDarkMode ? 'border-orange-800' : 'border-orange-200'}`}>
+          <div className="flex items-center gap-2 mb-2">
+            <Cloud size={18} className="text-orange-500" />
+            <h3 className="font-bold">서버 백업 대기</h3>
+            <span className="ml-auto rounded-full bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
+              {pendingSyncCount.toLocaleString()}건
+            </span>
+          </div>
+          <p className="mb-3 text-sm text-gray-500">
+            기기에는 저장되어 있지만 서버 백업이 완료되지 않은 장부입니다. 네트워크 연결 후 다시 동기화할 수 있습니다.
+          </p>
+          {syncNotice && <p className="mb-2 text-xs text-gray-500">{syncNotice}</p>}
+          <button
+            type="button"
+            disabled={isSyncingPending || !isDataLoaded}
+            onClick={handleSyncPending}
+            className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {isSyncingPending ? '서버 백업 중...' : '미전송 장부 다시 동기화'}
+          </button>
         </div>
       )}
 
@@ -809,50 +899,6 @@ const handleEditClick = () => {
             >
               회원 탈퇴
             </button>
-          </div>
-        </div>
-      )}
-
-      {showFirstGuestImportPrompt && isLoggedIn && guestEntryCount > 0 && (
-        <div className="fixed inset-0 z-[115] flex items-center justify-center bg-black/60 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="first-guest-import-title"
-            className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${isDarkMode ? 'bg-gray-800 text-white' : 'bg-white text-gray-900'}`}
-          >
-            <div className="flex items-center gap-2">
-              <FileText size={22} className="text-blue-500" />
-              <h3 id="first-guest-import-title" className="text-lg font-bold">
-                게스트 장부를 가져올까요?
-              </h3>
-            </div>
-            <p className="mt-3 text-sm leading-6 text-gray-500">
-              로그인 전에 이 기기에 저장한 게스트 장부 {guestEntryCount.toLocaleString()}건을 찾았습니다.
-              가져올 장부를 확인하고 현재 계정에 추가할 수 있습니다.
-            </p>
-            <p className="mt-2 text-xs leading-5 text-gray-500">
-              가져올 장부를 직접 선택할 수 있으며, 선택하지 않은 게스트 장부는 기기에 그대로 남습니다.
-            </p>
-            <div className="mt-5 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowFirstGuestImportPrompt(false)}
-                className={`flex-1 rounded-lg py-3 text-sm font-semibold ${isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-100 text-gray-700'}`}
-              >
-                나중에
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowFirstGuestImportPrompt(false);
-                  setShowGuestLedgerImport(true);
-                }}
-                className="flex-1 rounded-lg bg-blue-600 py-3 text-sm font-semibold text-white"
-              >
-                장부 선택하기
-              </button>
-            </div>
           </div>
         </div>
       )}
