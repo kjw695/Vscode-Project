@@ -31,14 +31,21 @@ export const useAdReward = ({
         localStorage.setItem(AD_COOLDOWN_KEY, Date.now().toString());
     };
 
-    // 📺 3. 연간/누적 탭을 누를 때 실행될 핵심 함수
-    const handleProtectedTabClick = async (targetTab) => { 
+    // 📺 3. 연간/누적 탭을 누를 때 실행될 핵심 함수 (별도 콜백이 있으면 탭 전환 대신 콜백 실행)
+    const handleProtectedTabClick = async (targetTab, onUnlocked) => { 
         const isExempt = checkAdCooldown(); 
         const tabTitle = targetTab === 'yearly' ? '연간' : '누적';
+        const completeUnlock = () => {
+            if (typeof onUnlocked === 'function') {
+                onUnlocked();
+            } else {
+                setStatisticsView(targetTab);
+            }
+        };
 
         if (isExempt) {
             // 공통 3시간 이용권이 남아 있으면 광고 없이 바로 이동!
-            setStatisticsView(targetTab);
+            completeUnlock();
         } else {
             // 공통 3시간 이용권이 없으면 광고 시청 안내 표시
             showConfirmation(
@@ -53,7 +60,7 @@ export const useAdReward = ({
                             setIsLoading(false);
                             console.log("웹 환경: 광고가 스킵되고 바로 이동합니다.");
                             setAdCooldown();
-                            setStatisticsView(targetTab);
+                            completeUnlock();
                             return;
                         }
 
@@ -77,8 +84,8 @@ export const useAdReward = ({
                         await AdMob.showRewardVideoAd(); 
 
                         // 광고 시청이 무사히 끝나면
-                        setAdCooldown(targetTab); 
-                        setStatisticsView(targetTab); 
+                        setAdCooldown(); 
+                        completeUnlock(); 
 
                     } catch (error) {
                         console.error('광고 실행 실패:', error);

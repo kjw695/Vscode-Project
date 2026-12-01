@@ -56,10 +56,12 @@ import DailyInspectionView from './components/dailyInspection/DailyInspectionVie
 import { getDailyInspectionStoragePrefix, readDailyInspectionRecord } from './services/dailyInspectionService';
 import { readDailyInspectionRecordFromServer } from './services/dailyInspectionCloudService';
 import { getCampReturnNumberingStoragePrefix } from './services/campReturnNumberingService';
+import { fetchCloudSettings, saveCloudSettings } from './services/settingsCloudService';
+import { applyDevDemoSeed, clearDevDemoSeed } from './utils/devDemoSeed';
 import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
-import { getAvailableGuestEntries, deleteAvailableGuestEntries } from './utils/guestLedgerImport';
+import { getAvailableGuestEntries, deleteAvailableGuestEntries, isGuestLedgerImportCardHidden } from './utils/guestLedgerImport';
 import {
     getUnclassifiedLegacyData,
     getUnclassifiedLegacySettings,
@@ -228,9 +230,29 @@ useEffect(() => {
     const [isEditingGoal, setIsEditingGoal] = useState(false);
     const [newGoalAmountInput, setNewGoalAmountInput] = useState('');
 
-   const { isAuthLoading } = useAuth();
+    const { isAuthLoading } = useAuth();
     const isAuthReady = !isAuthLoading;
+
+    // 개발 환경에서만 URL 쿼리(?seedDemo=1 / ?clearDemo=1)로 임시 게스트·미분류 장부를 넣고 지울 수 있습니다.
+    useEffect(() => {
+        if (process.env.NODE_ENV !== 'development' || isAuthLoading) return;
+        const params = new URLSearchParams(window.location.search);
+        const shouldSeed = params.get('seedDemo') === '1';
+        const shouldClear = params.get('clearDemo') === '1';
+        if (!shouldSeed && !shouldClear) return;
+
+        if (shouldSeed) applyDevDemoSeed(user?.id || null);
+        if (shouldClear) clearDevDemoSeed();
+
+        params.delete('seedDemo');
+        params.delete('clearDemo');
+        const nextQuery = params.toString();
+        const nextUrl = window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + window.location.hash;
+        window.history.replaceState({}, document.title, nextUrl);
+        window.location.reload();
+    }, [isAuthLoading, user?.id]);
     const [showLegacyImportPrompt, setShowLegacyImportPrompt] = useState(false);
+    const [unmigratedLedgerCount, setUnmigratedLedgerCount] = useState(0);
     const [legacyImportPromptSummary, setLegacyImportPromptSummary] = useState({
         guestCount: 0,
         unclassifiedCount: 0,
@@ -244,6 +266,7 @@ useEffect(() => {
     useEffect(() => {
         if (isAuthLoading || !isLoggedIn || !user?.id) {
             setShowLegacyImportPrompt(false);
+            setUnmigratedLedgerCount(0);
             return undefined;
         }
 
@@ -255,6 +278,10 @@ useEffect(() => {
                 deviceArchiveCount: getDeviceArchivedLegacyData().length,
                 hasDeviceArchiveSettings: !!getDeviceArchivedLegacySettings()
             };
+            const totalPendingImportCount = summary.guestCount + summary.unclassifiedCount;
+            const isHidden = isGuestLedgerImportCardHidden(user.id);
+            setUnmigratedLedgerCount(!isHidden && totalPendingImportCount > 0 ? totalPendingImportCount : 0);
+
             const hasData = summary.guestCount > 0 ||
                 summary.unclassifiedCount > 0 ||
                 summary.hasUnclassifiedSettings ||
@@ -278,10 +305,12 @@ useEffect(() => {
         window.addEventListener('deliverytracker:legacy-data-prepared', checkLegacyData);
         window.addEventListener('deliverytracker:device-archive-updated', checkLegacyData);
         window.addEventListener('deliverytracker:guest-ledger-updated', checkLegacyData);
+        window.addEventListener('deliverytracker:guest-ledger-visibility-changed', checkLegacyData);
         return () => {
             window.removeEventListener('deliverytracker:legacy-data-prepared', checkLegacyData);
             window.removeEventListener('deliverytracker:device-archive-updated', checkLegacyData);
             window.removeEventListener('deliverytracker:guest-ledger-updated', checkLegacyData);
+            window.removeEventListener('deliverytracker:guest-ledger-visibility-changed', checkLegacyData);
         };
     }, [isAuthLoading, isLoggedIn, user?.id]);
 
@@ -558,34 +587,34 @@ useEffect(() => {
         checkForUpdate();
     }, []);
 
-    // 로그인 계정이 바뀌면 해당 계정의 설정만 다시 불러옵니다.
+    // 로그인 계정이 바뀌면 해당 계정의 설정을 불러오고, 서버 settings 테이블과도 동기화합니다.
     useEffect(() => {
-        if (isAuthLoading) return;
+        if (isAuthLoading) return undefined;
 
-        try {
-            const savedSettings = localStorage.getItem(getAppSettingsStorageKey(user?.id));
-            const settings = savedSettings ? JSON.parse(savedSettings) : {};
+        let isMounted = true;
+        const defaultExpenseConfig = [
+            { key: 'penaltyAmount', label: '패널티', isVisible: true },
+            { key: 'industrialAccidentCost', label: '산재', isVisible: true },
+            { key: 'fuelCost', label: '유류비', isVisible: true },
+            { key: 'maintenanceCost', label: '유지보수비', isVisible: true },
+            { key: 'vatAmount', label: '부가세', isVisible: true },
+            { key: 'incomeTaxAmount', label: '종합소득세', isVisible: true },
+            { key: 'taxAccountantFee', label: '세무사 비용', isVisible: true },
+        ];
+        const defaultIncomeConfig = [
+            { key: 'deliveryCount', label: '배송', isVisible: true },
+            { key: 'deliveryInterruptionAmount', label: '중단', isVisible: true },
+            { key: 'returnCount', label: '반품', isVisible: true },
+            { key: 'freshBagCount100', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [100] },
+            { key: 'freshBagCount200', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [200] },
+            { key: 'assignmentCount', label: '채번', isVisible: false },
+            { key: 'promotionAmount', label: '프로모션', isVisible: false, useCustomPrice: true, customPrice: [1] }
+        ];
+
+        const applySettings = (settings = {}) => {
             const startDay = settings.monthlyPeriod?.startDay || 26;
             const endDay = settings.monthlyPeriod?.endDay || 25;
             const favoritePrices = Array.isArray(settings.favoriteUnitPrices) ? settings.favoriteUnitPrices : [];
-            const defaultExpenseConfig = [
-                { key: 'penaltyAmount', label: '패널티', isVisible: true },
-                { key: 'industrialAccidentCost', label: '산재', isVisible: true },
-                { key: 'fuelCost', label: '유류비', isVisible: true },
-                { key: 'maintenanceCost', label: '유지보수비', isVisible: true },
-                { key: 'vatAmount', label: '부가세', isVisible: true },
-                { key: 'incomeTaxAmount', label: '종합소득세', isVisible: true },
-                { key: 'taxAccountantFee', label: '세무사 비용', isVisible: true },
-            ];
-            const defaultIncomeConfig = [
-                { key: 'deliveryCount', label: '배송', isVisible: true },
-                { key: 'deliveryInterruptionAmount', label: '중단', isVisible: true },
-                { key: 'returnCount', label: '반품', isVisible: true },
-                { key: 'freshBagCount100', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [100] },
-                { key: 'freshBagCount200', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [200] },
-                { key: 'assignmentCount', label: '채번', isVisible: false },
-                { key: 'promotionAmount', label: '프로모션', isVisible: false, useCustomPrice: true, customPrice: [1] }
-            ];
 
             setFavoriteUnitPrices(favoritePrices);
             setAdminFavoritePricesInput(favoritePrices.join(', '));
@@ -612,9 +641,39 @@ useEffect(() => {
                 ...(settings.homeCalendarVolumeItems || {})
             });
             setSelectedMonth(getSmartCurrentMonth(startDay));
+        };
+
+        let localSettings = {};
+        try {
+            const savedSettings = localStorage.getItem(getAppSettingsStorageKey(user?.id));
+            localSettings = savedSettings ? JSON.parse(savedSettings) : {};
+            applySettings(localSettings);
         } catch (error) {
             console.error("계정별 설정 로드 실패:", error);
         }
+
+        if (!user?.id) return undefined;
+
+        const syncCloudSettingsOnLogin = async () => {
+            const { data: cloudSettings, error } = await fetchCloudSettings(user.id);
+            if (!isMounted || error) return;
+
+            const hasLocalSettings = localSettings && Object.keys(localSettings).length > 0;
+            if (cloudSettings && !hasLocalSettings) {
+                // 새 기기·재설치 등으로 로컬 설정이 비어 있으면 서버 설정으로 복원합니다.
+                localStorage.setItem(getAppSettingsStorageKey(user.id), JSON.stringify(cloudSettings));
+                applySettings(cloudSettings);
+            } else if (!cloudSettings && hasLocalSettings) {
+                // 기존 로컬 설정은 있고 서버에 아직 저장된 적이 없으면 서버에 백업합니다.
+                saveCloudSettings(user.id, localSettings);
+            }
+        };
+
+        syncCloudSettingsOnLogin();
+
+        return () => {
+            isMounted = false;
+        };
     }, [user?.id, isAuthLoading]);
 
     useEffect(() => {
@@ -660,6 +719,19 @@ useEffect(() => {
         const currentSettings = JSON.parse(localStorage.getItem(settingsKey) || '{}');
         const updatedSettings = { ...currentSettings, ...newSettings };
         localStorage.setItem(settingsKey, JSON.stringify(updatedSettings));
+        if (user?.id) {
+            saveCloudSettings(user.id, updatedSettings);
+        }
+    };
+
+    const handleUpdateIncomeConfig = (nextIncomeConfig) => {
+        setIncomeConfig(nextIncomeConfig);
+        saveSettingsToLocal({ incomeConfig: nextIncomeConfig });
+    };
+
+    const handleUpdateExpenseConfig = (nextExpenseConfig) => {
+        setExpenseConfig(nextExpenseConfig);
+        saveSettingsToLocal({ expenseConfig: nextExpenseConfig });
     };
     const handleLocalCsvImport = async (file) => {
         try {
@@ -843,9 +915,11 @@ useEffect(() => {
 
     const handleDelete = (id) => {
         if (!id) return;
-        showConfirmation("정말로 삭제하시겠습니까?", () => {
-            deleteEntry(id);
-            showMessage("✅ 삭제되었습니다.");
+        showConfirmation("정말로 삭제하시겠습니까?", async () => {
+            const result = await deleteEntry(id);
+            if (result?.success !== false) {
+                showMessage("✅ 삭제되었습니다.");
+            }
         });
     };
 
@@ -1552,6 +1626,7 @@ const handleTodayClick = () => {
         modalState, closeModal, showConfirmation, isFilterModalOpen, setIsFilterModalOpen,
         isExpenseSettingsModalOpen, setIsExpenseSettingsModalOpen,
         moreSubView, setMoreSubView, selectedMainTab, setSelectedMainTab, activeContentTab, setActiveContentTab,
+        isStatisticsCompareOpen, setIsStatisticsCompareOpen,
         
         // ✨ 추가: 수정 중 상태와 경고 팝업 로직 전달
         isEditing: !!entryToEdit,
@@ -1670,6 +1745,33 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
           >
                 {isAuthReady && (
                     <>
+                        {isLoggedIn && unmigratedLedgerCount > 0 && (selectedMainTab === 'home' || selectedMainTab === 'data') && (
+                            <div className="mx-auto mb-2 w-full max-w-4xl px-3 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectedMainTab('more');
+                                        setActiveContentTab('adminSettings');
+                                        setMoreSubView('account');
+                                        setIsFabVisible(false);
+                                        mainScrollContainerRef.current?.scrollTo(0, 0);
+                                    }}
+                                    className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold shadow-sm transition-colors ${
+                                        isDarkMode
+                                            ? 'border-blue-800 bg-blue-950/60 text-blue-200 hover:bg-blue-900/60'
+                                            : 'border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                                    }`}
+                                >
+                                    <span className="flex items-center gap-2 min-w-0">
+                                        <FileText size={16} className="shrink-0 text-blue-500" />
+                                        <span className="truncate">
+                                            이 기기에 계정에 합치지 않은 기존 장부 {unmigratedLedgerCount.toLocaleString()}건이 있습니다
+                                        </span>
+                                    </span>
+                                    <span className="shrink-0 font-bold underline">가져오기</span>
+                                </button>
+                            </div>
+                        )}
                         {activeContentTab === 'dailyInspection' && (
                             <DailyInspectionView
                                 date={todayInspectionDate}
@@ -1817,11 +1919,10 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             monthlyStartDay={monthlyStartDay}
             monthlyEndDay={monthlyEndDay}
             isDarkMode={isDarkMode}
-            initialMode={statisticsView === 'monthly' ? 'monthly' : 'yearly'}
+            initialView={statisticsView}
             initialYear={statisticsView === 'monthly' ? (Number(String(selectedMonth).slice(0, 4)) || currentCalendarDate.getFullYear()) : selectedYear}
             initialMonth={Number(String(selectedMonth).slice(5, 7)) || (currentCalendarDate.getMonth() + 1)}
-            statisticsView={statisticsView}
-            onProtectedTabClick={handleProtectedTabClick}
+            onUnlockYearly={(onUnlocked) => handleProtectedTabClick('yearly', onUnlocked)}
             onClose={() => setIsStatisticsCompareOpen(false)}
         />
     ) : (
@@ -1840,7 +1941,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
 )}
 
                         {activeContentTab === 'adminSettings' && (
-                            <div className={`p-4 sm:p-6 rounded-lg shadow-md ${isDarkMode ? 'bg-gray-800' : 'bg-white'}`}>
+                            <div className={`${moreSubView === 'userGuide' ? 'p-1.5 sm:p-4' : 'p-4 sm:p-6'} rounded-lg shadow-md ${isDarkMode ? 'bg-gray-800' : 'bg-white'}`}>
                                 {moreSubView === 'main' && <MoreView onNavigate={setMoreSubView} isDarkMode={isDarkMode} toggleDarkMode={toggleDarkMode} />}
                                 {moreSubView === 'account' && (
                                     <AccountView
@@ -1915,11 +2016,11 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                         setMoreSubView('main');
                                         setTargetItemKey(null);
                                     }
-                                }} isDarkMode={isDarkMode} adminFavoritePricesInput={adminFavoritePricesInput} setAdminFavoritePricesInput={setAdminFavoritePricesInput} handleSaveFavoritePrices={handleSaveFavoritePrices} favoriteUnitPrices={favoriteUnitPrices} targetItemKey={targetItemKey} incomeConfig={incomeConfig} setIncomeConfig={setIncomeConfig} />}
+                                }} isDarkMode={isDarkMode} adminFavoritePricesInput={adminFavoritePricesInput} setAdminFavoritePricesInput={setAdminFavoritePricesInput} handleSaveFavoritePrices={handleSaveFavoritePrices} favoriteUnitPrices={favoriteUnitPrices} targetItemKey={targetItemKey} incomeConfig={incomeConfig} setIncomeConfig={handleUpdateIncomeConfig} />}
                                 {moreSubView === 'period' && <PeriodView onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} adminMonthlyStartDayInput={adminMonthlyStartDayInput} setAdminMonthlyStartDayInput={setAdminMonthlyStartDayInput} adminMonthlyEndDayInput={adminMonthlyEndDayInput} setAdminMonthlyEndDayInput={setAdminMonthlyEndDayInput} handleSaveMonthlyPeriodSettings={handleSaveMonthlyPeriodSettings} monthlyStartDay={monthlyStartDay} monthlyEndDay={monthlyEndDay} />}
                                 {moreSubView === 'data' && <DataSettingsView onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} isLoggedIn={isLoggedIn} userId={user?.id || null} handleExportCsv={() => exportDataAsCsv(entries, showMessage)} handleImportCsv={(e) => handleLocalCsvImport(e.target.files[0])} handleResetSettings={handleResetSettingsRequest} handleDeleteAllData={handleDeleteAllDataRequest} handleDeleteGuestLedger={handleDeleteGuestLedgerRequest} />}
                             {/* ✨ 더보기 메뉴에서 진입할 때는 무조건 '수익(income)' 탭으로 고정! */}
-                                {moreSubView === 'expenseSettings' && <ExpenseSettingsView initialTab="income" onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} expenseConfig={expenseConfig} setExpenseConfig={setExpenseConfig} incomeConfig={incomeConfig} setIncomeConfig={setIncomeConfig} onNavigate={(view, key) => { setMoreSubView(view); if (key) setTargetItemKey(key); }} />}
+                                {moreSubView === 'expenseSettings' && <ExpenseSettingsView initialTab="income" onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} expenseConfig={expenseConfig} setExpenseConfig={handleUpdateExpenseConfig} incomeConfig={incomeConfig} setIncomeConfig={handleUpdateIncomeConfig} onNavigate={(view, key) => { setMoreSubView(view); if (key) setTargetItemKey(key); }} />}
 {moreSubView === 'calendar_volume_settings' && (
     <VolumeCalendarSettingsView
         isDarkMode={isDarkMode}
@@ -2083,7 +2184,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                         <List size={24} /> <span>데이터</span>
                     </button>
 
-                   <button className={`flex flex-col items-center text-sm font-medium px-2 py-1 rounded-md transition duration-150 ease-in-out ${selectedMainTab === 'statistics' ? (isDarkMode ? 'text-blue-400 bg-gray-700' : 'text-blue-600 bg-blue-50') : (isDarkMode ? 'text-gray-300 hover:text-gray-100' : 'text-gray-600 hover:text-gray-800')}`} onClick={() => { setSelectedMainTab('statistics'); setActiveContentTab('statistics'); setStatisticsView('monthly'); setMonthlyStatsSubTab('overview'); handleResetToCurrentMonth(); }}>
+                   <button className={`flex flex-col items-center text-sm font-medium px-2 py-1 rounded-md transition duration-150 ease-in-out ${selectedMainTab === 'statistics' ? (isDarkMode ? 'text-blue-400 bg-gray-700' : 'text-blue-600 bg-blue-50') : (isDarkMode ? 'text-gray-300 hover:text-gray-100' : 'text-gray-600 hover:text-gray-800')}`} onClick={() => { setSelectedMainTab('statistics'); setActiveContentTab('statistics'); setIsStatisticsCompareOpen(false); setStatisticsView('monthly'); setMonthlyStatsSubTab('overview'); handleResetToCurrentMonth(); }}>
                         <BarChart2 size={24} /> <span>통계</span>
                     </button>
 
@@ -2125,9 +2226,9 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                         onBack={() => setIsExpenseSettingsModalOpen(false)}
                         isDarkMode={isDarkMode} 
                         expenseConfig={expenseConfig} 
-                        setExpenseConfig={setExpenseConfig} 
+                        setExpenseConfig={handleUpdateExpenseConfig} 
                         incomeConfig={incomeConfig} 
-                        setIncomeConfig={setIncomeConfig} 
+                        setIncomeConfig={handleUpdateIncomeConfig} 
                         onNavigate={(view, key) => { 
                             setIsExpenseSettingsModalOpen(false);
                             setSelectedMainTab('more'); 

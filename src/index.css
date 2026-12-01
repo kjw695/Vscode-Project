@@ -56,6 +56,16 @@
   white-space: nowrap;
 }
 
+/* 스크롤바는 숨기면서 터치/마우스 가로 스크롤은 유지합니다. */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* 관리자 화면은 Android 시스템바와 겹치지 않도록 상단 안전 여백을 둡니다.
    env 값이 0으로 들어오는 WebView도 고려해 최소 여백을 보장합니다. */
 .admin-safe-top {

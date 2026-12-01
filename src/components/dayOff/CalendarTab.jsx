@@ -393,7 +393,7 @@ export default function CalendarTab({
         );
 
         staleDayOffEntries.forEach((entry) => {
-            if (deleteEntry) deleteEntry(entry.id);
+            if (deleteEntry) deleteEntry(entry.id, { silent: true });
         });
     }, [teamId, scheduleSyncFrom, entries, deleteEntry]);
 

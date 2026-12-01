@@ -69,19 +69,15 @@ const ExpenseSettingsView = ({ initialTab = 'income', onBack, onNavigate, isDark
 
     const updateAndSave = (newList, type) => {
         const targetType = type || activeTab;
-        const currentSettings = JSON.parse(localStorage.getItem('appSettings') || '{}');
-        let updatedSettings = { ...currentSettings };
 
+        // 상위 상태 핸들러가 계정별 localStorage와 서버(settings) 동기화를 함께 처리합니다.
         if (targetType === 'expense') {
             setLocalExpense(newList);
-            setExpenseConfig(newList);
-            updatedSettings.expenseConfig = newList;
+            if (setExpenseConfig) setExpenseConfig(newList);
         } else {
             setLocalIncome(newList);
-            setIncomeConfig(newList);
-            updatedSettings.incomeConfig = newList;
+            if (setIncomeConfig) setIncomeConfig(newList);
         }
-        localStorage.setItem('appSettings', JSON.stringify(updatedSettings));
     };
 
     const handleMoveClick = (index) => {
@@ -191,20 +187,14 @@ const ExpenseSettingsView = ({ initialTab = 'income', onBack, onNavigate, isDark
                 { key: 'taxAccountantFee', label: isKo ? '세무사 비용' : 'Accountant Fee', isVisible: true, type: 'expense' },
             ];
 
-            const currentSettings = JSON.parse(localStorage.getItem('appSettings') || '{}');
-            let newSettings = { ...currentSettings };
-
             if (activeTab === 'income') {
                 setLocalIncome(defaultIncome);
                 if (setIncomeConfig) setIncomeConfig(defaultIncome);
-                newSettings.incomeConfig = defaultIncome;
             } else {
                 setLocalExpense(defaultExpense);
                 if (setExpenseConfig) setExpenseConfig(defaultExpense);
-                newSettings.expenseConfig = defaultExpense;
             }
 
-            localStorage.setItem('appSettings', JSON.stringify(newSettings));
             alert(t.resetDone(targetLabel));
         }
     };

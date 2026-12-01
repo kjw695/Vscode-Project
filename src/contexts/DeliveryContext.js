@@ -1,9 +1,11 @@
 import React, { createContext, useState, useEffect, useContext, useCallback, useMemo, useRef } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { isDuplicateEntry } from '../utils/calculator';
 import { supabase } from '../lib/supabaseClient';
 import { useAuth } from './AuthContext';
 import { getDeliveryEntriesStorageKey, readJsonStorage } from '../utils/accountDataStorage';
 import { cleanupAccountLegacyData, clearDeviceLegacyData } from '../utils/migration';
+import { fetchAllUserEntries } from '../utils/entriesPagination';
 import {
     hasUniqueDayOffMarker,
     insertOrResolveDayOffEntry,
@@ -39,6 +41,16 @@ const isStandaloneDayOffEntry = (entry) => {
         hasOnlyDayOffItems;
 };
 
+const isLocalEntryId = (id) => {
+    const raw = String(id ?? '');
+    if (!raw) return true;
+    if (raw.startsWith('s') || raw.startsWith('z') || raw.startsWith('csv-') || raw.startsWith('local-')) {
+        return true;
+    }
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
+    return !/^\d+$/.test(raw) && !isUuid;
+};
+
 // ✨ DB 데이터를 변환할 때, 서버에 있는 건 무조건 '전송 완료(isSynced: true)' 취급합니다.
 const toClientFormat = (row, userId) => ({
     ownerId: userId,
@@ -66,7 +78,11 @@ export function DeliveryProvider({ children }) {
 
     const lastSRef = useRef(0);
     const lastZRef = useRef(0);
-    const lastSaveTimeRef = useRef(0); 
+    const lastSaveTimeRef = useRef(0);
+    const inFlightEntryIdsRef = useRef(new Set());
+    const queuedRetryEntriesRef = useRef(new Map());
+    const syncInFlightRef = useRef(false);
+    const autoSyncedOwnerRef = useRef(null);
 
     const isKoreanSystem = navigator.language?.startsWith('ko');
 
@@ -109,12 +125,8 @@ export function DeliveryProvider({ children }) {
                 updateLastIdRefs(localData);
 
                 if (isLoggedIn && user) {
-                    // 2. 서버에서 데이터 긁어오기
-                    const { data: dbData, error } = await supabase
-                        .from('entries')
-                        .select('*')
-                        .eq('user_id', user.id)
-                        .order('date', { ascending: false });
+                    // 2. 서버에서 데이터 전체 조회 (1,000건 기본 제한 우회를 위해 페이지네이션 사용)
+                    const { data: dbData, error } = await fetchAllUserEntries(supabase, user.id);
 
                     if (error && isMounted) {
                         // 네트워크가 끊겨도 현재 계정의 로컬 데이터는 표시합니다.
@@ -248,7 +260,10 @@ export function DeliveryProvider({ children }) {
                         });
                     } else if (payload.eventType === 'UPDATE') {
                         setEntries(prev => {
-                            const newEntries = prev.map(e => e.id === payload.new.id ? toClientFormat(payload.new, user.id) : e);
+                            // 아직 서버로 전송되지 않은 로컬 수정본은 실시간 덮어쓰기에서 보호합니다.
+                            const newEntries = prev.map(e => (e.id === payload.new.id && e.isSynced !== false)
+                                ? toClientFormat(payload.new, user.id)
+                                : e);
                             syncToStorage(newEntries, user.id);
                             return newEntries;
                         });
@@ -266,9 +281,20 @@ export function DeliveryProvider({ children }) {
         return () => { supabase.removeChannel(channel); };
     }, [isLoggedIn, user, syncToStorage]);
 
-   // ✨ 서버로 조용히 데이터를 쏴주는 백그라운드 함수 (ID 충돌 해결버전)
+   // ✨ 서버로 조용히 데이터를 쏴주는 백그라운드 함수 (ID 충돌 및 동시 수정 해결 버전)
     const sendToSupabase = useCallback(async (entry) => {
         if (!isLoggedIn || !user || entry.ownerId !== user.id || currentOwnerRef.current !== user.id) return;
+        const entryKey = String(entry.id);
+
+        // 동일 항목이 이미 전송 중이면 중복 insert를 막기 위해 최신 수정본만 대기열에 기록합니다.
+        if (inFlightEntryIdsRef.current.has(entryKey)) {
+            queuedRetryEntriesRef.current.set(entryKey, entry);
+            return;
+        }
+
+        inFlightEntryIdsRef.current.add(entryKey);
+        let resolvedServerId = null;
+
         try {
             const payload = {
                 user_id: user.id, date: entry.date, type: entry.type,
@@ -278,8 +304,8 @@ export function DeliveryProvider({ children }) {
                 is_edited: entry.isEdited, created_at: entry.timestamp
             };
 
-            // ✨ 핵심: 임시로 만든 문자 ID(s1, z1 등)인지, 기존 서버 숫자 ID인지 구분
-            const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
+            // ✨ 핵심: 임시로 만든 문자 ID(s1, z1, csv- 등)인지, 기존 서버 ID인지 구분
+            const isLocalId = isLocalEntryId(entry.id);
 
             let res;
             if (isLocalId && hasUniqueDayOffMarker(entry)) {
@@ -297,11 +323,21 @@ export function DeliveryProvider({ children }) {
                 res = await supabase.from('entries').insert(payload).select().single();
             } else {
                 // 2. 원래 있던 데이터면 기존 번호 그대로 update(수정) 하기
-                res = await supabase.from('entries').update(payload).eq('id', entry.id).select().single();
+                res = await supabase.from('entries')
+                    .update(payload)
+                    .eq('id', entry.id)
+                    .eq('user_id', user.id)
+                    .select()
+                    .single();
             }
 
-            if (!res.error && res.data) {
-                // 성공하면 진짜 번호로 교체하고 '미전송' 꼬리표 떼기
+            if (res?.error) {
+                console.warn('서버 전송 실패. 로컬 미전송 대기열에 유지합니다:', res.error.message || res.error);
+            } else if (res?.data) {
+                resolvedServerId = res.data.id;
+                const hasQueuedFollowup = queuedRetryEntriesRef.current.has(entryKey);
+
+                // 성공하면 진짜 번호로 교체하고, 대기 중인 후속 수정이 없을 때만 미전송 꼬리표를 뗍니다.
                 setEntries(prev => {
                     if (currentOwnerRef.current !== user.id) {
                         const accountKey = getDeliveryEntriesStorageKey(user.id);
@@ -315,7 +351,7 @@ export function DeliveryProvider({ children }) {
                             ? reconcileLocalDayOffEntry(accountEntries, entry.id, res.data, user.id)
                             : accountEntries.map(item =>
                                 item.id === entry.id
-                                    ? { ...item, id: res.data.id, isSynced: true }
+                                    ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
                                     : item
                             );
                         syncToStorage(updatedAccountEntries, user.id);
@@ -324,7 +360,7 @@ export function DeliveryProvider({ children }) {
                     const updated = isLocalId && hasUniqueDayOffMarker(entry)
                         ? reconcileLocalDayOffEntry(prev, entry.id, res.data, user.id)
                         : prev.map(item => item.id === entry.id
-                            ? { ...item, id: res.data.id, isSynced: true }
+                            ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
                             : item
                         );
                     syncToStorage(updated, user.id);
@@ -333,6 +369,16 @@ export function DeliveryProvider({ children }) {
             }
         } catch (e) {
             console.warn("오프라인 상태: 서버 전송 대기열에 남겨둡니다.", e);
+        } finally {
+            inFlightEntryIdsRef.current.delete(entryKey);
+            const queuedEntry = queuedRetryEntriesRef.current.get(entryKey);
+            if (queuedEntry) {
+                queuedRetryEntriesRef.current.delete(entryKey);
+                const nextEntry = resolvedServerId != null
+                    ? { ...queuedEntry, id: resolvedServerId }
+                    : queuedEntry;
+                sendToSupabase(nextEntry);
+            }
         }
     }, [isLoggedIn, user, syncToStorage]);
 
@@ -634,11 +680,14 @@ export function DeliveryProvider({ children }) {
         }
     }, [isLoggedIn, user, isDataLoaded, entriesOwnerId, syncToStorage, sendToSupabase]);
 
-   // ✨ [동기화 버튼용] 쌓여있는 미전송 데이터를 한 번에 서버로 올리는 함수 (ID 충돌 해결버전)
-    const syncPendingData = useCallback(async () => {
+   // ✨ [동기화 함수] 미전송 데이터를 서버로 올리며, 자동 실행(silent)과 수동 실행을 모두 지원합니다.
+    const syncPendingData = useCallback(async ({ silent = false } = {}) => {
         if (!isLoggedIn || !user?.id) return { success: false, message: '로그인이 필요합니다.' };
         if (!isDataLoaded || entriesOwnerId !== user.id || currentOwnerRef.current !== user.id) {
             return { success: false, message: '현재 계정의 장부를 불러온 뒤 다시 시도해주세요.' };
+        }
+        if (syncInFlightRef.current) {
+            return { success: true, skipped: true, successCount: 0, failedCount: 0, message: '' };
         }
 
         // Read the account queue at call time so newly attributed legacy rows
@@ -647,7 +696,9 @@ export function DeliveryProvider({ children }) {
         const storedValue = readJsonStorage(accountKey, []);
         const storedEntries = Array.isArray(storedValue) ? storedValue : [];
         const pendingEntries = storedEntries.filter(
-            entry => entry.isSynced === false && entry.ownerId === user.id
+            entry => entry.isSynced === false &&
+                entry.ownerId === user.id &&
+                !inFlightEntryIdsRef.current.has(String(entry.id))
         );
 
         if (pendingEntries.length === 0) {
@@ -655,13 +706,15 @@ export function DeliveryProvider({ children }) {
             return { success: true, message: '동기화할 데이터가 없습니다.', successCount: 0, failedCount: 0 };
         }
 
-        setIsLoading(true);
+        syncInFlightRef.current = true;
+        if (!silent) setIsLoading(true);
         try {
             let successCount = 0;
             let failedCount = 0;
             let currentEntries = [...storedEntries];
 
             for (const entry of pendingEntries) {
+                if (currentOwnerRef.current !== user.id) break;
                 try {
                     const payload = {
                         user_id: user.id, date: entry.date, type: entry.type,
@@ -671,7 +724,7 @@ export function DeliveryProvider({ children }) {
                         is_edited: entry.isEdited, created_at: entry.timestamp
                     };
 
-                    const isLocalId = String(entry.id).startsWith('s') || String(entry.id).startsWith('z');
+                    const isLocalId = isLocalEntryId(entry.id);
                     let res;
                     if (isLocalId && hasUniqueDayOffMarker(entry)) {
                         res = await insertOrResolveDayOffEntry(supabase, user.id, entry, payload);
@@ -749,7 +802,8 @@ export function DeliveryProvider({ children }) {
                 message: '❌ 동기화에 실패했습니다. 네트워크를 확인한 뒤 다시 시도해주세요.'
             };
         } finally {
-            setIsLoading(false);
+            syncInFlightRef.current = false;
+            if (!silent) setIsLoading(false);
         }
     }, [isLoggedIn, user, isDataLoaded, entriesOwnerId, syncToStorage]);
     const importStrictly = useCallback(async (incomingData) => {
@@ -787,7 +841,7 @@ export function DeliveryProvider({ children }) {
                 const { error } = await supabase.from('entries').insert(batch);
                 if (error) throw new Error(error.message);
 
-                const { data: refreshed } = await supabase.from('entries').select('*').eq('user_id', user.id).order('date', { ascending: false });
+                const { data: refreshed } = await fetchAllUserEntries(supabase, user.id);
                 if (refreshed) {
                     const ownedEntries = refreshed.map(row => toClientFormat(row, user.id));
                     syncToStorage(ownedEntries, user.id);
@@ -827,8 +881,7 @@ export function DeliveryProvider({ children }) {
         const uniqueIds = [...new Set((ids || []).filter(Boolean))];
         if (uniqueIds.length === 0) return { success: true, deletedCount: 0 };
 
-        const isLocalId = id => String(id).startsWith('s') || String(id).startsWith('z');
-        const serverIds = uniqueIds.filter(id => !isLocalId(id));
+        const serverIds = uniqueIds.filter(id => !isLocalEntryId(id));
 
         try {
             if (isLoggedIn && user && serverIds.length > 0) {
@@ -871,17 +924,25 @@ export function DeliveryProvider({ children }) {
         }
     }, [isLoggedIn, user, syncToStorage]);
 
-    const deleteEntry = useCallback(async (id) => {
-        setIsLoading(true);
+    const deleteEntry = useCallback(async (id, { silent = false } = {}) => {
+        if (!silent) setIsLoading(true);
         try {
             if (isLoggedIn && user) {
-                await supabase.from('entries').delete().eq('id', id).eq('user_id', user.id);
+                if (!isLocalEntryId(id)) {
+                    const { error } = await supabase
+                        .from('entries')
+                        .delete()
+                        .eq('id', id)
+                        .eq('user_id', user.id);
+                    if (error) throw error;
+                }
                 setEntries(prev => {
                     if (currentOwnerRef.current !== user.id) return prev;
                     const filtered = prev.filter(e => e.id !== id);
                     syncToStorage(filtered, user.id);
                     return filtered;
                 });
+                return { success: true };
             } else {
                 setEntries(prev => {
                     if (currentOwnerRef.current !== null) return prev;
@@ -889,8 +950,17 @@ export function DeliveryProvider({ children }) {
                     syncToStorage(filtered, null);
                     return filtered;
                 });
+                return { success: true };
             }
-        } catch (err) { alert(err.message); } finally { setIsLoading(false); }
+        } catch (err) {
+            console.error('[Delivery] 삭제 실패:', err);
+            if (!silent) {
+                alert('삭제에 실패했습니다. 네트워크 연결을 확인한 뒤 다시 시도해주세요.');
+            }
+            return { success: false, error: err };
+        } finally {
+            if (!silent) setIsLoading(false);
+        }
     }, [isLoggedIn, user, syncToStorage]);
 
     const clearAllEntries = useCallback(async () => {
@@ -955,6 +1025,59 @@ export function DeliveryProvider({ children }) {
     const visibleEntries = useMemo(() => isCurrentOwnerLoaded ? entries : [], [isCurrentOwnerLoaded, entries]);
     const visibleIsDataLoaded = isCurrentOwnerLoaded && isDataLoaded;
     const pendingSyncCount = visibleEntries.filter(e => e.isSynced === false && e.ownerId === activeOwnerId).length;
+
+    // 로그인 직후·네트워크 복구·앱 포그라운드 복귀 시 미전송 데이터를 자동으로 백그라운드 동기화합니다.
+    useEffect(() => {
+        if (!isLoggedIn || !user?.id || !visibleIsDataLoaded) {
+            if (!isLoggedIn || !user?.id) autoSyncedOwnerRef.current = null;
+            return undefined;
+        }
+
+        if (pendingSyncCount > 0 && autoSyncedOwnerRef.current !== user.id) {
+            autoSyncedOwnerRef.current = user.id;
+            syncPendingData({ silent: true });
+        }
+
+        const runBackgroundSync = () => {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            syncPendingData({ silent: true });
+        };
+
+        const handleVisibilityChange = () => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+                runBackgroundSync();
+            }
+        };
+
+        window.addEventListener('online', runBackgroundSync);
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', handleVisibilityChange);
+        }
+
+        let appStateHandle = null;
+        let disposed = false;
+        if (typeof CapacitorApp?.addListener === 'function') {
+            Promise.resolve(
+                CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+                    if (isActive) runBackgroundSync();
+                })
+            )
+                .then((handle) => {
+                    if (disposed) handle?.remove?.();
+                    else appStateHandle = handle;
+                })
+                .catch(() => {});
+        }
+
+        return () => {
+            disposed = true;
+            window.removeEventListener('online', runBackgroundSync);
+            if (typeof document !== 'undefined') {
+                document.removeEventListener('visibilitychange', handleVisibilityChange);
+            }
+            appStateHandle?.remove?.();
+        };
+    }, [isLoggedIn, user?.id, visibleIsDataLoaded, pendingSyncCount, syncPendingData]);
 
     const getExportData = useCallback(() => {
         const lang = isKoreanSystem ? 'ko' : 'en';

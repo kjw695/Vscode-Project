@@ -11,6 +11,7 @@ import {
 import { GUEST_ENTRIES_STORAGE_KEY, GUEST_ENTRIES_IMPORT_BACKUP_KEY } from './guestLedgerImport';
 import { isDuplicateEntry } from './calculator';
 import { isSameUniqueDayOffDate } from './dayOffEntry';
+import { fetchAllUserEntries } from './entriesPagination';
 
 const LEGACY_ENTRIES_KEY = 'deliveryEntries';
 const LEGACY_SETTINGS_KEY = 'appSettings';
@@ -159,10 +160,7 @@ export async function migrateLocalDataToServer(userId) {
         const legacyEntries = readJsonStorage(LEGACY_ENTRIES_KEY, []);
         const safeLegacyEntries = Array.isArray(legacyEntries) ? legacyEntries : [];
 
-        const { data: serverRows, error } = await supabase
-            .from('entries')
-            .select('*')
-            .eq('user_id', userId);
+        const { data: serverRows, error } = await fetchAllUserEntries(supabase, userId);
 
         if (error) throw new Error(`현재 계정 서버 데이터 확인 실패: ${error.message}`);
 

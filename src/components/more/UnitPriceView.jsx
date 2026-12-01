@@ -292,13 +292,9 @@ const UnitPriceView = ({
     };
 
     const updateConfig = (newConfig) => {
+        // 상위 상태 핸들러가 계정별 localStorage와 서버(settings) 동기화를 함께 처리합니다.
         if (setIncomeConfig) {
             setIncomeConfig(newConfig);
-            const currentSettings = JSON.parse(localStorage.getItem('appSettings') || '{}');
-            localStorage.setItem('appSettings', JSON.stringify({
-                ...currentSettings,
-                incomeConfig: newConfig
-            }));
         }
     };
 

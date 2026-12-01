@@ -10,6 +10,7 @@ const useAppBackButton = ({
     moreSubView, setMoreSubView,
     selectedMainTab, setSelectedMainTab,
     activeContentTab, setActiveContentTab,
+    isStatisticsCompareOpen = false, setIsStatisticsCompareOpen = () => {},
     isEditing = false, closeEditMode = () => {}, handleDayOffBack,
     isDayOffModalOpen = false, setIsDayOffModalOpen = () => {}
 }) => {
@@ -66,6 +67,12 @@ const useAppBackButton = ({
                     return;
                 }
 
+                // 통계 비교 화면에서는 탭 이탈 대신 기존 통계 화면으로 돌아갑니다.
+                if (activeContentTab === 'statistics' && isStatisticsCompareOpen) {
+                    setIsStatisticsCompareOpen(false);
+                    return;
+                }
+
                 // ✨ 4. 주소(Hash) 확인 및 뒤로 가기 (할부 창, 계산기 창 등)
                 // 이제 팝업이 모두 닫힌 상태에서만 할부 창이 닫힙니다.
                 if (window.location.hash) {
@@ -107,6 +114,7 @@ const useAppBackButton = ({
         isExpenseSettingsModalOpen, setIsExpenseSettingsModalOpen,
         moreSubView, setMoreSubView, selectedMainTab, setSelectedMainTab,
         activeContentTab, setActiveContentTab, showConfirmation,
+        isStatisticsCompareOpen, setIsStatisticsCompareOpen,
         isEditing, closeEditMode, handleDayOffBack, isDayOffModalOpen, setIsDayOffModalOpen
     ]);
 };
