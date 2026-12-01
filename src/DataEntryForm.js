@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import InstallmentPage from './InstallmentPage';
 import { useDelivery } from './contexts/DeliveryContext';
 import InstallmentManagePage from './InstallmentManagePage';
+import useKeyboardInset from './hooks/useKeyboardInset';
 
 
 const formatNumber = (num) => {
@@ -177,6 +178,7 @@ const DataEntryForm = ({
     const navigate = useNavigate();
 
     const { saveEntry, saveInstallmentEntriesBatch, deleteEntry, deleteInstallmentEntries } = useDelivery();
+    const { keyboardVisible, keyboardOverlap } = useKeyboardInset();
     const [selectedExtraKeys, setSelectedExtraKeys] = useState([]);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [selectedItemPrices, setSelectedItemPrices] = useState({});
@@ -185,9 +187,11 @@ const DataEntryForm = ({
     const [viewMode, setViewMode] = useState('form'); 
     const [isCalendarOpen, setIsCalendarOpen] = useState(false);
     
-    // 스크롤 컨테이너 참조
+    // 스크롤 컨테이너 및 키보드 가림 방지용 참조
     const listContainerRef = useRef(null);
     const roundScrollRef = useRef(null);
+    const saveBarRef = useRef(null);
+    const focusScrollTimersRef = useRef([]);
     const touchStartX = useRef(null);
     const touchEndX = useRef(null);
     const resetTimeoutRef = useRef(null);
@@ -205,6 +209,8 @@ const DataEntryForm = ({
     useEffect(() => {
         return () => {
             if (resetTimeoutRef.current) clearTimeout(resetTimeoutRef.current);
+            focusScrollTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+            focusScrollTimersRef.current = [];
         };
     }, []);
 
@@ -221,42 +227,48 @@ const DataEntryForm = ({
 
     const boxBottomLineClass = `border-b-2 ${isDarkMode ? '!border-gray-900' : '!border-gray-200'} focus-within:!border-yellow-300 transition-colors duration-200`;
 
-    // ✨ [수정 완료] 키패드가 올라올 때 입력창을 화면 상위 30% 위치로 부드럽게 이동시키는 함수
+    // 입력창을 누르면 키보드에 가리지 않도록 보이는 화면의 상위 20% 위치로 부드럽게 스크롤합니다.
     const handleFocus = (e) => {
-        let targetElement = e.target;
-        
-        // 1. 클릭한 입력창을 감싸는 부모 박스 찾기 (공통 단가, 개별 항목, 메모 모두 호환)
-        targetElement = targetElement.closest('.relative, .rounded-xl, .p-4') || targetElement;
+        const rawTarget = e.target;
+        const targetElement = rawTarget.closest('.relative, .rounded-xl, .p-4') || rawTarget;
 
-        setTimeout(() => {
-            if (targetElement) {
-                // 2. '진짜로' 스크롤이 발생하고 있는 컨테이너 찾기
-                let container = targetElement.parentElement;
-                while (container) {
-                    const style = window.getComputedStyle(container);
-                    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && container.scrollHeight > container.clientHeight + 10) {
-                        break;
-                    }
-                    container = container.parentElement;
+        focusScrollTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+        focusScrollTimersRef.current = [];
+
+        const scrollTargetToTopZone = () => {
+            if (!targetElement || !targetElement.isConnected) return;
+
+            let container = targetElement.parentElement;
+            while (container) {
+                const style = window.getComputedStyle(container);
+                if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && container.scrollHeight > container.clientHeight + 10) {
+                    break;
                 }
+                container = container.parentElement;
+            }
 
-                // 3. 진짜 컨테이너를 찾았다면 정확히 상위 30%로 이동
-                if (container) {
-                    const containerRect = container.getBoundingClientRect();
-                    const elementRect = targetElement.getBoundingClientRect();
-                    
-                    const targetScrollTop = container.scrollTop + (elementRect.top - containerRect.top) - (container.clientHeight * 0.20);
-                    
+            if (container) {
+                const containerRect = container.getBoundingClientRect();
+                const elementRect = targetElement.getBoundingClientRect();
+                const desiredScrollTop = Math.max(
+                    0,
+                    container.scrollTop + (elementRect.top - containerRect.top) - (container.clientHeight * 0.20)
+                );
+
+                if (Math.abs(desiredScrollTop - container.scrollTop) >= 8) {
                     container.scrollTo({
-                        top: targetScrollTop,
+                        top: desiredScrollTop,
                         behavior: 'smooth'
                     });
-                } else {
-                    // 최후의 방법 (만약 컨테이너를 못 찾으면 기본 스크롤 중앙 정렬 사용)
-                    targetElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }
+            } else {
+                targetElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
-        }, 450); 
+        };
+
+        // 키보드가 이미 열린 상태에서 다른 칸으로 옮길 때는 빠르게, 새로 열릴 때는 화면 크기 조정이 끝난 뒤 한 번에 부드럽게 이동합니다.
+        const delayMs = keyboardVisible ? 80 : 420;
+        focusScrollTimersRef.current.push(setTimeout(scrollTargetToTopZone, delayMs));
     };
 
     // [초기화] 값이 없으면 ''(빈칸)으로 설정
@@ -489,6 +501,9 @@ else {
             });
         }
 
+        if (typeof document !== 'undefined' && document.activeElement?.blur) {
+            document.activeElement.blur();
+        }
         handleSubmit(e, currentRound, customItems); 
     };
 
@@ -909,13 +924,15 @@ if (viewMode === 'installment') return (
                     />
                     
                 </div>
-                <div className="h-[33vh]" />
+                <div style={{ height: keyboardVisible ? `${keyboardOverlap + 140}px` : '33vh' }} />
             </div>
 
 
           <div 
-    className={`absolute left-0 right-0 p-2 px-4 z-30 border-t shadow-[0_-5px_15px_-3px_rgba(0,0,0,0.15)] ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-slate-50 border-slate-200'}`}
-    style={{ bottom: 'calc(56px + env(safe-area-inset-bottom))' }}
+    ref={saveBarRef}
+    data-testid="entry-save-bar"
+    className={`fixed left-0 right-0 p-2 px-4 z-40 border-t shadow-[0_-5px_15px_-3px_rgba(0,0,0,0.15)] ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-slate-50 border-slate-200'}`}
+    style={{ bottom: keyboardVisible ? `${keyboardOverlap}px` : 'calc(61px + env(safe-area-inset-bottom))' }}
 >
                 <div className="max-w-md mx-auto flex items-center justify-between gap-3">
                     <div className="flex flex-col ml-2">
@@ -924,7 +941,11 @@ if (viewMode === 'installment') return (
                             <Calculator size={16} /> {calculatedTotal.toLocaleString()}원
                         </div>
                     </div>
-                    <button type="submit" className={`px-6 py-2.5 rounded-xl font-bold text-white shadow-md active:scale-95 transition-transform flex items-center gap-2 text-sm ${formType === 'income' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                    <button
+                        type="submit"
+                        onMouseDown={(e) => e.preventDefault()}
+                        className={`px-6 py-2.5 rounded-xl font-bold text-white shadow-md active:scale-95 transition-transform flex items-center gap-2 text-sm ${formType === 'income' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                    >
                         <Save size={18} /> {entryToEdit ? '수정 완료' : '저장하기'}
                     </button>
                 </div>

@@ -28,6 +28,7 @@ import ContactView from './components/more/ContactView';
 import { useProfitCalculations } from './hooks/useProfitCalculations';
 import ExpenseSettingsView from './components/more/ExpenseSettingsView';
 import useAppBackButton from './hooks/useAppBackButton';
+import useKeyboardInset from './hooks/useKeyboardInset';
 import SystemThemeManager from './components/common/SystemThemeManager';
 import GoalSettingsView from './components/more/GoalSettingsView';
 import { useDelivery } from './contexts/DeliveryContext';
@@ -206,6 +207,7 @@ useEffect(() => {
 
     // ✨ [추가] 현재 폰이 아이폰(iOS)인지 안드로이드인지 확인하는 마법!
     const isIOS = Capacitor.getPlatform() === 'ios';
+    const { keyboardVisible } = useKeyboardInset();
 
     // [수정] isDataLoaded 상태 가져오기
  const { entries, saveEntry, deleteEntry, deletePersonalData, importStrictly, isDataLoaded, pendingSyncCount, syncPendingData } = useDelivery();
@@ -1701,7 +1703,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
 
           <div 
             ref={mainScrollContainerRef}
-            className="w-full h-full overflow-y-auto pb-20"
+            className={`w-full h-full overflow-y-auto ${keyboardVisible ? 'pb-4' : 'pb-20'}`}
             onClick={(e) => {
                 // 다른 버튼이나 입력창을 눌렀을 때는 무시하고, 진짜 바탕화면일 때만 반응
                 if (e.target.closest('button') || e.target.closest('input')) return;
@@ -2153,7 +2155,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 </button>
                 </>
             )}
-            {isAuthReady && (
+            {isAuthReady && !keyboardVisible && (
                    <div 
                     id="main-bottom-nav" // ✨ 여기에 이름표를 달아줍니다!
                     className={`fixed bottom-0 left-0 right-0 w-full ${isDarkMode ? 'bg-gray-800 border-t border-gray-700' : 'bg-white border-t border-gray-200'} shadow-lg flex justify-around py-2 px-4 pb-[env(safe-area-inset-bottom)] z-50 select-none`}
