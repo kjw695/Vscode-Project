@@ -12,6 +12,10 @@ import { calculateData } from '../utils/calculator';
 import GoalProgressBar from './GoalProgressBar';
 import { useWeather } from '../hooks/useWeather';
 import DailyInspectionCard from './dailyInspection/DailyInspectionCard';
+import {
+    normalizeHomeSummaryLayout,
+    resolveVisibleRowCells
+} from '../utils/homeSummaryLayout';
 
 const SHOW_HOME_WEEKLY_PERFORMANCE = false; // 홈 주간 실적 임시 숨김
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -128,6 +132,7 @@ const BluecoinsDailySummaryPreview = ({
     resetToTodayKey = 0,
     homeCalendarDesign = 'current',
     homeCalendarVolumeItems = {},
+    homeSummaryLayout = null,
     incomeConfig = [],
     showEstimatedSalary = false,
     onCloseEstimatedSalary
@@ -272,6 +277,11 @@ const BluecoinsDailySummaryPreview = ({
         ? Math.round(previousIncome / previousWorkingDays)
         : 0);
     const averageVolumeDiff = dailyAverageVolume - previousAverageVolume;
+    const totalVolumeDiff = currentVolume - previousVolume;
+    const normalizedHomeSummaryLayout = useMemo(
+        () => normalizeHomeSummaryLayout(homeSummaryLayout),
+        [homeSummaryLayout]
+    );
 
     const currentPeriodDates = useMemo(() => {
         return new Set(calendarDays.filter((day) => day?.isCurrentMonth && day?.date).map((day) => day.date));
@@ -649,45 +659,284 @@ const BluecoinsDailySummaryPreview = ({
         ? selectedDate + ' 하루 요약'
         : (selectedMonth || '') + ' 장부 기간 전체 요약';
 
-    return (
-        <>
-            <div className="flex w-full flex-col gap-1 px-2 pb-4">
-            <section className={'overflow-hidden rounded-2xl border shadow-sm ' + panelClass}>
-                <div className={'grid grid-cols-4 divide-x ' + dividerClass}>
-                    <div className="min-w-0 px-1 py-2 text-center">
-                        <div className={'text-xs whitespace-nowrap font-semibold ' + mutedClass}>근무일</div>
-                        <div className="mt-0.5 text-lg font-black tabular-nums">{workingDays}일</div>
-                    </div>
-                    <div className="min-w-0 px-1 py-2 text-center">
-                        <div className={'text-xs whitespace-nowrap font-semibold ' + mutedClass}>휴무일</div>
-                        <div className="mt-0.5 text-lg font-black tabular-nums text-rose-500">{totalOffDays}일</div>
-                    </div>
-                    <div className="min-w-0 px-1 py-2 text-center">
-                        <div className={'text-xs whitespace-nowrap font-semibold ' + mutedClass}>남은 근무</div>
-                        <div className="mt-0.5 text-lg font-black tabular-nums text-purple-500">{salaryRemainingWorkDays}일</div>
-                    </div>
+    const renderComparisonDiff = (diff, formatDiffValue) => {
+        if (previousWorkingDays <= 0) {
+            return <p className={'mt-1 whitespace-nowrap text-[clamp(10px,2.8vw,13px)] font-bold ' + mutedClass}>전월 비교 없음</p>;
+        }
+        const tone = diff > 0 ? 'text-emerald-500' : diff < 0 ? 'text-rose-500' : mutedClass;
+        const prefix = diff > 0 ? '▲ ' : diff < 0 ? '▼ ' : '－ ';
+        return (
+            <p className={'mt-1 whitespace-nowrap text-[clamp(10px,2.8vw,13px)] font-bold ' + tone}>
+                {prefix + formatDiffValue(Math.abs(diff)) + ' 전월 대비'}
+            </p>
+        );
+    };
+
+    const renderSummaryWidgetCell = (widgetId, colCount, slotKey) => {
+        const isWide = colCount <= 2;
+
+        if (!widgetId) {
+            return (
+                <div
+                    key={slotKey}
+                    aria-hidden="true"
+                    className={'min-w-0 ' + (isWide ? 'px-3 py-2' : 'px-1 py-2')}
+                />
+            );
+        }
+
+        if (widgetId === 'inspection') {
+            return (
+                <div key={slotKey} className="min-w-0">
                     <DailyInspectionCard
                         isDarkMode={dark}
                         scheduleStatus={dailyInspectionScheduleStatus}
                         isComplete={dailyInspectionComplete}
+                        isWide={isWide}
                         onClick={onOpenDailyInspection}
                     />
                 </div>
-            </section>
+            );
+        }
 
-            {showEstimatedSalary && (
-                <button
-                    type="button"
-                    aria-label="예상 월급 패널 닫기"
-                    onClick={onCloseEstimatedSalary}
-                    className={'flex w-full items-center justify-between gap-2 rounded-2xl border px-3 py-3 text-left shadow-sm ' + panelClass}
+        const cellPadding = isWide
+            ? 'flex min-h-[64px] min-w-0 flex-col justify-center px-3 py-2 text-center'
+            : 'flex min-h-[64px] min-w-0 flex-col justify-center px-1 py-2 text-center';
+        const labelClass = colCount === 1
+            ? ('whitespace-nowrap text-base font-bold ' + mutedClass)
+            : colCount === 2
+                ? ('whitespace-nowrap text-sm font-bold ' + mutedClass)
+                : colCount === 3
+                    ? ('whitespace-nowrap text-xs font-bold ' + mutedClass)
+                    : ('whitespace-nowrap text-xs font-semibold ' + mutedClass);
+
+        // 칸 수(1~4칸)와 값 길이에 맞춰 빈 공간이 넓을수록 숫자 크기를 시원하게 키웁니다.
+        const getValueSizeClass = (text) => {
+            const len = String(text || '').length;
+            if (colCount === 1) {
+                return 'mt-1.5 whitespace-nowrap text-[clamp(2rem,9.5vw,2.75rem)] font-black leading-none tracking-tight tabular-nums';
+            }
+            if (colCount === 2) {
+                return len >= 9
+                    ? 'mt-1 whitespace-nowrap text-[clamp(1.55rem,7vw,2.1rem)] font-black leading-none tracking-tight tabular-nums'
+                    : 'mt-1 whitespace-nowrap text-[clamp(1.65rem,7.6vw,2.25rem)] font-black leading-none tracking-tight tabular-nums';
+            }
+            if (colCount === 3) {
+                if (len >= 9) {
+                    return 'mt-0.5 whitespace-nowrap text-[clamp(1.15rem,5.2vw,1.35rem)] font-black leading-7 tracking-tight tabular-nums';
+                }
+                if (len >= 7) {
+                    return 'mt-0.5 whitespace-nowrap text-xl font-black leading-7 tracking-tight tabular-nums';
+                }
+                return 'mt-0.5 whitespace-nowrap text-xl font-black leading-7 tabular-nums';
+            }
+            if (len >= 9) {
+                return 'mt-0.5 whitespace-nowrap text-[clamp(1.02rem,4.6vw,1.125rem)] font-black leading-7 tracking-tight tabular-nums';
+            }
+            return 'mt-0.5 whitespace-nowrap text-lg font-black leading-7 tabular-nums';
+        };
+
+        // 금액 단위('만원'·'원')만 살짝 줄여 긴 금액도 크게 들어가게 하고, '일'·'건'은 원래 크기를 유지합니다.
+        const renderMetricValue = (text) => {
+            const match = String(text || '').match(/^(.*?)(만원|원)$/);
+            if (!match || !match[1]) return text;
+            const [, numPart, unitPart] = match;
+            return (
+                <>
+                    {numPart}
+                    <span className="ml-0.5 text-[0.72em] font-bold">{unitPart}</span>
+                </>
+            );
+        };
+
+        if (widgetId === 'workingDays') {
+            const valueText = `${workingDays}일`;
+            return (
+                <div key={slotKey} className={cellPadding}>
+                    <div className={labelClass}>출근일</div>
+                    <div className={getValueSizeClass(valueText)}>{renderMetricValue(valueText)}</div>
+                </div>
+            );
+        }
+
+        if (widgetId === 'dayOff') {
+            const valueText = `${totalOffDays}일`;
+            return (
+                <div key={slotKey} className={cellPadding}>
+                    <div className={labelClass}>휴무일</div>
+                    <div className={getValueSizeClass(valueText) + ' text-rose-500'}>{renderMetricValue(valueText)}</div>
+                </div>
+            );
+        }
+
+        if (widgetId === 'remainingWork') {
+            const valueText = `${salaryRemainingWorkDays}일`;
+            return (
+                <div key={slotKey} className={cellPadding}>
+                    <div className={labelClass}>남은 출근일</div>
+                    <div className={getValueSizeClass(valueText) + ' text-purple-500'}>{renderMetricValue(valueText)}</div>
+                </div>
+            );
+        }
+
+        if (widgetId === 'estimatedSalary') {
+            const valueText = formatLargeManWon(estimatedSalary);
+            return (
+                <div key={slotKey} className={cellPadding}>
+                    <div className={labelClass}>예상월급</div>
+                    <div className={getValueSizeClass(valueText) + ' text-blue-600 dark:text-blue-400'}>
+                        {renderMetricValue(valueText)}
+                    </div>
+                </div>
+            );
+        }
+
+        if (widgetId === 'dailyAvgIncome') {
+            const valueText = formatLargeManWon(dailyAverageIncome);
+            return (
+                <div key={slotKey} className={cellPadding}>
+                    <div className={labelClass}>일 평균</div>
+                    <div className={getValueSizeClass(valueText)}>{renderMetricValue(valueText)}</div>
+                    {isWide && renderComparisonDiff(averageIncomeDiff, formatLargeManWon)}
+                </div>
+            );
+        }
+
+        if (widgetId === 'avgVolume') {
+            const valueText = `${dailyAverageVolume.toLocaleString('ko-KR')}건`;
+            return (
+                <div key={slotKey} className={cellPadding}>
+                    <div className={labelClass}>평균 물량</div>
+                    <div className={getValueSizeClass(valueText)}>{renderMetricValue(valueText)}</div>
+                    {isWide && renderComparisonDiff(averageVolumeDiff, (val) => val.toLocaleString('ko-KR') + '건')}
+                </div>
+            );
+        }
+
+        if (widgetId === 'totalVolume') {
+            const valueText = `${currentVolume.toLocaleString('ko-KR')}건`;
+            return (
+                <div key={slotKey} className={cellPadding}>
+                    <div className={labelClass}>총 물량</div>
+                    <div className={getValueSizeClass(valueText)}>{renderMetricValue(valueText)}</div>
+                    {isWide && renderComparisonDiff(totalVolumeDiff, (val) => val.toLocaleString('ko-KR') + '건')}
+                </div>
+            );
+        }
+
+        return null;
+    };
+
+    const renderSummaryRowSection = (rowKey) => {
+        const rowConfig = normalizedHomeSummaryLayout[rowKey];
+        const cells = resolveVisibleRowCells(rowConfig);
+        if (cells.length === 0) return null;
+
+        return (
+            <section
+                data-testid={`home-summary-${rowKey}`}
+                className={'overflow-hidden rounded-2xl border shadow-sm ' + panelClass}
+            >
+                <div
+                    className={'grid divide-x ' + dividerClass}
+                    style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}
                 >
-                    <span className={'shrink-0 text-sm font-bold ' + mutedClass}>예상 월급</span>
-                    <span className="min-w-0 truncate text-right text-[clamp(1.4rem,6vw,2rem)] font-black leading-none tracking-tight tabular-nums">
-                        {formatLargeManWon(estimatedSalary)}
-                    </span>
-                </button>
-            )}
+                    {cells.map((widgetId, idx) => renderSummaryWidgetCell(widgetId, cells.length, `${rowKey}-${widgetId || 'empty'}-${idx}`))}
+                </div>
+            </section>
+        );
+    };
+
+    const renderPullDownPanel = () => {
+        const pullDownConfig = normalizedHomeSummaryLayout.pullDownPanel;
+        if (!showEstimatedSalary || !pullDownConfig?.enabled) return null;
+
+        const hourlyForecast = Array.isArray(weatherData?.hourlyForecast) ? weatherData.hourlyForecast : [];
+        const hourlySummary = weatherData?.hourlySummary || {
+            text: weatherData?.willRainLater ? '오늘 비·눈 예보가 있습니다' : '시간별 날씨를 불러오는 중입니다',
+            hasPrecipitation: Boolean(weatherData?.willRainLater)
+        };
+
+        return (
+            <section
+                aria-label="시간별 날씨 패널"
+                className={'flex w-full flex-col gap-2.5 rounded-2xl border px-3.5 py-3 shadow-sm ' + panelClass}
+            >
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                        <span className={'truncate text-xs font-extrabold ' + mutedClass}>{weatherLocation}</span>
+                        <span className="shrink-0 text-xs font-black tabular-nums">
+                            {weatherData?.icon || '🌤️'} 현재 {weatherTemperature}
+                        </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                hourlySummary.hasPrecipitation
+                                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                                    : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            }`}
+                        >
+                            {hourlySummary.text}
+                        </span>
+                        <button
+                            type="button"
+                            aria-label="시간별 날씨 패널 닫기"
+                            onClick={onCloseEstimatedSalary}
+                            className={`rounded-full p-1 transition-colors ${
+                                dark ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-200' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                            }`}
+                        >
+                            <X size={14} />
+                        </button>
+                    </div>
+                </div>
+
+                {hourlyForecast.length > 0 ? (
+                    <div
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onTouchEnd={(e) => e.stopPropagation()}
+                        className="flex gap-1.5 overflow-x-auto pb-0.5"
+                    >
+                        {hourlyForecast.map((slot) => (
+                            <div
+                                key={slot.key}
+                                className={`flex min-w-[68px] shrink-0 flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center ${
+                                    slot.isWet
+                                        ? (dark ? 'border-blue-500/40 bg-blue-500/15' : 'border-blue-300 bg-blue-50/90')
+                                        : (dark ? 'border-slate-700/80 bg-slate-900/50' : 'border-slate-200 bg-slate-50/70')
+                                }`}
+                            >
+                                <span className={'whitespace-nowrap text-[11px] font-bold ' + mutedClass}>
+                                    {slot.timeLabel}
+                                </span>
+                                <span className="text-lg leading-none">{slot.icon}</span>
+                                <span className="text-xs font-black tabular-nums">{slot.temp}</span>
+                                <span
+                                    className={`whitespace-nowrap text-[10.5px] font-extrabold tabular-nums ${
+                                        slot.isWet ? 'text-blue-600 dark:text-blue-400' : mutedClass
+                                    }`}
+                                >
+                                    {slot.pop}%{slot.amount ? `·${slot.amount}` : ''}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <p className={'text-xs font-medium ' + mutedClass}>
+                        위치 확인 후 시간별 비·눈 예보가 표시됩니다.
+                    </p>
+                )}
+            </section>
+        );
+    };
+
+    return (
+        <>
+            <div className="flex w-full flex-col gap-1 px-2 pb-4">
+            {renderSummaryRowSection('topRow')}
+
+            {renderPullDownPanel()}
             <section className={'overflow-hidden rounded-2xl border px-3 pt-3 pb-1.5 shadow-sm ' + panelClass}>
                 <div className="flex min-w-0 items-center justify-between gap-1.5">
                     <h2 className={'shrink-0 whitespace-nowrap text-[clamp(12px,3.5vw,15px)] font-black ' + mutedClass}>이번 달 총 금액</h2>
@@ -727,47 +976,7 @@ const BluecoinsDailySummaryPreview = ({
                 />
             </section>
 
-            <div className="grid grid-cols-2 gap-2">
-                <section className={'min-w-0 rounded-2xl border px-3 py-2 text-center shadow-sm ' + panelClass}>
-                    <p className={'text-sm font-bold ' + mutedClass}>일 평균</p>
-                    <p className="mt-1 whitespace-nowrap text-[clamp(1.4rem,6vw,2rem)] font-black leading-none tracking-tight tabular-nums">
-                        {formatLargeManWon(dailyAverageIncome)}
-                    </p>
-                    <p className={'mt-1 whitespace-nowrap text-[clamp(10px,2.8vw,13px)] font-bold ' + (
-                        previousWorkingDays <= 0
-                            ? mutedClass
-                            : averageIncomeDiff > 0
-                                ? 'text-emerald-500'
-                                : averageIncomeDiff < 0
-                                    ? 'text-rose-500'
-                                    : mutedClass
-                    )}>
-                        {previousWorkingDays > 0
-                            ? (averageIncomeDiff > 0 ? '▲ ' : averageIncomeDiff < 0 ? '▼ ' : '－ ') + formatLargeManWon(Math.abs(averageIncomeDiff)) + ' 전월 대비'
-                            : '전월 비교 없음'}
-                    </p>
-                </section>
-
-                <section className={'min-w-0 rounded-2xl border px-3 py-2 text-center shadow-sm ' + panelClass}>
-                    <p className={'text-sm font-bold ' + mutedClass}>평균 물량</p>
-                    <p className="mt-1 whitespace-nowrap text-[clamp(1.4rem,6vw,2rem)] font-black leading-none tracking-tight tabular-nums">
-                        {dailyAverageVolume.toLocaleString('ko-KR')}건
-                    </p>
-                    <p className={'mt-1 whitespace-nowrap text-[clamp(10px,2.8vw,13px)] font-bold ' + (
-                        previousWorkingDays <= 0
-                            ? mutedClass
-                            : averageVolumeDiff > 0
-                                ? 'text-emerald-500'
-                                : averageVolumeDiff < 0
-                                    ? 'text-rose-500'
-                                    : mutedClass
-                    )}>
-                        {previousWorkingDays > 0
-                            ? (averageVolumeDiff > 0 ? '▲ ' : averageVolumeDiff < 0 ? '▼ ' : '－ ') + Math.abs(averageVolumeDiff).toLocaleString('ko-KR') + '건 전월 대비'
-                            : '전월 비교 없음'}
-                    </p>
-                </section>
-            </div>
+            {renderSummaryRowSection('bottomRow')}
 
             {SHOW_HOME_WEEKLY_PERFORMANCE && (
             <section className={'overflow-hidden rounded-2xl border p-3 shadow-sm ' + panelClass}>

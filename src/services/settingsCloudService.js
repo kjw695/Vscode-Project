@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { normalizeHomeSummaryLayout } from '../utils/homeSummaryLayout';
 
 // 서버 settings 테이블과 로컬 appSettings 객체를 상호 변환합니다.
 export function mapCloudSettingsToLocal(row) {
@@ -34,6 +35,9 @@ export function mapCloudSettingsToLocal(row) {
         if (row.dashboard_config.homeCalendarVolumeItems) {
             mapped.homeCalendarVolumeItems = row.dashboard_config.homeCalendarVolumeItems;
         }
+        if (row.dashboard_config.homeSummaryLayout) {
+            mapped.homeSummaryLayout = normalizeHomeSummaryLayout(row.dashboard_config.homeSummaryLayout);
+        }
     }
 
     return Object.keys(mapped).length > 0 ? mapped : null;
@@ -45,7 +49,8 @@ export function mapLocalSettingsToCloud(userId, localSettings = {}) {
             ? localSettings.dashboardConfig
             : {}),
         ...(localSettings.homeCalendarDesign ? { homeCalendarDesign: localSettings.homeCalendarDesign } : {}),
-        ...(localSettings.homeCalendarVolumeItems ? { homeCalendarVolumeItems: localSettings.homeCalendarVolumeItems } : {})
+        ...(localSettings.homeCalendarVolumeItems ? { homeCalendarVolumeItems: localSettings.homeCalendarVolumeItems } : {}),
+        ...(localSettings.homeSummaryLayout ? { homeSummaryLayout: normalizeHomeSummaryLayout(localSettings.homeSummaryLayout) } : {})
     };
 
     return {

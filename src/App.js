@@ -61,6 +61,8 @@ import { fetchCloudSettings, saveCloudSettings } from './services/settingsCloudS
 import { applyDevDemoSeed, clearDevDemoSeed } from './utils/devDemoSeed';
 import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
+import HomeLayoutSettingsView from './components/more/HomeLayoutSettingsView';
+import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout } from './utils/homeSummaryLayout';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
 import { getAvailableGuestEntries, deleteAvailableGuestEntries, isGuestLedgerImportCardHidden } from './utils/guestLedgerImport';
 import {
@@ -370,6 +372,15 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
             return DEFAULT_HOME_CALENDAR_VOLUME_ITEMS;
         }
     });
+    const [homeSummaryLayout, setHomeSummaryLayout] = useState(() => {
+        try {
+            const settings = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user?.id)) || '{}');
+            return normalizeHomeSummaryLayout(settings.homeSummaryLayout);
+        } catch (error) {
+            console.warn('홈 화면 배치 설정을 읽지 못했습니다:', error);
+            return normalizeHomeSummaryLayout(DEFAULT_HOME_SUMMARY_LAYOUT);
+        }
+    });
 
     const [statisticsView, setStatisticsView] = useState('monthly');
     const [monthlyStatsSubTab, setMonthlyStatsSubTab] = useState('overview');
@@ -642,6 +653,7 @@ useEffect(() => {
                 ...DEFAULT_HOME_CALENDAR_VOLUME_ITEMS,
                 ...(settings.homeCalendarVolumeItems || {})
             });
+            setHomeSummaryLayout(normalizeHomeSummaryLayout(settings.homeSummaryLayout));
             setSelectedMonth(getSmartCurrentMonth(startDay));
         };
 
@@ -960,6 +972,7 @@ useEffect(() => {
                     setAdminFavoritePricesInput('');
                     setUnitPrice('');
                     setIsNewCustomerPriceSetup(true);
+                    setHomeSummaryLayout(normalizeHomeSummaryLayout(DEFAULT_HOME_SUMMARY_LAYOUT));
 
                     // 채번 프로필은 설정에 해당하므로 초기화하되, 기존 채번 이력은 보존합니다.
                     const campPrefix = getCampReturnNumberingStoragePrefix(user?.id || null);
@@ -1732,7 +1745,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                         } else {
                             setIsFabVisible(true);
                         }
-                    } else if (isHomeSummary && startedAtTop) {
+                    } else if (isHomeSummary && startedAtTop && homeSummaryLayout?.pullDownPanel?.enabled !== false) {
                         setIsEstimatedSalaryVisible(true);
                         setIsFabVisible(false);
                     } else {
@@ -1829,6 +1842,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 onDeleteEntry={handleDelete}
                                 homeCalendarDesign={homeCalendarDesign}
                                 homeCalendarVolumeItems={homeCalendarVolumeItems}
+                                homeSummaryLayout={homeSummaryLayout}
                                 incomeConfig={incomeConfig}
                             />
                         )}
@@ -2023,6 +2037,19 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 {moreSubView === 'data' && <DataSettingsView onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} isLoggedIn={isLoggedIn} userId={user?.id || null} handleExportCsv={() => exportDataAsCsv(entries, showMessage)} handleImportCsv={(e) => handleLocalCsvImport(e.target.files[0])} handleResetSettings={handleResetSettingsRequest} handleDeleteAllData={handleDeleteAllDataRequest} handleDeleteGuestLedger={handleDeleteGuestLedgerRequest} />}
                             {/* ✨ 더보기 메뉴에서 진입할 때는 무조건 '수익(income)' 탭으로 고정! */}
                                 {moreSubView === 'expenseSettings' && <ExpenseSettingsView initialTab="income" onBack={() => setMoreSubView('main')} isDarkMode={isDarkMode} expenseConfig={expenseConfig} setExpenseConfig={handleUpdateExpenseConfig} incomeConfig={incomeConfig} setIncomeConfig={handleUpdateIncomeConfig} onNavigate={(view, key) => { setMoreSubView(view); if (key) setTargetItemKey(key); }} />}
+{moreSubView === 'home_layout_settings' && (
+    <HomeLayoutSettingsView
+        isDarkMode={isDarkMode}
+        onBack={() => setMoreSubView('main')}
+        layout={homeSummaryLayout}
+        onSave={(nextLayout) => {
+            const normalized = normalizeHomeSummaryLayout(nextLayout);
+            setHomeSummaryLayout(normalized);
+            saveSettingsToLocal({ homeSummaryLayout: normalized });
+            showToast("홈 화면 배치가 저장되었습니다."); triggerHaptic('light');
+        }}
+    />
+)}
 {moreSubView === 'calendar_volume_settings' && (
     <VolumeCalendarSettingsView
         isDarkMode={isDarkMode}

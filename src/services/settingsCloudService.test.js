@@ -28,6 +28,11 @@ describe('settingsCloudService', () => {
             selectedItemsForAverage: ['배송'],
             homeCalendarDesign: 'classic',
             homeCalendarVolumeItems: { deliveryCount: true, returnCount: false },
+            homeSummaryLayout: {
+                topRow: { slots: ['workingDays', 'dayOff', null, 'inspection'], emptyMode: 'keep' },
+                bottomRow: { slots: ['dailyAvgIncome', 'avgVolume', 'totalVolume', 'estimatedSalary'], emptyMode: 'fill' },
+                pullDownPanel: { enabled: true },
+            },
         };
 
         const cloudPayload = mapLocalSettingsToCloud('user-1', local);
@@ -42,6 +47,7 @@ describe('settingsCloudService', () => {
             dashboard_config: {
                 homeCalendarDesign: 'classic',
                 homeCalendarVolumeItems: { deliveryCount: true, returnCount: false },
+                homeSummaryLayout: local.homeSummaryLayout,
             },
         }));
 
@@ -56,6 +62,7 @@ describe('settingsCloudService', () => {
             selectedItemsForAverage: ['배송'],
             homeCalendarDesign: 'classic',
             homeCalendarVolumeItems: { deliveryCount: true, returnCount: false },
+            homeSummaryLayout: local.homeSummaryLayout,
         }));
     });
 

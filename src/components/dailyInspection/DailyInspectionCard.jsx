@@ -4,6 +4,7 @@ const DailyInspectionCard = ({
     isDarkMode,
     scheduleStatus = 'work',
     isComplete = false,
+    isWide = false,
     onClick
 }) => {
     const isOff = scheduleStatus === 'off';
@@ -31,14 +32,14 @@ const DailyInspectionCard = ({
             type="button"
             onClick={onClick}
             aria-label={`일상점검표 ${statusLabel}`}
-            className={`min-w-0 w-full h-full px-1 py-2 text-center rounded-lg transition-colors ${ 
+            className={`min-w-0 w-full h-full min-h-[64px] flex flex-col items-center justify-center ${isWide ? 'px-3 py-2' : 'px-1 py-2'} text-center rounded-lg transition-colors ${ 
                 isDarkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-50'
             } ${shouldPulse ? 'animate-pulse ring-1 ring-amber-400/70 bg-amber-400/10' : ''}`}
         >
-            <div className="text-xs whitespace-nowrap font-semibold text-slate-500 dark:text-slate-400">
+            <div className={`${isWide ? 'text-sm font-bold' : 'text-xs font-semibold'} whitespace-nowrap text-slate-500 dark:text-slate-400`}>
                 일상점검표
             </div>
-            <div className={`mt-0.5 truncate text-lg leading-7 font-black ${statusColor}`}>
+            <div className={`${isWide ? 'mt-1 text-[clamp(1.4rem,6vw,2rem)] leading-none' : 'mt-0.5 text-lg leading-7'} truncate font-black ${statusColor}`}>
                 {statusLabel}
             </div>
         </button>

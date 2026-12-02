@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
+import { parseVilageFcstHourly, summarizeHourlyWeather } from '../utils/weatherForecast';
 
 const CACHE_KEY = 'kma_weather_cache';
 
@@ -113,11 +114,12 @@ export const useWeather = () => {
             
             const grid = dfs_xy_conv(lat, lon);
 
-            // 캐시가 있고, 시간/위치가 바뀌지 않았다면 백그라운드 업데이트도 멈춤 (완전 절약)
+            // 캐시가 있고, 시간/위치/시간별 예보가 모두 최신이면 백그라운드 업데이트 생략
             if (hasValidCache) {
                 const cached = JSON.parse(cachedDataStr);
                 if (cached.ncstDate === ncstDate && cached.ncstTime === ncstTime &&
-                    cached.gridX === grid.x && cached.gridY === grid.y) {
+                    cached.gridX === grid.x && cached.gridY === grid.y &&
+                    Array.isArray(cached.weather?.hourlyForecast)) {
                     console.log("✅ 최신 캐시 확인 완료! 트래픽 0건 소모");
                     return; 
                 }
@@ -145,7 +147,7 @@ export const useWeather = () => {
             const { baseDate: fcstDate, baseTime: fcstTime } = getVilageFcstBaseTime();
 
             const ncstUrl = `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getUltraSrtNcst?serviceKey=${encodeURIComponent(API_KEY)}&pageNo=1&numOfRows=10&dataType=JSON&base_date=${ncstDate}&base_time=${ncstTime}&nx=${grid.x}&ny=${grid.y}`;
-            const fcstUrl = `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst?serviceKey=${encodeURIComponent(API_KEY)}&pageNo=1&numOfRows=150&dataType=JSON&base_date=${fcstDate}&base_time=${fcstTime}&nx=${grid.x}&ny=${grid.y}`;
+            const fcstUrl = `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst?serviceKey=${encodeURIComponent(API_KEY)}&pageNo=1&numOfRows=280&dataType=JSON&base_date=${fcstDate}&base_time=${fcstTime}&nx=${grid.x}&ny=${grid.y}`;
             
             console.log("☁️ 기상청 서버에 새로운 날씨 요청 중...");
             const [ncstRes, fcstRes] = await Promise.all([fetch(ncstUrl), fetch(fcstUrl)]);
@@ -180,7 +182,18 @@ export const useWeather = () => {
             else if (rainType === '3' || rainType === '7') { weatherCondition = '눈'; weatherIcon = '❄️'; }
             else if (willRainLater || maxRainProb >= 50) { weatherCondition = '비 예보'; weatherIcon = '☔'; }
 
-            const newWeatherData = { temp: temperature, condition: weatherCondition, icon: weatherIcon, willRainLater, maxRainProb };
+            const hourlyForecast = parseVilageFcstHourly(fcstItems, now, 18);
+            const hourlySummary = summarizeHourlyWeather(hourlyForecast);
+
+            const newWeatherData = {
+                temp: temperature,
+                condition: weatherCondition,
+                icon: weatherIcon,
+                willRainLater,
+                maxRainProb,
+                hourlyForecast,
+                hourlySummary
+            };
 
             // 최신 날씨로 화면 덮어쓰기
             setWeatherData(newWeatherData);
