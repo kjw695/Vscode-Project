@@ -42,8 +42,8 @@ const GUIDE_BOOK_PAGES = [
             {
                 num: 2,
                 color: 'amber',
-                title: '이번 달 총 금액 · 목표 바 · 일 평균',
-                desc: '전월 대비 증감, 현재 날씨, 목표 대비 트럭 게이지, 일 평균 금액·물량을 확인하며 맨 위에서 아래로 당기면 예상 월급이 열립니다.'
+                title: '이번 달 총 금액 · 목표 바 · 당겨서 시간별 날씨',
+                desc: '전월 대비 증감, 현재 날씨, 목표 대비 트럭 게이지를 확인하며 맨 위에서 아래로 당기면 시간별 비·눈 예보 패널이 열립니다.'
             },
             {
                 num: 3,
@@ -110,9 +110,15 @@ const GUIDE_BOOK_PAGES = [
                 color: 'emerald',
                 title: '월별 집계 기간 설정',
                 desc: '정산 주기가 26일~25일, 1일~말일 등 업체마다 달라도 내 정산일에 맞춰 통계를 집계합니다.'
+            },
+            {
+                num: 4,
+                color: 'purple',
+                title: '홈 화면 배치 설정',
+                desc: '장부 화면 설정 > 홈 화면 배치 설정에서 윗줄·아랫줄 4칸 위젯 배치, 여백 유지/자동 맞춤, 당겨서 시간별 날씨 패널을 커스텀합니다.'
             }
         ],
-        tip: '목표 금액과 보험사 설정, 홈 달력 물량 표시 항목도 더보기 메뉴에서 자유롭게 바꿀 수 있습니다.'
+        tip: '목표 금액과 보험사 설정, 홈 물량·달력 표시 항목도 더보기 메뉴에서 자유롭게 바꿀 수 있습니다.'
     },
     {
         id: 'compare',
@@ -393,7 +399,7 @@ function UserGuideView({ onBack, isDarkMode }) {
         : 'border-amber-200/80 bg-[#fffdf8] text-gray-900';
 
     return (
-        <div ref={containerRef} className="mx-auto w-full max-w-lg pb-6">
+        <div ref={containerRef} className="mx-auto w-full max-w-lg pt-3 pb-6">
             {/* 상단 헤더 */}
             <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
@@ -530,7 +536,7 @@ function UserGuideView({ onBack, isDarkMode }) {
                                 onExpand={() => setIsPhoneExpanded(true)}
                             />
                             <p className={`mt-1.5 text-center text-[10px] ${mutedClass}`}>
-                                Galaxy S26 기준 비율(360 × 780 · 19.5:9) · 상단 &quot;1:1 보기&quot;로 실측 비율 확대
+                                한눈에 보는 요약 본 · 상단 &quot;1:1 보기&quot;로 실제 크기로 확대
                             </p>
                         </div>
 
@@ -652,13 +658,14 @@ function UserGuideView({ onBack, isDarkMode }) {
                 )}
             </div>
 
-            {/* 실제 S26 크기로 크게 보는 전체 화면 모달 */}
+            {/* 전체 화면으로 크게 보는 모달 (상단 광고 배너와 겹치지 않도록 상단 여백 확보) */}
             {isPhoneExpanded && (
                 <div
                     role="dialog"
                     aria-modal="true"
                     aria-label="가이드 화면 크게 보기"
-                    className="fixed inset-0 z-[10000] flex flex-col bg-black/90 p-2 sm:p-4 backdrop-blur-sm"
+                    style={{ paddingTop: 'max(5.5rem, calc(env(safe-area-inset-top) + 4.75rem))' }}
+                    className="fixed inset-0 z-[10000] flex flex-col bg-black/90 px-2 pb-3 sm:px-4 backdrop-blur-sm"
                 >
                     <div className="mx-auto mb-2 flex w-full max-w-[380px] items-center justify-between gap-2 text-white">
                         <div className="min-w-0">
@@ -666,7 +673,7 @@ function UserGuideView({ onBack, isDarkMode }) {
                                 {currentPage.chapter} · {currentPage.title}
                             </span>
                             <span className="block text-[10px] text-gray-300">
-                                Galaxy S26 화면 비율 (360 × 780 · 19.5:9)
+                                전체 화면 크게 보기 (원본 비율 유지)
                             </span>
                         </div>
                         <button

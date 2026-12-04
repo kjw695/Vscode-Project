@@ -4,12 +4,23 @@ import { Share } from '@capacitor/share';
 import { Toast } from '@capacitor/toast';
 import { Capacitor } from '@capacitor/core';
 
-const CSV_HEADERS = [
+const CSV_HEADERS_KO = [
     '날짜', '회차', '구분', '항목명', '수량', '단가', '금액', '메모',
     '기록ID', '기록구분', '공통단가', '기록시간', '수정여부',
     '항목키', '직접금액', '항목순서', '행종류', '형식버전'
 ];
+const CSV_HEADERS_EN = [
+    'Date', 'Round', 'Type', 'Item', 'Count', 'Unit Price', 'Amount', 'Memo',
+    'Record ID', 'Record Type', 'Common Unit Price', 'Timestamp', 'Is Edited',
+    'Item Key', 'Direct Amount', 'Item Order', 'Row Kind', 'Format Version'
+];
 const CSV_VERSION = '2';
+
+// 휴대폰 시스템 언어 설정이 한국어인지 확인합니다.
+export const isKoreanSystemLanguage = () => {
+    const lang = typeof navigator !== 'undefined' ? (navigator.language || navigator.userLanguage || 'ko') : 'ko';
+    return String(lang).toLowerCase().startsWith('ko');
+};
 
 const LEGACY_INCOME_FIELDS = [
     { key: 'deliveryCount', label: '배송' },
@@ -92,7 +103,10 @@ const normalizeCsvDate = (value, rowNumber) => {
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 };
 
-const getEntryTypeLabel = (type) => type === 'expense' ? '지출' : '수익';
+const getEntryTypeLabel = (type, isKorean = true) => {
+    if (isKorean) return type === 'expense' ? '지출' : '수익';
+    return type === 'expense' ? 'expense' : 'income';
+};
 
 const getItemTotal = (item) => {
     const amount = Number(item.amount) || 0;
@@ -102,7 +116,7 @@ const getItemTotal = (item) => {
     return amount === 0 ? count * unitPrice : amount;
 };
 
-const createCsvRow = (entry, entryIndex, item, itemOrder, rowKind = 'item') => {
+const createCsvRow = (entry, entryIndex, item, itemOrder, rowKind = 'item', isKorean = true) => {
     const itemType = item?.type === 'expense' ? 'expense' : 'income';
     const count = Number(item?.count) || 0;
     const unitPrice = Number(item?.unitPrice) || 0;
@@ -112,7 +126,7 @@ const createCsvRow = (entry, entryIndex, item, itemOrder, rowKind = 'item') => {
     return [
         entry.date ?? '',
         Number(entry.round) || 0,
-        getEntryTypeLabel(itemType),
+        getEntryTypeLabel(itemType, isKorean),
         item?.name || item?.label || item?.key || '',
         count,
         unitPrice,
@@ -131,7 +145,64 @@ const createCsvRow = (entry, entryIndex, item, itemOrder, rowKind = 'item') => {
     ];
 };
 
-// 1. CSV 내보내기
+// 1. CSV 문자열 생성 (시스템 언어에 맞춰 헤더·구분 라벨 선택)
+export const buildCsvExportContent = (entries, isKorean = isKoreanSystemLanguage()) => {
+    const rows = [];
+    entries.forEach((entry, entryIndex) => {
+        if (!entry || !entry.date) return;
+
+        let itemOrder = 0;
+        let rowCount = 0;
+        const processedKeys = new Set();
+        const customItems = Array.isArray(entry.customItems) ? entry.customItems : [];
+
+        customItems.forEach((item) => {
+            if (!item) return;
+            if (item.key) processedKeys.add(item.key);
+            rows.push(createCsvRow(entry, entryIndex, item, itemOrder++, 'item', isKorean));
+            rowCount++;
+        });
+
+        LEGACY_INCOME_FIELDS.forEach(({ key, label }) => {
+            const count = Number(entry[key]) || 0;
+            if (processedKeys.has(key) || count <= 0) return;
+            rows.push(createCsvRow(entry, entryIndex, {
+                key, name: label, type: 'income', count,
+                unitPrice: Number(entry.unitPrice) || 0, amount: 0
+            }, itemOrder++, 'item', isKorean));
+            rowCount++;
+        });
+
+        LEGACY_EXPENSE_FIELDS.forEach(({ key, label }) => {
+            const amount = Number(entry[key]) || 0;
+            if (processedKeys.has(key) || amount <= 0) return;
+            rows.push(createCsvRow(entry, entryIndex, {
+                key, name: label, type: 'expense', count: 0, unitPrice: 0, amount
+            }, itemOrder++, 'item', isKorean));
+            rowCount++;
+        });
+
+        if (rowCount === 0) {
+            rows.push(createCsvRow(entry, entryIndex, {
+                name: '',
+                type: normalizeEntryType(entry.type) || 'income',
+                count: 0,
+                unitPrice: 0,
+                amount: 0
+            }, 0, 'record', isKorean));
+        }
+    });
+
+    if (rows.length === 0) return '';
+
+    const headers = isKorean ? CSV_HEADERS_KO : CSV_HEADERS_EN;
+    return Papa.unparse(
+        { fields: headers, data: rows },
+        { delimiter: ',', newline: '\r\n', skipEmptyLines: false }
+    );
+};
+
+// 1-2. CSV 내보내기
 export const exportDataAsCsv = async (entries, showMessage) => {
     try {
         if (!Array.isArray(entries) || entries.length === 0) {
@@ -139,65 +210,15 @@ export const exportDataAsCsv = async (entries, showMessage) => {
             return;
         }
 
-        const rows = [];
-        entries.forEach((entry, entryIndex) => {
-            if (!entry || !entry.date) return;
-
-            let itemOrder = 0;
-            let rowCount = 0;
-            const processedKeys = new Set();
-            const customItems = Array.isArray(entry.customItems) ? entry.customItems : [];
-
-            customItems.forEach((item) => {
-                if (!item) return;
-                if (item.key) processedKeys.add(item.key);
-                rows.push(createCsvRow(entry, entryIndex, item, itemOrder++));
-                rowCount++;
-            });
-
-            LEGACY_INCOME_FIELDS.forEach(({ key, label }) => {
-                const count = Number(entry[key]) || 0;
-                if (processedKeys.has(key) || count <= 0) return;
-                rows.push(createCsvRow(entry, entryIndex, {
-                    key, name: label, type: 'income', count,
-                    unitPrice: Number(entry.unitPrice) || 0, amount: 0
-                }, itemOrder++));
-                rowCount++;
-            });
-
-            LEGACY_EXPENSE_FIELDS.forEach(({ key, label }) => {
-                const amount = Number(entry[key]) || 0;
-                if (processedKeys.has(key) || amount <= 0) return;
-                rows.push(createCsvRow(entry, entryIndex, {
-                    key, name: label, type: 'expense', count: 0, unitPrice: 0, amount
-                }, itemOrder++));
-                rowCount++;
-            });
-
-            if (rowCount === 0) {
-                rows.push(createCsvRow(entry, entryIndex, {
-                    name: '',
-                    type: normalizeEntryType(entry.type) || 'income',
-                    count: 0,
-                    unitPrice: 0,
-                    amount: 0
-                }, 0, 'record'));
-            }
-        });
-
-        if (rows.length === 0) {
+        const isKorean = isKoreanSystemLanguage();
+        const csvContent = buildCsvExportContent(entries, isKorean);
+        if (!csvContent) {
             showMessage?.('CSV로 내보낼 수 있는 날짜별 기록이 없습니다.');
             return;
         }
 
-        // 쉼표·따옴표·셀 내부 줄바꿈도 CSV 규칙에 맞게 인용 처리합니다.
-        const csvContent = Papa.unparse(
-            { fields: CSV_HEADERS, data: rows },
-            { delimiter: ',', newline: '\r\n', skipEmptyLines: false }
-        );
-
         const date = new Date().toISOString().split('T')[0];
-        const fileName = `배달장부_상세내역_${date}.csv`;
+        const fileName = isKorean ? `배달장부_상세내역_${date}.csv` : `delivery_ledger_${date}.csv`;
         const csvWithBom = '\uFEFF' + csvContent;
 
         if (Capacitor.isNativePlatform()) {

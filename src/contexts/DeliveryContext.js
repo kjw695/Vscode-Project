@@ -659,6 +659,13 @@ export function DeliveryProvider({ children }) {
             );
             localStorage.setItem(GUEST_ENTRIES_STORAGE_KEY, JSON.stringify(remainingGuestEntries));
 
+            // 홈·데이터 관리 화면의 미합산 장부 배너 숫자를 즉시 다시 계산하도록 알립니다.
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('deliverytracker:guest-ledger-updated', {
+                    detail: { userId: user.id }
+                }));
+            }
+
             syncToStorage(nextAccountEntries, user.id);
             setEntries(nextAccountEntries);
 

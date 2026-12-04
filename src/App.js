@@ -668,25 +668,58 @@ useEffect(() => {
 
         if (!user?.id) return undefined;
 
+        const pendingSyncKey = user?.id ? `delivery_settings_pending_sync_${user.id}` : null;
+
         const syncCloudSettingsOnLogin = async () => {
+            const hasPendingSettings = pendingSyncKey && localStorage.getItem(pendingSyncKey) === '1';
+            const hasLocalSettings = localSettings && Object.keys(localSettings).length > 0;
+
+            // 오프라인 중에 항목/설정을 바꾼 이력이 있으면 서버 설정으로 덮어쓰지 않고 먼저 업로드합니다.
+            if (hasPendingSettings && hasLocalSettings) {
+                const { error: pushError } = await saveCloudSettings(user.id, localSettings);
+                if (!pushError) {
+                    localStorage.removeItem(pendingSyncKey);
+                }
+                return;
+            }
+
             const { data: cloudSettings, error } = await fetchCloudSettings(user.id);
             if (!isMounted || error) return;
 
-            const hasLocalSettings = localSettings && Object.keys(localSettings).length > 0;
             if (cloudSettings && !hasLocalSettings) {
                 // 새 기기·재설치 등으로 로컬 설정이 비어 있으면 서버 설정으로 복원합니다.
                 localStorage.setItem(getAppSettingsStorageKey(user.id), JSON.stringify(cloudSettings));
                 applySettings(cloudSettings);
             } else if (!cloudSettings && hasLocalSettings) {
                 // 기존 로컬 설정은 있고 서버에 아직 저장된 적이 없으면 서버에 백업합니다.
-                saveCloudSettings(user.id, localSettings);
+                const { error: backupError } = await saveCloudSettings(user.id, localSettings);
+                if (backupError && pendingSyncKey) {
+                    localStorage.setItem(pendingSyncKey, '1');
+                }
             }
         };
 
         syncCloudSettingsOnLogin();
 
+        const handleOnlineSettingsSync = async () => {
+            if (!pendingSyncKey || localStorage.getItem(pendingSyncKey) !== '1') return;
+            try {
+                const latest = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user.id)) || '{}');
+                if (Object.keys(latest).length === 0) return;
+                const { error: pushError } = await saveCloudSettings(user.id, latest);
+                if (!pushError) {
+                    localStorage.removeItem(pendingSyncKey);
+                }
+            } catch (syncError) {
+                console.warn('온라인 복구 시 설정 동기화 실패:', syncError);
+            }
+        };
+
+        window.addEventListener('online', handleOnlineSettingsSync);
+
         return () => {
             isMounted = false;
+            window.removeEventListener('online', handleOnlineSettingsSync);
         };
     }, [user?.id, isAuthLoading]);
 
@@ -734,7 +767,15 @@ useEffect(() => {
         const updatedSettings = { ...currentSettings, ...newSettings };
         localStorage.setItem(settingsKey, JSON.stringify(updatedSettings));
         if (user?.id) {
-            saveCloudSettings(user.id, updatedSettings);
+            const pendingSyncKey = `delivery_settings_pending_sync_${user.id}`;
+            localStorage.setItem(pendingSyncKey, '1');
+            saveCloudSettings(user.id, updatedSettings)
+                .then((res) => {
+                    if (!res?.error) {
+                        localStorage.removeItem(pendingSyncKey);
+                    }
+                })
+                .catch(() => {});
         }
     };
 
@@ -787,24 +828,24 @@ useEffect(() => {
         }
     }, [selectedMainTab, entryToEdit]);
 
-    // ✨ [수정] 탭이 바뀔 때마다, 홈/데이터/통계 화면이면 무조건 광고 스티커 강제로 떼어내기!
+    // 탭 이동·로그인 상태 전환 시 광고 비노출 화면(홈/데이터/통계)에서는 Android/iOS 모두 배너를 확실히 숨깁니다.
     useEffect(() => {
-        const forceHideBanner = async () => {
-            // 🛡️ 안드로이드는 이미 완벽하니까 건드리지 마! 오직 아이폰(iOS)일 때만 실행해!
-            if (!isIOS) return; 
+        if (Capacitor.getPlatform() === 'web') return undefined;
 
-            if (selectedMainTab !== 'more' && selectedMainTab !== 'search') {
-                // 1차 공격: 즉시 숨기기 시도
-                try { await AdMob.hideBanner(); } catch (error) {}
-                
-                // 2차 시간차 공격: 광고가 구글에서 도착할 시간(0.5초)을 기다렸다가 한 번 더 확실하게 숨김!!
-                setTimeout(async () => {
-                    try { await AdMob.hideBanner(); } catch (error) {}
-                }, 500); 
-            }
+        const shouldShowBanner = !isDailyInspectionPreviewOpen && (
+            selectedMainTab === 'more' ||
+            selectedMainTab === 'search' ||
+            activeContentTab === 'dailyInspection'
+        );
+        if (shouldShowBanner) return undefined;
+
+        const hideBannerNow = async () => {
+            try { await AdMob.hideBanner(); } catch (error) {}
         };
-        forceHideBanner();
-    }, [selectedMainTab, isIOS]);
+        hideBannerNow();
+        const timerId = window.setTimeout(hideBannerNow, 400);
+        return () => window.clearTimeout(timerId);
+    }, [selectedMainTab, activeContentTab, isDailyInspectionPreviewOpen, isLoggedIn]);
 
     const resetForm = () => {
         
@@ -1942,7 +1983,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             onClose={() => setIsStatisticsCompareOpen(false)}
         />
     ) : (
-        <StatsDisplay statisticsView={statisticsView} setStatisticsView={setStatisticsView} handleMonthChange={handleMonthChange} selectedYear={selectedYear} currentCalendarDate={currentCalendarDate} monthlyProfit={monthlyProfit} yearlyProfit={yearlyProfit} cumulativeProfit={cumulativeProfit} previousMonthlyProfit={previousMonthlyProfit} isDarkMode={isDarkMode} showMessage={showMessage} monthlyStatsSubTab={monthlyStatsSubTab} setMonthlyStatsSubTab={setMonthlyStatsSubTab} setSelectedYear={setSelectedYear} yearlyPeriod={yearlyPeriod} cumulativePeriod={cumulativePeriod} setSelectedMonth={setSelectedMonth} setCurrentCalendarDate={setCurrentCalendarDate} onProtectedTabClick={handleProtectedTabClick} selectedItemsForAverage={selectedItemsForAverage} onOpenCompare={() => setIsStatisticsCompareOpen(true)} />
+        <StatsDisplay statisticsView={statisticsView} setStatisticsView={setStatisticsView} handleMonthChange={handleMonthChange} selectedYear={selectedYear} currentCalendarDate={currentCalendarDate} monthlyProfit={monthlyProfit} yearlyProfit={yearlyProfit} cumulativeProfit={cumulativeProfit} previousMonthlyProfit={previousMonthlyProfit} isDarkMode={isDarkMode} showMessage={showMessage} monthlyStatsSubTab={monthlyStatsSubTab} setMonthlyStatsSubTab={setMonthlyStatsSubTab} setSelectedYear={setSelectedYear} yearlyPeriod={yearlyPeriod} cumulativePeriod={cumulativePeriod} setSelectedMonth={setSelectedMonth} setCurrentCalendarDate={setCurrentCalendarDate} onProtectedTabClick={handleProtectedTabClick} selectedItemsForAverage={selectedItemsForAverage} onOpenCompare={() => handleProtectedTabClick('compare', () => setIsStatisticsCompareOpen(true))} />
     )
 )}
 

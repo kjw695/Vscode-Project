@@ -15,7 +15,14 @@ const formatNumber = (num) => {
 };
 
 const unformatNumber = (str) => {
-    return str.replace(/,/g, '');
+    return String(str ?? '').replace(/,/g, '');
+};
+
+// 빈칸은 0으로 허용하고, 숫자(소수점 포함) 외 문자가 섞이면 false를 반환합니다.
+const isValidNumericInput = (str) => {
+    const cleaned = unformatNumber(str).trim();
+    if (cleaned === '') return true;
+    return /^\d+(\.\d+)?$/.test(cleaned);
 };
 
 // ----------------------------------------------------------------------
@@ -186,6 +193,8 @@ const DataEntryForm = ({
     const [currentRound, setCurrentRound] = useState(null);
     const [viewMode, setViewMode] = useState('form'); 
     const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+    const [invalidFieldKeys, setInvalidFieldKeys] = useState({});
+    const [numericWarning, setNumericWarning] = useState('');
     
     // 스크롤 컨테이너 및 키보드 가림 방지용 참조
     const listContainerRef = useRef(null);
@@ -392,9 +401,40 @@ const DataEntryForm = ({
         setSelectedExtraKeys(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]);
     };
 
+    const updateNumericValidation = useCallback((fieldKey, rawValue) => {
+        const valid = isValidNumericInput(rawValue);
+        setInvalidFieldKeys((prev) => {
+            const next = { ...prev };
+            if (valid) {
+                delete next[fieldKey];
+            } else {
+                next[fieldKey] = true;
+            }
+            const hasInvalid = Object.keys(next).length > 0;
+            setNumericWarning(hasInvalid ? '숫자만 입력할 수 있습니다. 문자를 지워주세요.' : '');
+            return next;
+        });
+        return valid;
+    }, []);
+
     const handleItemPriceChange = (key, value) => {
         const numValue = unformatNumber(value);
+        updateNumericValidation(`itemPrice:${key}`, numValue);
         setSelectedItemPrices(prev => ({ ...prev, [key]: numValue }));
+    };
+
+    const handleCommonUnitPriceChange = (value) => {
+        const numValue = unformatNumber(value);
+        updateNumericValidation('unitPrice', numValue);
+        setUnitPrice(numValue);
+    };
+
+    const handleItemQtyChange = (key, value) => {
+        const numValue = unformatNumber(value);
+        updateNumericValidation(`qty:${key}`, numValue);
+        if (handleInputChange) {
+            handleInputChange(key, numValue);
+        }
     };
 
     const handleRoundClick = (round) => {
@@ -454,6 +494,21 @@ const DataEntryForm = ({
 
     const onFormSubmit = (e) => {
         e.preventDefault();
+
+        // 숫자 입력 칸에 문자가 남아 있으면 즉시 경고하고 저장을 차단합니다.
+        const hasInvalidFields = Object.keys(invalidFieldKeys).length > 0 ||
+            (formType === 'income' && !isValidNumericInput(unitPrice)) ||
+            (formType === 'income' && Object.values(selectedItemPrices).some((val) => !isValidNumericInput(val))) ||
+            (formType === 'income'
+                ? (incomeConfig || []).some((item) => !isValidNumericInput(formData?.[item.key]))
+                : (expenseConfig || []).some((item) => !isValidNumericInput(formData?.[item.key])));
+
+        if (hasInvalidFields) {
+            setNumericWarning('숫자만 입력할 수 있습니다. 문자를 지워주세요.');
+            alert('숫자만 입력할 수 있습니다.\n문자가 입력된 칸을 수정한 뒤 다시 저장해주세요.');
+            return;
+        }
+
         const customItems = [];
         
         if (formType === 'income' && incomeConfig) {
@@ -651,9 +706,14 @@ else {
                         type="text" 
                         inputMode="numeric" 
                         value={formatNumber(formData[item.key])} 
-                        onChange={(e) => handleInputChange(item.key, unformatNumber(e.target.value))} 
+                        onChange={(e) => handleItemQtyChange(item.key, e.target.value)} 
                         onFocus={handleFocus}  // 이 줄을 꼭 넣어주세요!
-                        className={`w-full h-10 text-xl font-bold bg-transparent outline-none text-right ${isDarkMode ? 'text-white' : 'text-black'}`} 
+                        aria-invalid={Boolean(invalidFieldKeys[`qty:${item.key}`])}
+                        className={`w-full h-10 text-xl font-bold bg-transparent outline-none text-right ${
+                            invalidFieldKeys[`qty:${item.key}`]
+                                ? 'text-rose-500 underline decoration-rose-500'
+                                : (isDarkMode ? 'text-white' : 'text-black')
+                        }`} 
                         placeholder="0" 
                     />
                 </div>
@@ -870,9 +930,14 @@ if (viewMode === 'installment') return (
                             type="text"
                             inputMode="numeric"
                             value={formatNumber(unitPrice)}
-                            onChange={(e) => setUnitPrice(unformatNumber(e.target.value))}
+                            onChange={(e) => handleCommonUnitPriceChange(e.target.value)}
                             onFocus={handleFocus}
-                            className={`w-full h-10 text-xl font-bold bg-transparent outline-none ${isDarkMode ? 'text-white' : 'text-black'}`}
+                            aria-invalid={Boolean(invalidFieldKeys.unitPrice)}
+                            className={`w-full h-10 text-xl font-bold bg-transparent outline-none ${
+                                invalidFieldKeys.unitPrice
+                                    ? 'text-rose-500 underline decoration-rose-500'
+                                    : (isDarkMode ? 'text-white' : 'text-black')
+                            }`}
                             placeholder="0"
                         />
                     </div>
@@ -934,6 +999,14 @@ if (viewMode === 'installment') return (
     className={`fixed left-0 right-0 p-2 px-4 z-40 border-t shadow-[0_-5px_15px_-3px_rgba(0,0,0,0.15)] ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-slate-50 border-slate-200'}`}
     style={{ bottom: keyboardVisible ? `${keyboardOverlap}px` : 'calc(61px + env(safe-area-inset-bottom))' }}
 >
+                {numericWarning && (
+                    <div
+                        role="alert"
+                        className="max-w-md mx-auto mb-1.5 rounded-lg bg-rose-500/15 px-3 py-1 text-center text-xs font-extrabold text-rose-600 dark:text-rose-400"
+                    >
+                        ⚠️ {numericWarning}
+                    </div>
+                )}
                 <div className="max-w-md mx-auto flex items-center justify-between gap-3">
                     <div className="flex flex-col ml-2">
                         <span className={`text-[10px] font-bold ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>예상 합계</span>

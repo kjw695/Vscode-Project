@@ -1,5 +1,5 @@
 import Papa from 'papaparse';
-import { parseCsvData, exportDataAsCsv } from './dataHandlers';
+import { buildCsvExportContent, parseCsvData, exportDataAsCsv } from './dataHandlers';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem } from '@capacitor/filesystem';
 import { Toast } from '@capacitor/toast';
@@ -147,8 +147,10 @@ describe('CSV ledger import', () => {
             ]
         }];
 
+        const langSpy = jest.spyOn(navigator, 'language', 'get').mockReturnValue('ko-KR');
         const showMessage = jest.fn();
         await exportDataAsCsv(source, showMessage);
+        langSpy.mockRestore();
 
         expect(Filesystem.writeFile).toHaveBeenCalledTimes(1);
         expect(Filesystem.writeFile).toHaveBeenCalledWith(expect.objectContaining({
@@ -205,5 +207,40 @@ describe('CSV ledger import', () => {
         ].join('\n');
 
         await expect(parseFile(csv)).rejects.toThrow(/달력에 존재하지 않습니다/);
+    });
+
+    test('시스템 언어가 영어이면 영문 CSV 헤더와 타입으로 내보내고 다시 복원할 수 있다', async () => {
+        const source = [{
+            id: 's99_1790000000000',
+            date: '2026-12-01',
+            type: 'income',
+            unitPrice: 700,
+            round: 1,
+            memo: 'English test',
+            timestamp: '2026-12-01T02:00:00.000Z',
+            isEdited: false,
+            customItems: [
+                {
+                    key: 'deliveryCount',
+                    name: '배송',
+                    type: 'income',
+                    count: 5,
+                    unitPrice: 700,
+                    amount: 0
+                }
+            ]
+        }];
+
+        const englishCsv = buildCsvExportContent(source, false);
+        expect(englishCsv.startsWith('Date,Round,Type,Item,Count,Unit Price,Amount,Memo')).toBe(true);
+        expect(englishCsv).toContain(',income,');
+
+        const restored = await parseFile(englishCsv);
+        expect(restored).toHaveLength(1);
+        expect(restored[0].customItems[0]).toMatchObject({
+            key: 'deliveryCount',
+            count: 5,
+            unitPrice: 700
+        });
     });
 });

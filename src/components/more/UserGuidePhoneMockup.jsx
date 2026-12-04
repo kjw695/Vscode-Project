@@ -21,6 +21,7 @@ import {
     Download,
     FileText,
     Home,
+    LayoutGrid,
     Link2,
     List,
     LogOut,
@@ -47,6 +48,7 @@ import {
 // 갤럭시 S26 기본형 기준 논리 화면 크기 (1080x2340, 3x DPR, 19.5:9 비율)
 export const S26_VIEWPORT_WIDTH = 360;
 export const S26_VIEWPORT_HEIGHT = 780;
+export const SUMMARY_VIEWPORT_HEIGHT = 530;
 
 // 설명 번호 핀과 목업 내부 강조 배지를 동일 색상의 원형 번호로 맞춥니다.
 export const PinBadge = ({ num, color = 'blue', active = false }) => {
@@ -86,7 +88,9 @@ export default function UserGuidePhoneMockup({
 }) {
     const dark = Boolean(isDarkMode);
     const wrapperRef = useRef(null);
+    const screenRef = useRef(null);
     const [scale, setScale] = useState(expanded ? 0.92 : 0.84);
+    const [pinScrollDirection, setPinScrollDirection] = useState(null); // 'above' | 'below' | null
     const [entryFormType, setEntryFormType] = useState('income');
     const [compareViewMode, setCompareViewMode] = useState('compare');
     const [compareMetric, setCompareMetric] = useState('rev');
@@ -123,17 +127,23 @@ export default function UserGuidePhoneMockup({
         }
     }, [pageId, activePin]);
 
+    const viewportHeight = expanded ? S26_VIEWPORT_HEIGHT : SUMMARY_VIEWPORT_HEIGHT;
+
     useEffect(() => {
         const updateScale = () => {
             const availableWidth = wrapperRef.current?.clientWidth || S26_VIEWPORT_WIDTH;
             const widthRatio = Math.min(1, availableWidth / S26_VIEWPORT_WIDTH);
 
             if (expanded && typeof window !== 'undefined') {
-                const maxDialogHeight = Math.max(460, window.innerHeight - 130);
+                const maxDialogHeight = Math.max(440, window.innerHeight - 190);
                 const heightRatio = maxDialogHeight / S26_VIEWPORT_HEIGHT;
                 setScale(Math.max(0.55, Math.min(1, widthRatio, heightRatio)));
             } else {
-                setScale(Math.max(0.65, widthRatio));
+                const maxInlineHeight = typeof window !== 'undefined'
+                    ? Math.min(390, Math.max(300, Math.round(window.innerHeight * 0.46)))
+                    : 360;
+                const inlineHeightRatio = maxInlineHeight / SUMMARY_VIEWPORT_HEIGHT;
+                setScale(Math.max(0.52, Math.min(1, widthRatio, inlineHeightRatio)));
             }
         };
 
@@ -168,11 +178,79 @@ export default function UserGuidePhoneMockup({
     };
     const activeTab = activeBottomTabMap[pageId] || 'home';
 
+    const findActivePinTarget = (pin) => {
+        if (!screenRef.current || !pin) return null;
+        return (
+            screenRef.current.querySelector(`[data-guide-pin="${pin}"]`) ||
+            screenRef.current.querySelector(`[data-guide-pin-badge="${pin}"]`)
+        );
+    };
+
+    // 현재 선택된 번호 핀이 미리보기 폰 화면 위/아래 밖에 있는지 계산해 표시합니다.
+    const updatePinOffscreenState = () => {
+        const container = screenRef.current;
+        if (!container || !activePin) {
+            setPinScrollDirection(null);
+            return;
+        }
+        const target = findActivePinTarget(activePin);
+        if (!target) {
+            setPinScrollDirection(null);
+            return;
+        }
+        const cRect = container.getBoundingClientRect();
+        const tRect = target.getBoundingClientRect();
+        if (tRect.bottom < cRect.top + 8) {
+            setPinScrollDirection('above');
+        } else if (tRect.top > cRect.bottom - 8) {
+            setPinScrollDirection('below');
+        } else {
+            setPinScrollDirection(null);
+        }
+    };
+
+    const scrollActivePinIntoView = () => {
+        const container = screenRef.current;
+        if (!container || !activePin) return;
+        const target = findActivePinTarget(activePin);
+        if (!target) {
+            setPinScrollDirection(null);
+            return;
+        }
+        const cRect = container.getBoundingClientRect();
+        const tRect = target.getBoundingClientRect();
+        // 바깥 가이드 페이지 스크롤은 건드리지 않고, 모형 폰 내부 스크롤만 이동합니다.
+        const relativeTop = (tRect.top - cRect.top) / Math.max(scale, 0.3);
+        const targetHeight = tRect.height / Math.max(scale, 0.3);
+        const containerHeight = container.clientHeight;
+        const desiredTop = container.scrollTop + relativeTop - Math.max(12, (containerHeight - targetHeight) / 2);
+
+        if (typeof container.scrollTo === 'function') {
+            container.scrollTo({ top: Math.max(0, desiredTop), behavior: 'smooth' });
+        } else {
+            container.scrollTop = Math.max(0, desiredTop);
+        }
+    };
+
+    useEffect(() => {
+        if (!activePin) {
+            setPinScrollDirection(null);
+            return undefined;
+        }
+        const timerId = setTimeout(() => {
+            scrollActivePinIntoView();
+            updatePinOffscreenState();
+        }, 70);
+        return () => clearTimeout(timerId);
+    }, [activePin, pageId, expanded, compareViewMode, searchSubView, inspectionSubView, accountSubView]);
+
     const pinButton = (num, color = 'blue') => (
         <button
             type="button"
+            data-guide-pin-badge={num}
             onClick={() => onSelectPin?.(num)}
             aria-label={`${num}번 설명 보기`}
+            style={!expanded ? { transform: 'scale(1.12)' } : undefined}
             className="inline-flex shrink-0 items-center justify-center rounded-full focus:outline-none"
         >
             <PinBadge num={num} color={color} active={activePin === num} />
@@ -299,8 +377,48 @@ export default function UserGuidePhoneMockup({
                         </div>
                     </section>
 
+                    {/* 당겨서 여는 시간별 날씨 패널 (2번 강조 시 자동 미리보기) */}
+                    {activePin === 2 && (
+                        <section
+                            data-guide-pin="2"
+                            className={`rounded-2xl border px-2.5 py-2 shadow-sm ${cardBg} ring-2 ring-amber-400`}
+                        >
+                            <div className="flex items-center justify-between gap-1 text-[10px]">
+                                <span className={`font-bold ${muted}`}>오송읍 ☀️ 현재 15.6°C</span>
+                                <span className="rounded-full bg-blue-500/15 px-2 py-0.5 font-extrabold text-blue-600 dark:text-blue-400">
+                                    15시~18시 비 예보 (80%)
+                                </span>
+                            </div>
+                            <div className="mt-1.5 grid grid-cols-4 gap-1 text-center text-[9.5px]">
+                                <div className="rounded-lg border border-slate-200 px-1 py-1 dark:border-slate-700">
+                                    <div className={muted}>지금</div>
+                                    <div>☀️</div>
+                                    <div className="font-black">15°</div>
+                                </div>
+                                <div className="rounded-lg border border-blue-300 bg-blue-50/90 px-1 py-1 dark:border-blue-500/40 dark:bg-blue-500/15">
+                                    <div className={muted}>15시</div>
+                                    <div>🌧️</div>
+                                    <div className="font-black text-blue-600 dark:text-blue-400">80%</div>
+                                </div>
+                                <div className="rounded-lg border border-blue-300 bg-blue-50/90 px-1 py-1 dark:border-blue-500/40 dark:bg-blue-500/15">
+                                    <div className={muted}>16시</div>
+                                    <div>🌧️</div>
+                                    <div className="font-black text-blue-600 dark:text-blue-400">70%</div>
+                                </div>
+                                <div className="rounded-lg border border-slate-200 px-1 py-1 dark:border-slate-700">
+                                    <div className={muted}>19시</div>
+                                    <div>☁️</div>
+                                    <div className="font-black">11°</div>
+                                </div>
+                            </div>
+                        </section>
+                    )}
+
                     {/* 이번 달 총 금액 + 전월 대비 + 날씨 + 트럭 목표 게이지 */}
-                    <section className={`overflow-hidden rounded-2xl border px-3 pt-2.5 pb-2 shadow-sm ${cardBg} ${highlightRing(2)}`}>
+                    <section
+                        data-guide-pin={activePin === 2 ? undefined : '2'}
+                        className={`overflow-hidden rounded-2xl border px-3 pt-2.5 pb-2 shadow-sm ${cardBg} ${highlightRing(2)}`}
+                    >
                         <div className="flex items-center justify-between gap-1">
                             <div className="flex items-center gap-1.5">
                                 {pinButton(2, 'amber')}
@@ -383,10 +501,10 @@ export default function UserGuidePhoneMockup({
                         </div>
 
                         <div className={`grid w-full grid-cols-7 border-l ${dividerClass}`}>
-                            {calendarCells.map((cell) => (
+                            {(expanded ? calendarCells : calendarCells.slice(0, 14)).map((cell) => (
                                 <div
                                     key={cell.d}
-                                    className={`flex h-20 min-w-0 flex-col items-center justify-start border-b border-r p-1 text-left ${dividerClass} ${
+                                    className={`flex ${expanded ? 'h-20' : 'h-14'} min-w-0 flex-col items-center justify-start border-b border-r p-1 text-left ${dividerClass} ${
                                         cell.today
                                             ? (dark ? 'bg-blue-900/40 ring-1 ring-inset ring-blue-500' : 'bg-blue-50 ring-1 ring-inset ring-blue-500')
                                             : cell.off
@@ -735,6 +853,14 @@ export default function UserGuidePhoneMockup({
                     <section>
                         <p className="mb-1 px-2 text-[11px] font-bold uppercase text-gray-500">장부 화면 설정</p>
                         <div className="space-y-0.5">
+                            <div data-guide-pin="4" className={`${rowClass} ${highlightRing(4)}`}>
+                                <div className="flex items-center gap-2">
+                                    {pinButton(4, 'purple')}
+                                    <LayoutGrid size={20} />
+                                    <span className="ml-1.5 text-sm font-medium">홈 화면 배치 설정</span>
+                                </div>
+                                <ChevronRight size={18} className="text-gray-400" />
+                            </div>
                             <div className={rowClass}>
                                 <div className="flex items-center">
                                     <BarChart3 size={20} />
@@ -1590,7 +1716,7 @@ export default function UserGuidePhoneMockup({
         );
     };
 
-    const frameHeight = Math.round(S26_VIEWPORT_HEIGHT * scale);
+    const frameHeight = Math.round(viewportHeight * scale);
 
     return (
         <div ref={wrapperRef} className="w-full select-none">
@@ -1601,18 +1727,25 @@ export default function UserGuidePhoneMockup({
                         top: 0,
                         left: 0,
                         width: S26_VIEWPORT_WIDTH,
-                        height: S26_VIEWPORT_HEIGHT,
+                        height: viewportHeight,
                         transform: `scale(${scale})`,
                         transformOrigin: 'top left'
                     }}
                     className="flex flex-col overflow-hidden rounded-[32px] border-[4px] border-gray-800 bg-gray-800 shadow-xl dark:border-gray-600 dark:bg-gray-950"
                 >
-                    {/* 상단 상태바 (Galaxy S26 펀치홀 카메라 및 상태바) */}
+                    {/* 상단 상태바 */}
                     <div className="flex h-7 shrink-0 items-center justify-between bg-gray-900 px-4 text-[11px] font-semibold text-gray-200">
-                        <span>9:41</span>
+                        <div className="flex items-center gap-1.5">
+                            <span>9:41</span>
+                            {activePin && (
+                                <span className="rounded-full bg-amber-400 px-1.5 py-0 text-[9px] font-black text-slate-950">
+                                    {activePin}번 확인
+                                </span>
+                            )}
+                        </div>
                         <span className="h-3 w-3 rounded-full border border-gray-700 bg-black" aria-hidden="true" />
                         <div className="flex items-center gap-2">
-                            <span>S26</span>
+                            <span className="font-bold text-amber-300">{expanded ? '전체 보기' : '요약 본'}</span>
                             {onExpand && !expanded && (
                                 <button
                                     type="button"
@@ -1627,9 +1760,33 @@ export default function UserGuidePhoneMockup({
                         </div>
                     </div>
 
-                    {/* 실제 앱 화면 본문 (360×780 비율 유지, 스크롤바는 숨김) */}
-                    <div className={`no-scrollbar min-h-0 flex-1 overflow-y-auto ${screenBg}`}>
-                        {renderBody()}
+                    {/* 실제 앱 화면 본문 (스크롤바는 숨김 + 선택된 번호 화면 밖 안내) */}
+                    <div className="relative min-h-0 flex-1 flex flex-col">
+                        {pinScrollDirection === 'above' && activePin && (
+                            <button
+                                type="button"
+                                onClick={scrollActivePinIntoView}
+                                className="absolute top-1.5 left-1/2 z-30 -translate-x-1/2 animate-bounce rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black text-slate-950 shadow-md"
+                            >
+                                ▲ {activePin}번 위치 위쪽
+                            </button>
+                        )}
+                        <div
+                            ref={screenRef}
+                            onScroll={updatePinOffscreenState}
+                            className={`no-scrollbar min-h-0 flex-1 overflow-y-auto ${screenBg}`}
+                        >
+                            {renderBody()}
+                        </div>
+                        {pinScrollDirection === 'below' && activePin && (
+                            <button
+                                type="button"
+                                onClick={scrollActivePinIntoView}
+                                className="absolute bottom-1.5 left-1/2 z-30 -translate-x-1/2 animate-bounce rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black text-slate-950 shadow-md"
+                            >
+                                ▼ {activePin}번 위치 아래쪽
+                            </button>
+                        )}
                     </div>
 
                     {/* 하단 5개 탭 네비게이션 */}

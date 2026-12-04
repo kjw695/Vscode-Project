@@ -1,0 +1,27 @@
+diff --git a/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java b/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
+--- a/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
++++ b/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
+@@ -225,8 +225,22 @@
+     private void updateExistingAdView(AdOptions adOptions) {
++        // Keep the AdView that existed when this update was requested.
++        // removeBanner() or an ad-load failure may clear mAdView before
++        // this UI-thread task runs.
++        final AdView adView = mAdView;
++        if (adView == null) {
++            return;
++        }
++
+         activitySupplier
+             .get()
+             .runOnUiThread(() -> {
++                // Another UI-thread task may have removed or replaced the banner.
++                if (adView != mAdView) {
++                    Log.d(logTag, "Banner update skipped because the view was removed or replaced");
++                    return;
++                }
++
+                 final AdRequest adRequest = RequestHelper.createRequest(adOptions);
+-                mAdView.loadAd(adRequest);
++                adView.loadAd(adRequest);
+             });
+     }

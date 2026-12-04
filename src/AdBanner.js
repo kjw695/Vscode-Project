@@ -11,25 +11,29 @@ import { initializeAdMobWithConsent } from './services/adMobConsentService';
 
 const AdBanner = ({ isVisible, activeTab }) => {
     const isInitialized = useRef(false);
+    const isInitializing = useRef(false);
     const bannerReady = useRef(false);
     const isVisibleRef = useRef(isVisible);
+    const isMountedRef = useRef(true);
+    const loadedListenerRef = useRef(null);
+    const failedListenerRef = useRef(null);
     const [showContactFallback, setShowContactFallback] = useState(false);
 
     useEffect(() => {
         isVisibleRef.current = isVisible;
     }, [isVisible]);
 
-    // Refresh UMP consent first. Initialize Mobile Ads and request a banner
-    // only when UMP reports that ads may be requested.
+    // 홈·데이터·통계 등 비노출 화면에서는 배너를 아예 생성하지 않고,
+    // 더보기·검색·일상점검표처럼 광고가 허용된 화면에 처음 진입할 때만 초기화합니다.
     useEffect(() => {
         if (Capacitor.getPlatform() === 'web') {
             setShowContactFallback(true);
             return undefined;
         }
+        if (!isVisible || isInitialized.current || isInitializing.current) {
+            return undefined;
+        }
 
-        let isMounted = true;
-        let loadedListener = null;
-        let failedListener = null;
         let fallbackTimer = null;
         let bannerLoaded = false;
 
@@ -41,48 +45,49 @@ const AdBanner = ({ isVisible, activeTab }) => {
         };
 
         const initializeBanner = async () => {
-            if (isInitialized.current) return;
+            isInitializing.current = true;
 
             try {
                 const canRequestAds = await initializeAdMobWithConsent();
-                if (!isMounted) return;
+                if (!isMountedRef.current) return;
 
                 if (!canRequestAds) {
                     setShowContactFallback(true);
                     return;
                 }
 
-                isInitialized.current = true;
-
                 // Register both events before requesting the banner so the
                 // first load result is not missed.
-                loadedListener = await AdMob.addListener(
-                    BannerAdPluginEvents.Loaded,
-                    () => {
-                        bannerLoaded = true;
-                        clearFallbackTimer();
-                        setShowContactFallback(false);
+                if (!loadedListenerRef.current) {
+                    loadedListenerRef.current = await AdMob.addListener(
+                        BannerAdPluginEvents.Loaded,
+                        () => {
+                            bannerLoaded = true;
+                            clearFallbackTimer();
+                            setShowContactFallback(false);
 
-                        if (!isVisibleRef.current) {
-                            AdMob.hideBanner().catch(() => {});
+                            if (!isVisibleRef.current) {
+                                AdMob.hideBanner().catch(() => {});
+                            }
                         }
-                    }
-                );
+                    );
+                }
 
-                failedListener = await AdMob.addListener(
-                    BannerAdPluginEvents.FailedToLoad,
-                    (error) => {
-                        clearFallbackTimer();
-                        setShowContactFallback(true);
-                        console.warn(
-                            '[AdMob] 배너 로드 실패 상세:',
-                            JSON.stringify(error)
-                        );
-                    }
-                );
+                if (!failedListenerRef.current) {
+                    failedListenerRef.current = await AdMob.addListener(
+                        BannerAdPluginEvents.FailedToLoad,
+                        (error) => {
+                            clearFallbackTimer();
+                            setShowContactFallback(true);
+                            console.warn(
+                                '[AdMob] 배너 로드 실패 상세:',
+                                JSON.stringify(error)
+                            );
+                        }
+                    );
+                }
 
-                // Google 공식 anchored adaptive banner test unit ID.
-                // 반드시 진단용이며, 출시 전 실제 광고 단위 ID로 복구해야 합니다.
+                // Google 공식 anchored adaptive banner unit ID.
                 const adId = Capacitor.getPlatform() === 'android'
                     ? 'ca-app-pub-9892155087017006/1500730918'
                     : 'ca-app-pub-3940256099942544/2934735716';
@@ -90,7 +95,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
                 // Show a contact fallback if no load result arrives.
                 // A late successful load event automatically hides it.
                 fallbackTimer = window.setTimeout(() => {
-                    if (isMounted && !bannerLoaded) {
+                    if (isMountedRef.current && !bannerLoaded) {
                         setShowContactFallback(true);
                     }
                 }, 10000);
@@ -103,33 +108,32 @@ const AdBanner = ({ isVisible, activeTab }) => {
                     isTesting: false
                 });
 
-                if (!isMounted) {
+                if (!isMountedRef.current) {
                     clearFallbackTimer();
                     await AdMob.removeBanner().catch(() => {});
                     return;
                 }
 
+                isInitialized.current = true;
                 bannerReady.current = true;
                 if (!isVisibleRef.current) {
                     await AdMob.hideBanner().catch(() => {});
                 }
             } catch (error) {
                 clearFallbackTimer();
-                if (isMounted) setShowContactFallback(true);
+                if (isMountedRef.current) setShowContactFallback(true);
                 console.error('AdMob 동의 확인 또는 배너 초기화 실패:', error);
+            } finally {
+                isInitializing.current = false;
             }
         };
 
         initializeBanner();
 
         return () => {
-            isMounted = false;
-            bannerReady.current = false;
             clearFallbackTimer();
-            loadedListener?.remove();
-            failedListener?.remove();
         };
-    }, []);
+    }, [isVisible]);
 
     // Toggle an initialized banner when the user changes tabs.
     useEffect(() => {
@@ -151,7 +155,11 @@ const AdBanner = ({ isVisible, activeTab }) => {
     }, [isVisible]);
 
     useEffect(() => {
+        isMountedRef.current = true;
         return () => {
+            isMountedRef.current = false;
+            loadedListenerRef.current?.remove?.();
+            failedListenerRef.current?.remove?.();
             if (Capacitor.getPlatform() !== 'web') {
                 AdMob.removeBanner().catch(() => {});
             }

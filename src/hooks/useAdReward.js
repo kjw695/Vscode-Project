@@ -31,10 +31,10 @@ export const useAdReward = ({
         localStorage.setItem(AD_COOLDOWN_KEY, Date.now().toString());
     };
 
-    // 📺 3. 연간/누적 탭을 누를 때 실행될 핵심 함수 (별도 콜백이 있으면 탭 전환 대신 콜백 실행)
+    // 📺 3. 연간/누적/비교 버튼을 누를 때 실행될 핵심 함수 (별도 콜백이 있으면 탭 전환 대신 콜백 실행)
     const handleProtectedTabClick = async (targetTab, onUnlocked) => { 
         const isExempt = checkAdCooldown(); 
-        const tabTitle = targetTab === 'yearly' ? '연간' : '누적';
+        const tabTitle = targetTab === 'yearly' ? '연간' : targetTab === 'compare' ? '비교' : '누적';
         const completeUnlock = () => {
             if (typeof onUnlocked === 'function') {
                 onUnlocked();
@@ -49,7 +49,7 @@ export const useAdReward = ({
         } else {
             // 공통 3시간 이용권이 없으면 광고 시청 안내 표시
             showConfirmation(
-                `${tabTitle} 통계를 확인하려면 짧은 광고 시청이 필요합니다.\n(1회 시청 시 연간·누적 통계 모두 3시간 이용 가능! 🎫)`,
+                `${tabTitle} 통계를 확인하려면 짧은 광고 시청이 필요합니다.\n(1회 시청 시 연간·누적·비교 통계 모두 3시간 이용 가능! 🎫)`,
                 async () => {
                     try {
                         setIsLoading(true);
