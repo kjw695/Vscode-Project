@@ -21,15 +21,10 @@ export function normalizeVolumeCalendarGroups(groups) {
                 .map((key) => String(key || '').trim())
                 .filter(Boolean)
         ));
-        const hasFreshBagVariants = sourceItemKeys.some((key) => (
-            key === 'freshBagCount100' || key === 'freshBagCount200'
-        ));
-        // 단가가 확인되지 않은 과거 프레시백은 가격별 그룹에 자동 귀속하지 않습니다.
+        // 구형 공통 키는 단가를 확인할 수 없는 과거 기록이므로 가격별 그룹에서 제외합니다.
         const itemKeys = Array.from(new Set(
             sourceItemKeys.map((key) => (
-                hasFreshBagVariants && key === 'freshBagCount'
-                    ? 'freshBagCountLegacy'
-                    : key
+                key === 'freshBagCount' ? 'freshBagCountLegacy' : key
             ))
         )).filter((key) => (
             key &&
@@ -76,15 +71,15 @@ export function createDefaultVolumeCalendarGroups(incomeConfig = [], legacyDispl
         const hasFreshBagVariants = config.some((item) => (
             item.key === 'freshBagCount100' || item.key === 'freshBagCount200'
         ));
-        const baseKeys = spec.key === 'freshBagCount' && hasFreshBagVariants
-            ? ['freshBagCount100', 'freshBagCount200']
-            : (spec.key === 'freshBagCount' ? ['freshBagCount'] : spec.keys);
+        const baseKeys = spec.key === 'freshBagCount'
+            ? (hasFreshBagVariants ? ['freshBagCount100', 'freshBagCount200'] : [])
+            : spec.keys;
         const primaryItem = config.find((item) => baseKeys.includes(item.key));
         const name = String(primaryItem?.label || spec.label).trim() || spec.label;
         const matchingKeys = config
             .filter((item) => (
                 String(item.label || '').trim() === name &&
-                !(spec.key === 'freshBagCount' && hasFreshBagVariants && item.key === 'freshBagCount')
+                !(spec.key === 'freshBagCount' && item.key === 'freshBagCount')
             ))
             .map((item) => String(item.key));
 
