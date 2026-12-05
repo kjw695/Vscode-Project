@@ -11,7 +11,7 @@ export const DayOffModal = ({
     currentUser, teamId, homeCalendarDesign = 'current',
     currentCalendarDate, homeCalendarDays = [], calendarMode = 'money',
     onToggleCalendarMode, onMonthChange, onToday,
-    homeCalendarVolumeItems = {}, incomeConfig = [], registerBackHandler
+    homeCalendarVolumeGroups = [], registerBackHandler
 }) => {
     // ✨ 화면 모드 상태: 'main'(나의 스케줄 달력) | 'settings'(휴무 설정)
     const [viewMode, setViewMode] = useState('main');
@@ -119,8 +119,7 @@ export const DayOffModal = ({
                                 onToggleCalendarMode={onToggleCalendarMode}
                                 onMonthChange={onMonthChange}
                                 onToday={onToday}
-                                homeCalendarVolumeItems={homeCalendarVolumeItems}
-                                incomeConfig={incomeConfig}
+                                homeCalendarVolumeGroups={homeCalendarVolumeGroups}
                                 refreshKey={scheduleRefreshKey}
                                 registerBackHandler={registerCalendarBackHandler}
                                 onNavigateToExchange={() => {
