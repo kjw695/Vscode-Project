@@ -900,10 +900,26 @@ export function DeliveryProvider({ children }) {
                             currentEntries = latestAfterSend.filter(item => String(item.id) !== entryKey);
                         } else {
                             const hasQueuedFollowup = queuedRetryEntriesRef.current.has(entryKey);
-                            currentEntries = latestAfterSend.map(item => String(item.id) === entryKey
-                                ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
-                                : item
-                            );
+                            if (isLocalId && hasUniqueDayOffMarker(latestEntry)) {
+                                currentEntries = reconcileLocalDayOffEntry(
+                                    latestAfterSend,
+                                    entryKey,
+                                    res.data,
+                                    user.id
+                                );
+                                if (hasQueuedFollowup) {
+                                    currentEntries = currentEntries.map(item =>
+                                        String(item.id) === String(res.data.id)
+                                            ? { ...item, isSynced: false }
+                                            : item
+                                    );
+                                }
+                            } else {
+                                currentEntries = latestAfterSend.map(item => String(item.id) === entryKey
+                                    ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
+                                    : item
+                                );
+                            }
                         }
 
                         syncToStorage(currentEntries, user.id);
