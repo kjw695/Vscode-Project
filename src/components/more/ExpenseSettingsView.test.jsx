@@ -50,7 +50,7 @@ describe('ExpenseSettingsView duplicate item names', () => {
         jest.spyOn(window, 'confirm').mockReturnValue(true);
         const duplicateLabel = screen.getAllByText('주유비')[1];
         const duplicateRow = duplicateLabel.parentElement.parentElement.parentElement;
-        fireEvent.click(duplicateRow.querySelector('button:last-of-type'));
+        fireEvent.click(duplicateRow.querySelectorAll('button')[2]);
 
         expect(setIncomeConfig).toHaveBeenCalledTimes(4);
         expect(setIncomeConfig.mock.calls[3][0]).toEqual([
