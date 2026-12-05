@@ -24,14 +24,18 @@ export function normalizeVolumeCalendarGroups(groups) {
         const hasFreshBagVariants = sourceItemKeys.some((key) => (
             key === 'freshBagCount100' || key === 'freshBagCount200'
         ));
-        const itemKeys = Array.from(new Set([
-            ...sourceItemKeys.map((key) => (
+        // 단가가 확인되지 않은 과거 프레시백은 가격별 그룹에 자동 귀속하지 않습니다.
+        const itemKeys = Array.from(new Set(
+            sourceItemKeys.map((key) => (
                 hasFreshBagVariants && key === 'freshBagCount'
                     ? 'freshBagCountLegacy'
                     : key
-            )),
-            ...(hasFreshBagVariants ? ['freshBagCountLegacy'] : [])
-        ])).filter((key) => key && !assignedKeys.has(key));
+            ))
+        )).filter((key) => (
+            key &&
+            key !== 'freshBagCountLegacy' &&
+            !assignedKeys.has(key)
+        ));
 
         if (itemKeys.length === 0) return result;
 
@@ -73,7 +77,7 @@ export function createDefaultVolumeCalendarGroups(incomeConfig = [], legacyDispl
             item.key === 'freshBagCount100' || item.key === 'freshBagCount200'
         ));
         const baseKeys = spec.key === 'freshBagCount' && hasFreshBagVariants
-            ? ['freshBagCount100', 'freshBagCount200', 'freshBagCountLegacy']
+            ? ['freshBagCount100', 'freshBagCount200']
             : (spec.key === 'freshBagCount' ? ['freshBagCount'] : spec.keys);
         const primaryItem = config.find((item) => baseKeys.includes(item.key));
         const name = String(primaryItem?.label || spec.label).trim() || spec.label;
