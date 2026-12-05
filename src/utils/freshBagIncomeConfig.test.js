@@ -125,6 +125,22 @@ describe('normalizeFreshBagIncomeConfig', () => {
         expect(reloaded.some(item => item.key === 'freshBagCount200')).toBe(true);
     });
 
+    test('이전 버전에서 숨겨 둔 구 키가 있어도 삭제한 100원 행을 다시 만들지 않는다', () => {
+        const previousVersionConfig = [
+            { key: 'freshBagCount200', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [200] },
+            { key: 'freshBagCount', label: '프레시백', isVisible: false, useCustomPrice: false, customPrice: [] }
+        ];
+
+        const reloaded = normalizeFreshBagIncomeConfig(JSON.parse(JSON.stringify(previousVersionConfig)));
+
+        expect(reloaded.some(item => item.key === 'freshBagCount100')).toBe(false);
+        expect(reloaded.find(item => item.key === 'freshBagCount200')).toBeDefined();
+        expect(reloaded.find(item => item.key === 'freshBagCount')).toMatchObject({
+            isVisible: false,
+            isLegacyCompatibilityOnly: true
+        });
+    });
+
     test('프레시백 항목이 없는 설정은 그대로 둔다', () => {
         const config = [{ key: 'deliveryCount', label: '배송', isVisible: true }];
         expect(normalizeFreshBagIncomeConfig(config)).toBe(config);
