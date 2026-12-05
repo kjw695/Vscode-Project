@@ -340,6 +340,17 @@ useEffect(() => {
     const [formType, setFormType] = useState('income');
     const [entryToEdit, setEntryToEdit] = useState(null);
 
+    // 단가 서버 동기화 중 사용자가 작성 중인 입력값을 보호합니다.
+    const entryDraftActiveRef = useRef(false);
+    const settingsLocalChangeVersionRef = useRef(0);
+    const markEntryDraftActive = useCallback(() => {
+        entryDraftActiveRef.current = true;
+    }, []);
+    const releaseEntryDraft = useCallback(() => {
+        entryDraftActiveRef.current = false;
+        window.dispatchEvent(new Event('deliverytracker:settings-refresh'));
+    }, []);
+
     // --- 통계용 상태 ---
 const [selectedMonth, setSelectedMonth] = useState(() => {
         // 저장된 설정(시작일)을 확인하고, 없으면 기본값 26일 사용
@@ -389,6 +400,7 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     // --- 설정값 관리 ---
     const [favoriteUnitPrices, setFavoriteUnitPrices] = useState([]);
     const [adminFavoritePricesInput, setAdminFavoritePricesInput] = useState('');
+    const [unitPriceSettingsRevision, setUnitPriceSettingsRevision] = useState(0);
     const [isNewCustomerPriceSetup, setIsNewCustomerPriceSetup] = useState(false);
     const [returnToDataEntryAfterUnitPrice, setReturnToDataEntryAfterUnitPrice] = useState(false);
     const [monthlyStartDay, setMonthlyStartDay] = useState(26);
@@ -600,11 +612,13 @@ useEffect(() => {
         checkForUpdate();
     }, []);
 
-    // 로그인 계정이 바뀌면 해당 계정의 설정을 불러오고, 서버 settings 테이블과도 동기화합니다.
+    // 로그인 계정의 설정을 로컬 우선으로 표시하고, 공통·개별 단가만 서버 최신값과 동기화합니다.
     useEffect(() => {
         if (isAuthLoading) return undefined;
 
         let isMounted = true;
+        const settingsKey = getAppSettingsStorageKey(user?.id);
+
         const defaultExpenseConfig = [
             { key: 'penaltyAmount', label: '패널티', isVisible: true },
             { key: 'industrialAccidentCost', label: '산재', isVisible: true },
@@ -642,9 +656,10 @@ useEffect(() => {
             setExpenseConfig(settings.expenseConfig || defaultExpenseConfig);
             const normalizedIncomeConfig = normalizeFreshBagIncomeConfig(settings.incomeConfig || defaultIncomeConfig);
             setIncomeConfig(normalizedIncomeConfig);
+            setUnitPriceSettingsRevision(previous => previous + 1);
             if (settings.incomeConfig && JSON.stringify(settings.incomeConfig) !== JSON.stringify(normalizedIncomeConfig)) {
                 localStorage.setItem(
-                    getAppSettingsStorageKey(user?.id),
+                    settingsKey,
                     JSON.stringify({ ...settings, incomeConfig: normalizedIncomeConfig })
                 );
             }
@@ -657,69 +672,174 @@ useEffect(() => {
             setSelectedMonth(getSmartCurrentMonth(startDay));
         };
 
-        let localSettings = {};
+        const readLatestLocalSettings = () => {
+            try {
+                return JSON.parse(localStorage.getItem(settingsKey) || '{}');
+            } catch (error) {
+                console.warn('[Settings] 로컬 설정 읽기 실패:', error);
+                return {};
+            }
+        };
+
+        // 기존 로컬 설정의 다른 항목은 유지하고, 단가 관련 필드만 서버 값으로 갱신합니다.
+        const applyCloudUnitPriceSettings = (cloudSettings, localSettings) => {
+            const hasCloudFavorites = Array.isArray(cloudSettings.favoriteUnitPrices);
+            const hasCloudIncomeConfig = Array.isArray(cloudSettings.incomeConfig);
+            if (!hasCloudFavorites && !hasCloudIncomeConfig) return;
+
+            const nextSettings = { ...localSettings };
+
+            if (hasCloudFavorites) {
+                nextSettings.favoriteUnitPrices = cloudSettings.favoriteUnitPrices;
+                setFavoriteUnitPrices(cloudSettings.favoriteUnitPrices);
+                setAdminFavoritePricesInput(cloudSettings.favoriteUnitPrices.join(', '));
+                setUnitPrice(
+                    cloudSettings.favoriteUnitPrices.length === 1
+                        ? String(cloudSettings.favoriteUnitPrices[0])
+                        : ''
+                );
+            }
+
+            if (hasCloudIncomeConfig) {
+                const localIncomeConfig = Array.isArray(localSettings.incomeConfig)
+                    ? localSettings.incomeConfig
+                    : incomeConfig;
+                const cloudItemsByKey = new Map(
+                    cloudSettings.incomeConfig
+                        .filter(item => item?.key)
+                        .map(item => [item.key, item])
+                );
+
+                const mergedIncomeConfig = normalizeFreshBagIncomeConfig(
+                    localIncomeConfig.map(localItem => {
+                        const cloudItem = cloudItemsByKey.get(localItem.key);
+                        if (!cloudItem) return localItem;
+
+                        const mergedItem = { ...localItem };
+                        if (Object.prototype.hasOwnProperty.call(cloudItem, 'useCustomPrice')) {
+                            mergedItem.useCustomPrice = cloudItem.useCustomPrice;
+                        }
+                        if (Object.prototype.hasOwnProperty.call(cloudItem, 'customPrice')) {
+                            mergedItem.customPrice = cloudItem.customPrice;
+                        }
+                        return mergedItem;
+                    })
+                );
+
+                nextSettings.incomeConfig = mergedIncomeConfig;
+                setIncomeConfig(mergedIncomeConfig);
+                setUnitPriceSettingsRevision(previous => previous + 1);
+            }
+
+            localStorage.setItem(settingsKey, JSON.stringify(nextSettings));
+        };
+
+        // 이 기기에 저장된 설정을 서버 요청보다 먼저 화면에 적용합니다.
+        let initialLocalSettings = {};
         try {
-            const savedSettings = localStorage.getItem(getAppSettingsStorageKey(user?.id));
-            localSettings = savedSettings ? JSON.parse(savedSettings) : {};
-            applySettings(localSettings);
+            initialLocalSettings = readLatestLocalSettings();
+            if (Object.keys(initialLocalSettings).length > 0) {
+                applySettings(initialLocalSettings);
+            }
         } catch (error) {
-            console.error("계정별 설정 로드 실패:", error);
+            console.error('계정별 설정 로드 실패:', error);
         }
 
         if (!user?.id) return undefined;
 
-        const pendingSyncKey = user?.id ? `delivery_settings_pending_sync_${user.id}` : null;
+        const pendingSyncKey = `delivery_settings_pending_sync_${user.id}`;
 
-        const syncCloudSettingsOnLogin = async () => {
-            const hasPendingSettings = pendingSyncKey && localStorage.getItem(pendingSyncKey) === '1';
-            const hasLocalSettings = localSettings && Object.keys(localSettings).length > 0;
+        const syncCloudSettings = async () => {
+            if (!isMounted || entryDraftActiveRef.current) return;
 
-            // 오프라인 중에 항목/설정을 바꾼 이력이 있으면 서버 설정으로 덮어쓰지 않고 먼저 업로드합니다.
-            if (hasPendingSettings && hasLocalSettings) {
-                const { error: pushError } = await saveCloudSettings(user.id, localSettings);
-                if (!pushError) {
-                    localStorage.removeItem(pendingSyncKey);
-                }
-                return;
-            }
+            const localChangeVersionAtStart = settingsLocalChangeVersionRef.current;
 
-            const { data: cloudSettings, error } = await fetchCloudSettings(user.id);
-            if (!isMounted || error) return;
-
-            if (cloudSettings && !hasLocalSettings) {
-                // 새 기기·재설치 등으로 로컬 설정이 비어 있으면 서버 설정으로 복원합니다.
-                localStorage.setItem(getAppSettingsStorageKey(user.id), JSON.stringify(cloudSettings));
-                applySettings(cloudSettings);
-            } else if (!cloudSettings && hasLocalSettings) {
-                // 기존 로컬 설정은 있고 서버에 아직 저장된 적이 없으면 서버에 백업합니다.
-                const { error: backupError } = await saveCloudSettings(user.id, localSettings);
-                if (backupError && pendingSyncKey) {
-                    localStorage.setItem(pendingSyncKey, '1');
-                }
-            }
-        };
-
-        syncCloudSettingsOnLogin();
-
-        const handleOnlineSettingsSync = async () => {
-            if (!pendingSyncKey || localStorage.getItem(pendingSyncKey) !== '1') return;
             try {
-                const latest = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user.id)) || '{}');
-                if (Object.keys(latest).length === 0) return;
-                const { error: pushError } = await saveCloudSettings(user.id, latest);
-                if (!pushError) {
+                let localSettings = readLatestLocalSettings();
+                const hasPendingSettings = localStorage.getItem(pendingSyncKey) === '1';
+
+                // 오프라인에서 변경한 설정은 서버로 먼저 전송하고, 실패하면 로컬 값을 보존합니다.
+                if (hasPendingSettings && Object.keys(localSettings).length > 0) {
+                    const pushResult = await saveCloudSettings(user.id, localSettings);
+                    if (!pushResult?.success) {
+                        console.warn('[Settings] 오프라인 변경 설정의 서버 전송 실패. 로컬 값을 유지합니다.');
+                        return;
+                    }
                     localStorage.removeItem(pendingSyncKey);
                 }
-            } catch (syncError) {
-                console.warn('온라인 복구 시 설정 동기화 실패:', syncError);
+
+                const { data: cloudSettings, error } = await fetchCloudSettings(user.id);
+                if (!isMounted || error) return;
+
+                // 조회 중 사용자가 입력을 시작했거나 설정을 직접 수정했다면 서버 응답으로 덮어쓰지 않습니다.
+                if (
+                    entryDraftActiveRef.current ||
+                    settingsLocalChangeVersionRef.current !== localChangeVersionAtStart ||
+                    localStorage.getItem(pendingSyncKey) === '1'
+                ) {
+                    return;
+                }
+
+                localSettings = readLatestLocalSettings();
+                const hasLocalSettings = Object.keys(localSettings).length > 0;
+
+                if (cloudSettings && !hasLocalSettings) {
+                    // 새 기기·재설치처럼 로컬 설정이 비어 있을 때만 기존 전체 설정 복원 동작을 유지합니다.
+                    localStorage.setItem(settingsKey, JSON.stringify(cloudSettings));
+                    applySettings(cloudSettings);
+                } else if (cloudSettings && hasLocalSettings) {
+                    // 기존 기기에서는 공통 단가와 개별 항목 단가만 서버 최신값으로 갱신합니다.
+                    applyCloudUnitPriceSettings(cloudSettings, localSettings);
+                } else if (!cloudSettings && hasLocalSettings) {
+                    // 서버 설정이 아직 없으면 기존 로컬 설정을 최초 백업합니다.
+                    const backupResult = await saveCloudSettings(user.id, localSettings);
+                    if (!backupResult?.success) {
+                        localStorage.setItem(pendingSyncKey, '1');
+                    }
+                }
+            } catch (error) {
+                console.warn('[Settings] 서버 설정 동기화 실패. 기존 로컬 설정을 유지합니다:', error);
             }
         };
 
-        window.addEventListener('online', handleOnlineSettingsSync);
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                syncCloudSettings();
+            }
+        };
+
+        const handleSettingsRefresh = () => {
+            syncCloudSettings();
+        };
+
+        // 앱 시작, 인터넷 복구, 앱 복귀, 입력 완료 시 서버의 최신 단가를 확인합니다.
+        syncCloudSettings();
+        window.addEventListener('online', syncCloudSettings);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        window.addEventListener('deliverytracker:settings-refresh', handleSettingsRefresh);
+
+        let appStateHandle = null;
+        let disposed = false;
+        if (typeof CapacitorApp?.addListener === 'function') {
+            Promise.resolve(
+                CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+                    if (isActive) syncCloudSettings();
+                })
+            )
+                .then(handle => {
+                    if (disposed) handle?.remove?.();
+                    else appStateHandle = handle;
+                })
+                .catch(() => {});
+        }
 
         return () => {
             isMounted = false;
-            window.removeEventListener('online', handleOnlineSettingsSync);
+            disposed = true;
+            window.removeEventListener('online', syncCloudSettings);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            window.removeEventListener('deliverytracker:settings-refresh', handleSettingsRefresh);
+            appStateHandle?.remove?.();
         };
     }, [user?.id, isAuthLoading]);
 
@@ -762,6 +882,7 @@ useEffect(() => {
     }, [monthlyEndDay]);
 
     const saveSettingsToLocal = (newSettings) => {
+        settingsLocalChangeVersionRef.current += 1;
         const settingsKey = getAppSettingsStorageKey(user?.id);
         const currentSettings = JSON.parse(localStorage.getItem(settingsKey) || '{}');
         const updatedSettings = { ...currentSettings, ...newSettings };
@@ -852,6 +973,7 @@ useEffect(() => {
         setUnitPrice(favoriteUnitPrices.length === 1 ? favoriteUnitPrices[0].toString() : '');
         setFormData({});
         setFormType('income');
+        releaseEntryDraft();
     };
 
     const handleInputChange = (key, value) => {
@@ -929,6 +1051,7 @@ useEffect(() => {
     };
     
     const handleEdit = (entry) => {
+        markEntryDraftActive();
         setEntryToEdit(entry); 
         setDate(entry.date);
         setUnitPrice(entry.unitPrice ? entry.unitPrice.toString() : '');
@@ -1240,6 +1363,7 @@ const handleTodayClick = () => {
         } 
         // ✨ 2. 데이터가 아예 없으면 기존처럼 바로 텅 빈 새 [입력창]으로 이동
         else { 
+            releaseEntryDraft();
             setSelectedMainTab('data'); 
             setActiveContentTab('dataEntry'); 
             setActiveDataTab('entry'); 
@@ -1637,6 +1761,7 @@ const handleTodayClick = () => {
     const cumulativePeriod = null;
 
     const handleNavigateToDataEntry = () => {
+        releaseEntryDraft();
         setSelectedMainTab('data'); setActiveContentTab('dataEntry'); setActiveDataTab('entry'); setEntryToEdit(null);
         setDate(getTodayLocal()); setUnitPrice(''); setFormData({}); setFormType('income');
     };
@@ -1688,6 +1813,7 @@ const handleTodayClick = () => {
         isEditing: !!entryToEdit,
         closeEditMode: () => {
             showConfirmation("수정 중입니다.\n 저장하지 않고 나가시겠습니까?", () => {
+                releaseEntryDraft();
                 setEntryToEdit(null);
                 setUnitPrice('');
                 setFormData({});
@@ -1925,6 +2051,8 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
    incomeConfig={incomeConfig} 
     expenseConfig={expenseConfig}
     favoriteUnitPrices={isNewCustomerPriceSetup ? [] : favoriteUnitPrices}
+    unitPriceSettingsRevision={unitPriceSettingsRevision}
+    onDraftActivity={markEntryDraftActive}
     isNewCustomerPriceSetup={isNewCustomerPriceSetup}
     onOpenUnitPriceSettings={() => {
         setReturnToDataEntryAfterUnitPrice(true);
