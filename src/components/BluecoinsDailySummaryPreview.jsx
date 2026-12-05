@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Holidays from 'date-holidays';
 import {
     ArrowRightLeft,
     BarChart3,
@@ -19,6 +20,24 @@ import {
 
 const SHOW_HOME_WEEKLY_PERFORMANCE = false; // 홈 주간 실적 임시 숨김
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+const getUserCountryCode = () => {
+    try {
+        const locale = navigator.language || 'ko-KR';
+        return locale.split('-')[1] || 'KR';
+    } catch (error) {
+        return 'KR';
+    }
+};
+
+const homeHolidayCalendar = new Holidays(getUserCountryCode());
+
+const isPublicHoliday = (dateKey) => {
+    if (!dateKey) return false;
+    return Boolean(homeHolidayCalendar.isHoliday(parseLocalDate(dateKey)));
+};
+
+
 const VOLUME_METRICS = [
     { key: 'deliveryCount', label: '배송', shortLabel: '배' },
     { key: 'deliveryInterruptionAmount', label: '중단', shortLabel: '중' },
@@ -1062,6 +1081,7 @@ const BluecoinsDailySummaryPreview = ({
                 }>
                     {calendarDays.map((dayInfo, index) => {
                         const isCurrentMonth = Boolean(dayInfo?.isCurrentMonth);
+                        const isHoliday = isPublicHoliday(dayInfo?.date);
                         const isSelected = dayInfo?.date === selectedDate;
                         const isToday = Boolean(dayInfo?.isToday);
                         const isPending = dayInfo?.extraDayOffRequestStatus === 'pending';
@@ -1102,13 +1122,13 @@ const BluecoinsDailySummaryPreview = ({
                                     <span className={homeCalendarDesign === 'current'
                                         ? 'text-[clamp(11px,3.8vw,14px)] font-bold ' +
                                             (!isCurrentMonth ? (dark ? 'text-slate-600' : 'text-slate-400') : '') +
-                                            (isCurrentMonth && index % 7 === 0 ? ' text-rose-500' : '') +
-                                            (isCurrentMonth && index % 7 === 6 ? ' text-blue-500' : '') +
+                                            (isCurrentMonth && (index % 7 === 0 || isHoliday) ? ' text-rose-500' : isCurrentMonth && index % 7 === 6 ? ' text-blue-500' : '') +
+                                            
                                             (isToday ? (dark ? ' text-green-200' : ' text-green-800') : '')
                                         : 'flex h-8 w-8 items-center justify-center rounded-full text-[clamp(11px,3.8vw,14px)] font-semibold ' +
                                             (!isCurrentMonth ? (dark ? 'text-slate-600' : 'text-slate-300') : '') +
-                                            (isCurrentMonth && index % 7 === 0 ? ' text-rose-500' : '') +
-                                            (isCurrentMonth && index % 7 === 6 ? ' text-blue-500' : '') +
+                                            (isCurrentMonth && (index % 7 === 0 || isHoliday) ? ' text-rose-500' : isCurrentMonth && index % 7 === 6 ? ' text-blue-500' : '') +
+                                            
                                             (isToday ? ' border-4 border-yellow-400 shadow-sm' : '')
                                     }>{dayInfo?.day || ''}</span>
 
