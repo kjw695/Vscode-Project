@@ -180,7 +180,9 @@ const DataEntryForm = ({
     onNavigate,
     setFormData,
     entries,
-    onGoToExpenseSettings
+    onGoToExpenseSettings,
+    onDraftActivity = () => {},
+    unitPriceSettingsRevision = 0
 }) => {
     const navigate = useNavigate();
 
@@ -204,6 +206,7 @@ const DataEntryForm = ({
     const touchStartX = useRef(null);
     const touchEndX = useRef(null);
     const resetTimeoutRef = useRef(null);
+    const lastUnitPriceSettingsRevisionRef = useRef(unitPriceSettingsRevision);
     const minSwipeDistance = 120;
 
     // ✨ 방어 로직: 탭 이동 후 2초가 되기 전에 입력을 시작(formData 변경)하면 데이터 삭제를 취소합니다.
@@ -356,6 +359,10 @@ const DataEntryForm = ({
     }, [currentRound]);
 
     useEffect(() => {
+        const priceSettingsRefreshed =
+            lastUnitPriceSettingsRevisionRef.current !== unitPriceSettingsRevision;
+        lastUnitPriceSettingsRevisionRef.current = unitPriceSettingsRevision;
+
         const initialPrices = {};
         const items = incomeConfig || [];
         
@@ -372,7 +379,7 @@ const DataEntryForm = ({
             
             // 1. 설정에 있는 기본 단가 채우기 (비어있을 때만)
             Object.keys(initialPrices).forEach(key => {
-                if (next[key] === undefined || next[key] === '') {
+                if (priceSettingsRefreshed || next[key] === undefined || next[key] === '') {
                     next[key] = initialPrices[key];
                 }
             });
@@ -388,7 +395,7 @@ const DataEntryForm = ({
             
             return next;
         });
-    }, [incomeConfig, formType, entryToEdit]); // ✨ 의존성에 entryToEdit 추가
+    }, [incomeConfig, formType, entryToEdit, unitPriceSettingsRevision]); // 서버 단가 갱신 시 기본 단가도 새로 적용
 
     useEffect(() => {
         if (entryToEdit) {
@@ -773,7 +780,17 @@ if (viewMode === 'installment') return (
     );
     
     return (
-        <form onSubmit={onFormSubmit} className={`w-full h-full flex flex-col pb-20 font-sans overflow-y-auto ${isDarkMode ? 'bg-gray-800' : 'bg-slate-50'}`} onClick={() => setOpenDropdownKey(null)} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>     
+        <form
+            onSubmit={onFormSubmit}
+            className={`w-full h-full flex flex-col pb-20 font-sans overflow-y-auto ${isDarkMode ? 'bg-gray-800' : 'bg-slate-50'}`}
+            onClick={() => setOpenDropdownKey(null)}
+            onClickCapture={onDraftActivity}
+            onChangeCapture={onDraftActivity}
+            onFocusCapture={onDraftActivity}
+            onTouchStart={onTouchStart}
+            onTouchMove={onTouchMove}
+            onTouchEnd={onTouchEnd}
+        >     
             {isCalendarOpen && (
                 <TopSheetCalendar 
                     currentDate={date} 
