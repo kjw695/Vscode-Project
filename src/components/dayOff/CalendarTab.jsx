@@ -47,13 +47,6 @@ const formatLocalDate = (date) => {
     return `${y}-${m}-${d}`;
 };
 
-const HOME_CALENDAR_VOLUME_METRICS = [
-    { key: 'deliveryCount', label: '배송', shortLabel: '배' },
-    { key: 'deliveryInterruptionAmount', label: '중단', shortLabel: '중' },
-    { key: 'returnCount', label: '반품', shortLabel: '반' },
-    { key: 'freshBagCount', label: '프레시백', shortLabel: '프' }
-];
-
 const isStandaloneDayOffEntry = (entry) => {
     const items = Array.isArray(entry.customItems) ? entry.customItems : [];
     const hasDayOffMarker = entry.memo === '[휴무]' ||
@@ -72,7 +65,7 @@ export default function CalendarTab({
     teamId, currentUser, homeCalendarDesign = 'current',
     currentCalendarDate, homeCalendarDays = [], calendarMode = 'money',
     onToggleCalendarMode, onMonthChange, onToday,
-    homeCalendarVolumeItems = {}, incomeConfig = [],
+    homeCalendarVolumeGroups = [],
     onNavigateToExchange, refreshKey, registerBackHandler
 }) {
     const { entries, saveEntry, deleteEntry } = useDelivery();
@@ -786,7 +779,15 @@ export default function CalendarTab({
         const isDisplayedDayOff = teamId
             ? (homeDayInfo ? Boolean(homeDayInfo.isDayOff) : dayStatus === 'off')
             : isSelected;
-        const volumeTotal = Number(homeDayInfo?.volumeDisplayTotal ?? homeDayInfo?.volume) || 0;
+        const unclassifiedFreshBagCount = Number(homeDayInfo?.volumeBreakdown?.freshBagCountLegacy) || 0;
+        const groupedVolumeTotal = (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : [])
+            .reduce((total, group) => total + (Array.isArray(group.itemKeys) ? group.itemKeys : [])
+                .filter((key) => key !== 'freshBagCountLegacy')
+                .reduce((sum, key) => sum + (Number(homeDayInfo?.volumeBreakdown?.[key]) || 0), 0), 0);
+        const volumeTotal = Number(
+            homeDayInfo?.homeCalendarVolumeGroupTotal ??
+            (groupedVolumeTotal + unclassifiedFreshBagCount)
+        ) || 0;
         const cellBackgroundClass = isActionSelected
             ? (isDarkMode ? 'bg-blue-900/40 ring-1 ring-inset ring-blue-500' : 'bg-blue-50 ring-1 ring-inset ring-blue-500')
             : isToday
@@ -899,19 +900,31 @@ export default function CalendarTab({
                             ? 'flex w-full flex-col items-center gap-y-0'
                             : 'grid w-full grid-cols-2 gap-x-0.5 gap-y-0'
                         }>
-                            {inPeriod && HOME_CALENDAR_VOLUME_METRICS.map((metric) => {
-                                if (homeCalendarVolumeItems && homeCalendarVolumeItems[metric.key] === false) return null;
-                                const amount = Number(homeDayInfo?.volumeBreakdown?.[metric.key] || 0);
+                            {inPeriod && (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : []).map((group) => {
+                                const itemKeys = (Array.isArray(group.itemKeys) ? group.itemKeys : [])
+                                    .filter((key) => key !== 'freshBagCountLegacy');
+                                const amount = itemKeys.reduce(
+                                    (total, key) => total + (Number(homeDayInfo?.volumeBreakdown?.[key]) || 0),
+                                    0
+                                );
                                 if (amount <= 0) return null;
-                                const label = incomeConfig.find((item) => item.key === metric.key)?.label || metric.label;
+                                const label = String(group.name || itemKeys[0] || '물량');
+                                const shortLabel = String(group.shortLabel || label.slice(0, 1));
                                 return (
                                     <span
-                                        key={metric.key}
+                                        key={group.id || itemKeys.join('-')}
                                         className="min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight text-slate-700 dark:text-slate-300"
                                         title={label + ' ' + amount + '건'}
-                                    >{homeCalendarDesign === 'classic' ? metric.shortLabel : label} {amount}</span>
+                                    >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                 );
                             })}
+                            {inPeriod && unclassifiedFreshBagCount > 0 && (
+                                <span
+                                    key="freshBagCountLegacy"
+                                    className="min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight text-slate-500 dark:text-slate-400"
+                                    title={'단가를 확인할 수 없는 과거 프레시백 ' + unclassifiedFreshBagCount + '건'}
+                                >{homeCalendarDesign === 'classic' ? '프미' : '프레시백(단가 미확인)'} {unclassifiedFreshBagCount}</span>
+                            )}
                         </div>
                     )}
                 </div>
