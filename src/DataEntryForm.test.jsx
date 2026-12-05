@@ -89,7 +89,7 @@ describe('DataEntryForm numeric validation', () => {
         fireEvent.click(screen.getByRole('button', { name: /저장하기/ }));
         expect(handleSubmit).toHaveBeenCalledTimes(1);
     });
-    test('기본 프레시백 한 항목에 개별 단가 100원과 200원 선택지를 제공한다', () => {
+    test('프레시백 100원·200원은 같은 이름의 별도 행과 고유 식별 키로 저장된다', () => {
         const handleSubmit = jest.fn();
         render(
             <DataEntryHarness
@@ -98,34 +98,38 @@ describe('DataEntryForm numeric validation', () => {
             />
         );
 
-        const quantityInput = document.getElementById('input-freshBagCount');
-        expect(quantityInput).toBeInTheDocument();
+        const quantity100Input = document.getElementById('input-freshBagCount100');
+        const quantity200Input = document.getElementById('input-freshBagCount200');
+        expect(quantity100Input).toBeInTheDocument();
+        expect(quantity200Input).toBeInTheDocument();
 
         const price100Button = screen.getByRole('button', { name: '100' });
         const price200Button = screen.getByRole('button', { name: '200' });
-        expect(price100Button).toBeInTheDocument();
-        expect(price200Button).toBeInTheDocument();
+        const price100Input = price100Button.parentElement.parentElement.querySelector('input[placeholder="단가"]');
+        const price200Input = price200Button.parentElement.parentElement.querySelector('input[placeholder="단가"]');
 
-        // 수량 입력칸과 별도로, 가격 버튼은 해당 행의 개별 단가 입력칸을 변경해야 합니다.
-        const priceInput = price100Button.parentElement.parentElement.querySelector('input[placeholder="단가"]');
-        expect(priceInput).toBeInTheDocument();
+        expect(price100Input).toHaveValue('100');
+        expect(price200Input).toHaveValue('200');
 
-        fireEvent.change(quantityInput, { target: { value: '1' } });
-        fireEvent.click(price100Button);
-        expect(priceInput).toHaveValue('100');
-
-        fireEvent.click(price200Button);
-        expect(priceInput).toHaveValue('200');
+        fireEvent.change(quantity100Input, { target: { value: '1' } });
+        fireEvent.change(quantity200Input, { target: { value: '2' } });
 
         fireEvent.click(screen.getByRole('button', { name: /저장하기/ }));
         expect(handleSubmit).toHaveBeenCalledTimes(1);
-        expect(handleSubmit.mock.calls[0][2]).toEqual([
+        expect(handleSubmit.mock.calls[0][2]).toEqual(expect.arrayContaining([
             expect.objectContaining({
-                key: 'freshBagCount',
-                unitPrice: 200,
+                key: 'freshBagCount100',
+                name: '프레시백',
+                unitPrice: 100,
                 count: 1
+            }),
+            expect.objectContaining({
+                key: 'freshBagCount200',
+                name: '프레시백',
+                unitPrice: 200,
+                count: 2
             })
-        ]);
+        ]));
     });
 
     test('수정 모드에서 기존 공통 단가와 같았던 항목은 새 공통 단가로 다시 계산한다', () => {
