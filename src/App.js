@@ -1291,8 +1291,11 @@ useEffect(() => {
         setFavoriteUnitPrices(pricesArray);
         setIsNewCustomerPriceSetup(false);
         saveSettingsToLocal({ favoriteUnitPrices: pricesArray });
-        if (pricesArray.length === 1) setUnitPrice(pricesArray[0].toString());
-        else setUnitPrice('');
+        // 입력 화면에서 단가 설정을 열어 수정한 경우, 현재 작성 중인 공통 단가는 보존합니다.
+        if (!entryDraftActiveRef.current) {
+            if (pricesArray.length === 1) setUnitPrice(pricesArray[0].toString());
+            else setUnitPrice('');
+        }
         showToast("즐겨찾는 단가가 저장되었습니다."); triggerHaptic('light');
     };
 
