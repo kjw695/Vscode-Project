@@ -150,7 +150,7 @@ const BluecoinsDailySummaryPreview = ({
     onSelectedDateChange,
     resetToTodayKey = 0,
     homeCalendarDesign = 'current',
-    homeCalendarVolumeItems = {},
+    homeCalendarVolumeGroups = [],
     homeSummaryLayout = null,
     incomeConfig = [],
     showEstimatedSalary = false,
@@ -1164,17 +1164,21 @@ const BluecoinsDailySummaryPreview = ({
                                             ? 'flex w-full flex-col items-center gap-y-0'
                                             : 'grid w-full grid-cols-2 gap-x-0.5 gap-y-0'
                                         }>
-                                            {isCurrentMonth && VOLUME_METRICS.map((metric) => {
-                                                if (homeCalendarVolumeItems && homeCalendarVolumeItems[metric.key] === false) return null;
-                                                const amount = Number(dayInfo?.volumeBreakdown?.[metric.key] || 0);
+                                            {isCurrentMonth && homeCalendarVolumeGroups.map((group) => {
+                                                const itemKeys = Array.isArray(group.itemKeys) ? group.itemKeys : [];
+                                                const amount = itemKeys.reduce(
+                                                    (total, key) => total + (Number(dayInfo?.volumeBreakdown?.[key]) || 0),
+                                                    0
+                                                );
                                                 if (amount <= 0) return null;
-                                                const label = incomeConfig.find((item) => item.key === metric.key)?.label || metric.label;
+                                                const label = String(group.name || itemKeys[0] || '물량');
+                                                const shortLabel = String(group.shortLabel || label.slice(0, 1));
                                                 return (
                                                     <span
-                                                        key={metric.key}
+                                                        key={group.id || itemKeys.join('-')}
                                                         className="min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight text-slate-700 dark:text-slate-300"
                                                         title={label + ' ' + amount + '건'}
-                                                    >{homeCalendarDesign === 'classic' ? metric.shortLabel : label} {amount}</span>
+                                                    >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                                 );
                                             })}
                                         </div>
