@@ -1714,13 +1714,18 @@ const handleTodayClick = () => {
                 : 0);
         }, 0);
         // 홈 달력에서만 사용자가 구성한 그룹 기준으로 합계를 별도 계산합니다.
-        const homeCalendarVolumeGroupTotal = homeCalendarVolumeGroups.reduce((total, group) => {
-            const groupTotal = (Array.isArray(group.itemKeys) ? group.itemKeys : []).reduce(
-                (sum, key) => sum + (Number(dayInfo.volumeBreakdown?.[key]) || 0),
-                0
-            );
+        const groupedVolumeTotal = homeCalendarVolumeGroups.reduce((total, group) => {
+            const groupTotal = (Array.isArray(group.itemKeys) ? group.itemKeys : [])
+                .filter((key) => key !== 'freshBagCountLegacy')
+                .reduce(
+                    (sum, key) => sum + (Number(dayInfo.volumeBreakdown?.[key]) || 0),
+                    0
+                );
             return total + groupTotal;
         }, 0);
+        // 단가 미확인 과거 프레시백은 가격별 그룹과 분리하되 전체 물량에는 포함합니다.
+        const homeCalendarVolumeGroupTotal = groupedVolumeTotal +
+            (Number(dayInfo.volumeBreakdown?.freshBagCountLegacy) || 0);
 
         return {
             ...dayInfo,
@@ -2166,8 +2171,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             onToggleCalendarMode={(mode) => setCalendarMode(mode)}
             onMonthChange={handleMonthChange}
             onToday={handleTodayClick}
-            homeCalendarVolumeItems={homeCalendarVolumeItems}
-            incomeConfig={incomeConfig}
+            homeCalendarVolumeGroups={homeCalendarVolumeGroups}
             registerBackHandler={registerDayOffBackHandler}
     />
 )}
@@ -2505,8 +2509,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 onToggleCalendarMode={(mode) => setCalendarMode(mode)}
                 onMonthChange={handleMonthChange}
                 onToday={handleTodayClick}
-                homeCalendarVolumeItems={homeCalendarVolumeItems}
-                incomeConfig={incomeConfig}
+                homeCalendarVolumeGroups={homeCalendarVolumeGroups}
                 registerBackHandler={registerDayOffBackHandler}
             /> 
         </div>
