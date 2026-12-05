@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createDefaultIncomeConfig } from '../../utils/freshBagIncomeConfig';
 import { ChevronLeft, Plus, Trash2, RotateCcw, Eye, EyeOff, CheckSquare, Square, GripVertical, ArrowUpDown } from 'lucide-react';
 
 // ✨ initialTab 신호를 받아옵니다
@@ -171,12 +172,7 @@ const ExpenseSettingsView = ({ initialTab = 'income', onBack, onNavigate, isDark
         const targetLabel = activeTab === 'income' ? t.tabIncome : t.tabExpense;
         
         if (window.confirm(t.resetConfirm(targetLabel))) {
-            const defaultIncome = [
-                { key: 'deliveryCount', label: isKo ? '배송' : 'Delivery Count', isVisible: true, type: 'income' },
-                { key: 'deliveryInterruptionAmount', label: isKo ? '중단' : 'Interruption', isVisible: true, type: 'income' },
-                { key: 'returnCount', label: isKo ? '반품' : 'Return Count', isVisible: true, type: 'income' },
-                { key: 'freshBagCount', label: isKo ? '프레시백' : 'Fresh Bag', isVisible: true, type: 'income', keepSingleFreshBag: true },
-            ];
+            const defaultIncome = createDefaultIncomeConfig(isKo);
             
             const defaultExpense = [
                 { key: 'penaltyAmount', label: isKo ? '패널티' : 'Penalty', isVisible: true, type: 'expense' },
