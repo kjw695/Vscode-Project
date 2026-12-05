@@ -86,28 +86,22 @@ describe('BluecoinsDailySummaryPreview', () => {
         expect(screen.getByText('예상월급')).toBeInTheDocument();
         expect(screen.queryByTestId('home-summary-bottomRow')).not.toBeInTheDocument();
     });
-    test('상세 내역 패널의 빈 공간 클릭은 바깥 입력·채번 버튼 토글로 전달한다', () => {
-        const onBlankClick = jest.fn();
+    test('상세 내역 패널의 빈 공간 클릭은 입력·채번 버튼 표시 상태를 토글한다', () => {
+        const onBlankAreaClick = jest.fn();
         const { container } = render(
-            <div
-                onClick={(event) => {
-                    if (event.target.closest('button') || event.target.closest('input')) return;
-                    onBlankClick();
-                }}
-            >
-                <BluecoinsDailySummaryPreview
-                    {...baseProps}
-                    calendarDays={[{
-                        date: '2026-12-01',
-                        day: 1,
-                        isCurrentMonth: true,
-                        isToday: false,
-                        volume: 0,
-                        income: 0
-                    }]}
-                    homeSummaryLayout={DEFAULT_HOME_SUMMARY_LAYOUT}
-                />
-            </div>
+            <BluecoinsDailySummaryPreview
+                {...baseProps}
+                onBlankAreaClick={onBlankAreaClick}
+                calendarDays={[{
+                    date: '2026-12-01',
+                    day: 1,
+                    isCurrentMonth: true,
+                    isToday: false,
+                    volume: 0,
+                    income: 0
+                }]}
+                homeSummaryLayout={DEFAULT_HOME_SUMMARY_LAYOUT}
+            />
         );
 
         const calendarDateButton = container.querySelector('[data-calendar-date="2026-12-01"]');
@@ -116,8 +110,11 @@ describe('BluecoinsDailySummaryPreview', () => {
 
         const reportPanel = screen.getByRole('region', { name: /상세 내역/ });
         fireEvent.click(reportPanel);
+        expect(onBlankAreaClick).toHaveBeenCalledTimes(1);
 
-        expect(onBlankClick).toHaveBeenCalledTimes(1);
+        // 실제 조작 버튼은 빈 공간 탭으로 처리하지 않습니다.
+        fireEvent.click(screen.getByRole('button', { name: '상세 내역 닫기' }));
+        expect(onBlankAreaClick).toHaveBeenCalledTimes(1);
     });
 
 });
