@@ -1,19 +1,8 @@
-import { normalizeFreshBagIncomeConfig } from './freshBagIncomeConfig';
+import { createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './freshBagIncomeConfig';
 
 describe('normalizeFreshBagIncomeConfig', () => {
     test('항목 관리에서 초기화한 단일 프레시백 설정은 재실행 후에도 한 항목으로 유지한다', () => {
-        const resetConfig = [
-            { key: 'deliveryCount', label: '배송', isVisible: true },
-            { key: 'deliveryInterruptionAmount', label: '중단', isVisible: true },
-            { key: 'returnCount', label: '반품', isVisible: true },
-            {
-                key: 'freshBagCount',
-                label: '프레시백',
-                isVisible: true,
-                type: 'income',
-                keepSingleFreshBag: true
-            }
-        ];
+        const resetConfig = createDefaultIncomeConfig(true);
 
         // 앱 재실행과 동일하게 localStorage에 저장된 JSON을 다시 읽은 형태로 검사합니다.
         const reloadedConfig = JSON.parse(JSON.stringify(resetConfig));
@@ -23,6 +12,8 @@ describe('normalizeFreshBagIncomeConfig', () => {
         expect(normalized[3]).toMatchObject({
             key: 'freshBagCount',
             keepSingleFreshBag: true,
+            useCustomPrice: true,
+            customPrice: [100, 200],
             isVisible: true
         });
     });
