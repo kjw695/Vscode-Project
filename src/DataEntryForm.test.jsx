@@ -20,9 +20,17 @@ jest.mock('react-router-dom', () => ({
     useNavigate: () => jest.fn()
 }));
 
-function DataEntryHarness({ onSubmitSpy }) {
-    const [formData, setFormData] = useState({});
-    const [unitPrice, setUnitPrice] = useState('700');
+function DataEntryHarness({
+    onSubmitSpy,
+    entryToEdit = null,
+    initialFormData = {},
+    initialUnitPrice = '700',
+    incomeConfig = [
+        { key: 'deliveryCount', label: '배송', isVisible: true, useCustomPrice: false }
+    ]
+}) {
+    const [formData, setFormData] = useState(initialFormData);
+    const [unitPrice, setUnitPrice] = useState(initialUnitPrice);
     const [date, setDate] = useState('2026-12-02');
     const [formType, setFormType] = useState('income');
 
@@ -36,14 +44,12 @@ function DataEntryHarness({ onSubmitSpy }) {
             formType={formType}
             setFormType={setFormType}
             isDarkMode={false}
-            entryToEdit={null}
+            entryToEdit={entryToEdit}
             unitPrice={unitPrice}
             setUnitPrice={setUnitPrice}
             formData={formData}
             handleInputChange={(key, value) => setFormData((prev) => ({ ...prev, [key]: value }))}
-            incomeConfig={[
-                { key: 'deliveryCount', label: '배송', isVisible: true, useCustomPrice: false }
-            ]}
+            incomeConfig={incomeConfig}
             expenseConfig={[]}
             favoriteUnitPrices={[700]}
             setFormData={setFormData}
@@ -82,4 +88,74 @@ describe('DataEntryForm numeric validation', () => {
         fireEvent.click(screen.getByRole('button', { name: /저장하기/ }));
         expect(handleSubmit).toHaveBeenCalledTimes(1);
     });
+    test('수정 모드에서 기존 공통 단가와 같았던 항목은 새 공통 단가로 다시 계산한다', () => {
+        const handleSubmit = jest.fn();
+        const entryToEdit = {
+            id: 'entry-1',
+            date: '2026-12-02',
+            unitPrice: 600,
+            round: 1,
+            customItems: [{
+                key: 'deliveryCount',
+                name: '배송',
+                amount: 0,
+                type: 'income',
+                unitPrice: 600,
+                count: 10
+            }]
+        };
+
+        render(
+            <DataEntryHarness
+                onSubmitSpy={handleSubmit}
+                entryToEdit={entryToEdit}
+                initialFormData={{ deliveryCount: '10' }}
+                initialUnitPrice="600"
+            />
+        );
+
+        fireEvent.change(document.getElementById('unit-price-input'), { target: { value: '700' } });
+        fireEvent.click(screen.getByRole('button', { name: /수정 완료/ }));
+
+        expect(handleSubmit).toHaveBeenCalledTimes(1);
+        expect(handleSubmit.mock.calls[0][2]).toEqual([
+            expect.objectContaining({ key: 'deliveryCount', unitPrice: 700, count: 10 })
+        ]);
+    });
+
+    test('수정 모드에서 공통 단가와 달랐던 개별 단가는 공통 단가 변경 후에도 보존한다', () => {
+        const handleSubmit = jest.fn();
+        const entryToEdit = {
+            id: 'entry-2',
+            date: '2026-12-02',
+            unitPrice: 600,
+            round: 1,
+            customItems: [{
+                key: 'deliveryCount',
+                name: '배송',
+                amount: 0,
+                type: 'income',
+                unitPrice: 550,
+                count: 10
+            }]
+        };
+
+        render(
+            <DataEntryHarness
+                onSubmitSpy={handleSubmit}
+                entryToEdit={entryToEdit}
+                initialFormData={{ deliveryCount: '10' }}
+                initialUnitPrice="600"
+            />
+        );
+
+        fireEvent.change(document.getElementById('unit-price-input'), { target: { value: '700' } });
+        fireEvent.click(screen.getByRole('button', { name: /수정 완료/ }));
+
+        expect(handleSubmit).toHaveBeenCalledTimes(1);
+        expect(handleSubmit.mock.calls[0][2]).toEqual([
+            expect.objectContaining({ key: 'deliveryCount', unitPrice: 550, count: 10 })
+        ]);
+    });
+
 });
