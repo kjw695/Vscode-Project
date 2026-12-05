@@ -77,6 +77,7 @@ function VolumeCalendarSettingsView({
         const itemKey = String(item.key);
         const itemLabel = String(item.label || itemKey).trim();
         const matchingGroup = localGroups.find((group) => (
+            String(group.name || '').trim() === itemLabel ||
             group.itemKeys.some((key) => String(configByKey.get(key)?.label || key).trim() === itemLabel)
         ));
 
