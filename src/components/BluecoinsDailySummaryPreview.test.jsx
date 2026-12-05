@@ -97,14 +97,22 @@ describe('BluecoinsDailySummaryPreview', () => {
             >
                 <BluecoinsDailySummaryPreview
                     {...baseProps}
+                    calendarDays={[{
+                        date: '2026-12-01',
+                        day: 1,
+                        isCurrentMonth: true,
+                        isToday: false,
+                        volume: 0,
+                        income: 0
+                    }]}
                     homeSummaryLayout={DEFAULT_HOME_SUMMARY_LAYOUT}
                 />
             </div>
         );
 
-        const chartDateButton = container.querySelector('[data-chart-date]');
-        expect(chartDateButton).toBeInTheDocument();
-        chartDateButton.click();
+        const calendarDateButton = container.querySelector('[data-calendar-date="2026-12-01"]');
+        expect(calendarDateButton).toBeInTheDocument();
+        calendarDateButton.click();
 
         const reportPanel = screen.getByRole('region', { name: /상세 내역/ });
         reportPanel.click();
