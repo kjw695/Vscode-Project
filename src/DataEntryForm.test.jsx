@@ -132,6 +132,47 @@ describe('DataEntryForm numeric validation', () => {
         ]));
     });
 
+    test('구형 장부의 freshBagCount 항목은 기본 설정 초기화 후에도 수정할 수 있다', () => {
+        const handleSubmit = jest.fn();
+        const entryToEdit = {
+            id: 'legacy-freshbag-entry',
+            date: '2026-12-02',
+            unitPrice: 0,
+            round: 1,
+            customItems: [{
+                key: 'freshBagCount',
+                name: '프레시백',
+                amount: 0,
+                type: 'income',
+                unitPrice: 100,
+                count: 2
+            }]
+        };
+
+        render(
+            <DataEntryHarness
+                onSubmitSpy={handleSubmit}
+                entryToEdit={entryToEdit}
+                initialFormData={{ freshBagCount: '2' }}
+                initialUnitPrice="0"
+                incomeConfig={createDefaultIncomeConfig(true)}
+            />
+        );
+
+        const legacyQuantityInput = document.getElementById('input-freshBagCount');
+        expect(legacyQuantityInput).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /수정 완료/ }));
+
+        expect(handleSubmit).toHaveBeenCalledTimes(1);
+        expect(handleSubmit.mock.calls[0][2]).toEqual([
+            expect.objectContaining({
+                key: 'freshBagCount',
+                unitPrice: 100,
+                count: 2
+            })
+        ]);
+    });
+
     test('수정 모드에서 기존 공통 단가와 같았던 항목은 새 공통 단가로 다시 계산한다', () => {
         const handleSubmit = jest.fn();
         const entryToEdit = {
