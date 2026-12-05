@@ -63,7 +63,7 @@ import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
 import HomeLayoutSettingsView from './components/more/HomeLayoutSettingsView';
 import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout } from './utils/homeSummaryLayout';
-import { normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
+import { createDefaultExpenseConfig, createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
 import { getAvailableGuestEntries, deleteAvailableGuestEntries, isGuestLedgerImportCardHidden } from './utils/guestLedgerImport';
 import {
@@ -364,29 +364,13 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     const [expenseConfig, setExpenseConfig] = useState(() => {
         const savedSettings = localStorage.getItem(getAppSettingsStorageKey(user?.id));
         const parsedSettings = savedSettings ? JSON.parse(savedSettings) : {};
-        return parsedSettings.expenseConfig || [
-            { key: 'penaltyAmount', label: '패널티', isVisible: true },
-            { key: 'industrialAccidentCost', label: '산재', isVisible: true },
-            { key: 'fuelCost', label: '유류비', isVisible: true },
-            { key: 'maintenanceCost', label: '유지보수비', isVisible: true },
-            { key: 'vatAmount', label: '부가세', isVisible: true },
-            { key: 'incomeTaxAmount', label: '종합소득세', isVisible: true },
-            { key: 'taxAccountantFee', label: '세무사 비용', isVisible: true },
-        ];
+        return parsedSettings.expenseConfig || createDefaultExpenseConfig(true);
     });
 
     const [incomeConfig, setIncomeConfig] = useState(() => {
         const savedSettings = localStorage.getItem(getAppSettingsStorageKey(user?.id));
         const parsedSettings = savedSettings ? JSON.parse(savedSettings) : {};
-        return normalizeFreshBagIncomeConfig(parsedSettings.incomeConfig || [
-            { key: 'deliveryCount', label: '배송', isVisible: true },
-            { key: 'deliveryInterruptionAmount', label: '중단', isVisible: true },
-            { key: 'returnCount', label: '반품', isVisible: true },
-            { key: 'freshBagCount100', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [100] },
-            { key: 'freshBagCount200', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [200] },
-            { key: 'assignmentCount', label: '채번', isVisible: false },
-            { key: 'promotionAmount', label: '프로모션', isVisible: false, useCustomPrice: true, customPrice: [1] }
-        ]);
+        return normalizeFreshBagIncomeConfig(parsedSettings.incomeConfig || createDefaultIncomeConfig(true));
     });
 
     // --- 정렬 및 필터 ---
@@ -571,24 +555,8 @@ useEffect(() => {
         let isMounted = true;
         const settingsKey = getAppSettingsStorageKey(user?.id);
 
-        const defaultExpenseConfig = [
-            { key: 'penaltyAmount', label: '패널티', isVisible: true },
-            { key: 'industrialAccidentCost', label: '산재', isVisible: true },
-            { key: 'fuelCost', label: '유류비', isVisible: true },
-            { key: 'maintenanceCost', label: '유지보수비', isVisible: true },
-            { key: 'vatAmount', label: '부가세', isVisible: true },
-            { key: 'incomeTaxAmount', label: '종합소득세', isVisible: true },
-            { key: 'taxAccountantFee', label: '세무사 비용', isVisible: true },
-        ];
-        const defaultIncomeConfig = [
-            { key: 'deliveryCount', label: '배송', isVisible: true },
-            { key: 'deliveryInterruptionAmount', label: '중단', isVisible: true },
-            { key: 'returnCount', label: '반품', isVisible: true },
-            { key: 'freshBagCount100', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [100] },
-            { key: 'freshBagCount200', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [200] },
-            { key: 'assignmentCount', label: '채번', isVisible: false },
-            { key: 'promotionAmount', label: '프로모션', isVisible: false, useCustomPrice: true, customPrice: [1] }
-        ];
+        const defaultExpenseConfig = createDefaultExpenseConfig(true);
+        const defaultIncomeConfig = createDefaultIncomeConfig(true);
 
         const applySettings = (settings = {}) => {
             const startDay = settings.monthlyPeriod?.startDay || 26;
