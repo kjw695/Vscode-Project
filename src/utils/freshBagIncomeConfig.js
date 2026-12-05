@@ -1,3 +1,18 @@
+export const createDefaultIncomeConfig = (isKo = true) => [
+    { key: 'deliveryCount', label: isKo ? '배송' : 'Delivery Count', isVisible: true, type: 'income' },
+    { key: 'deliveryInterruptionAmount', label: isKo ? '중단' : 'Interruption', isVisible: true, type: 'income' },
+    { key: 'returnCount', label: isKo ? '반품' : 'Return Count', isVisible: true, type: 'income' },
+    {
+        key: 'freshBagCount',
+        label: isKo ? '프레시백' : 'Fresh Bag',
+        isVisible: true,
+        type: 'income',
+        keepSingleFreshBag: true,
+        useCustomPrice: true,
+        customPrice: [100, 200]
+    }
+];
+
 export const normalizeFreshBagIncomeConfig = (config) => {
     if (!Array.isArray(config)) return config;
     const legacyIndex = config.findIndex(item => item?.key === 'freshBagCount');
