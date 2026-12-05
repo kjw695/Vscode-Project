@@ -135,7 +135,8 @@ const BluecoinsDailySummaryPreview = ({
     homeSummaryLayout = null,
     incomeConfig = [],
     showEstimatedSalary = false,
-    onCloseEstimatedSalary
+    onCloseEstimatedSalary,
+    onBlankAreaClick
 }) => {
     const dark = Boolean(isDarkMode);
     const { weatherData, locationName } = useWeather();
@@ -933,7 +934,17 @@ const BluecoinsDailySummaryPreview = ({
 
     return (
         <>
-            <div className="flex w-full flex-col gap-1 px-2 pb-4">
+            <div
+                className="flex w-full flex-col gap-1 px-2 pb-4"
+                onClick={(event) => {
+                    // 버튼·입력 컨트롤이 아닌 빈 공간 탭은 이 화면에서 직접 처리합니다.
+                    if (event.target?.closest?.('button, input')) return;
+                    if (onBlankAreaClick) {
+                        onBlankAreaClick();
+                        event.stopPropagation();
+                    }
+                }}
+            >
             {renderSummaryRowSection('topRow')}
 
             {renderPullDownPanel()}
