@@ -466,7 +466,7 @@ export function DeliveryProvider({ children }) {
                 }
             }
         }
-    }, [isLoggedIn, user, syncToStorage]);
+    }, [isLoggedIn, user, syncToStorage, deleteServerEntrySafely]);
 
     // ✨ [오프라인 우선 저장소] saveEntry
 // ✨ [오프라인 우선 저장소] saveEntry
