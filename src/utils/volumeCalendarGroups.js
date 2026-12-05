@@ -58,14 +58,23 @@ export function createDefaultVolumeCalendarGroups(incomeConfig = [], legacyDispl
         if (legacyDisplayItems && legacyDisplayItems[spec.key] === false) return groups;
         if (spec.key === 'freshBagCount' && legacyDisplayItems?.freshBagCount === false) return groups;
 
-        const primaryItem = config.find((item) => spec.keys.includes(item.key));
+        const hasFreshBagVariants = config.some((item) => (
+            item.key === 'freshBagCount100' || item.key === 'freshBagCount200'
+        ));
+        const baseKeys = spec.key === 'freshBagCount' && hasFreshBagVariants
+            ? ['freshBagCount100', 'freshBagCount200']
+            : (spec.key === 'freshBagCount' ? ['freshBagCount'] : spec.keys);
+        const primaryItem = config.find((item) => baseKeys.includes(item.key));
         const name = String(primaryItem?.label || spec.label).trim() || spec.label;
         const matchingKeys = config
-            .filter((item) => String(item.label || '').trim() === name)
+            .filter((item) => (
+                String(item.label || '').trim() === name &&
+                !(spec.key === 'freshBagCount' && hasFreshBagVariants && item.key === 'freshBagCount')
+            ))
             .map((item) => String(item.key));
 
         const itemKeys = Array.from(new Set([
-            ...spec.keys,
+            ...baseKeys,
             ...matchingKeys
         ])).filter((key) => key && !assignedKeys.has(key));
 
