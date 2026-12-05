@@ -793,8 +793,13 @@ export function DeliveryProvider({ children }) {
             const queuedDeleteValue = readJsonStorage(pendingDeleteKey, []);
             const queuedDeleteIds = Array.isArray(queuedDeleteValue) ? queuedDeleteValue : [];
             const remainingDeleteIds = [];
-            for (const serverId of queuedDeleteIds) {
-                if (currentOwnerRef.current !== user.id) break;
+            for (let index = 0; index < queuedDeleteIds.length; index += 1) {
+                const serverId = queuedDeleteIds[index];
+                if (currentOwnerRef.current !== user.id) {
+                    // Preserve unprocessed IDs if the user switches accounts mid-request.
+                    remainingDeleteIds.push(...queuedDeleteIds.slice(index).map(String));
+                    break;
+                }
                 try {
                     const { error } = await supabase
                         .from('entries')
