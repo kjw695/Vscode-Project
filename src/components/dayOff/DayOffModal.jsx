@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { X, Menu, Settings, RefreshCw, ArrowLeft } from 'lucide-react';
+import { X, Settings, RefreshCw, ArrowLeft } from 'lucide-react';
 import CalendarTab from './CalendarTab';
 import PreferredTab from './PreferredTab';
 import ExchangeTab from './ExchangeTab';
@@ -72,16 +72,7 @@ export const DayOffModal = ({
                         {/* 상단 타이틀 및 아이콘 영역 */}
                         {/* 상단 타이틀 및 아이콘 영역 (위쪽 패딩을 줄이고 아래쪽 패딩을 늘려 아래로 자연스럽게 정렬) */}
                         <div className={`shrink-0 flex justify-between items-center px-5 pt-7 pb-3 shadow-sm z-10 ${isDarkMode ? 'bg-blue-800 text-white' : 'bg-[#1E56D0] text-white'}`}>
-                            {/* 왼쪽: 햄버거 메뉴 + 타이틀 */}
-                            <div className="flex items-center gap-4">
-                                <button 
-                                    onClick={() => showMessage("휴무 관련 사이드메뉴가 열릴 예정입니다.")} 
-                                    className="opacity-90 hover:opacity-100 transition-opacity active:scale-95"
-                                >
-                                    <Menu size={26} />
-                                </button>
-                                <h2 className="text-[19px] font-bold tracking-tight">나의 스케줄</h2>
-                            </div>
+                            <h2 className="text-[19px] font-bold tracking-tight">나의 스케줄</h2>
 
                             {/* 오른쪽 아이콘들 */}
                             <div className="flex items-center gap-4">
