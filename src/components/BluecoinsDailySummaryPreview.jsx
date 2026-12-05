@@ -1087,7 +1087,11 @@ const BluecoinsDailySummaryPreview = ({
                         const isPending = dayInfo?.extraDayOffRequestStatus === 'pending';
                         const isApproved = dayInfo?.extraDayOffRequestStatus === 'approved' || dayInfo?.extraDayOffRequestStatus === 'accepted';
                         const isRejected = dayInfo?.extraDayOffRequestStatus === 'rejected' || dayInfo?.extraDayOffRequestStatus === 'declined';
-                        const volumeTotal = Number(dayInfo?.volumeDisplayTotal ?? dayInfo?.volume) || 0;
+                        const volumeTotal = Number(
+                            dayInfo?.homeCalendarVolumeGroupTotal ??
+                            dayInfo?.volumeDisplayTotal ??
+                            dayInfo?.volume
+                        ) || 0;
 
                         return (
                             <button
