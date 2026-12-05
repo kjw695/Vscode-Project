@@ -376,6 +376,7 @@ function VolumeCalendarSettingsView({
     const handleReset = () => {
         setLocalGroups(createDefaultVolumeCalendarGroups(incomeConfig));
         setEditingGroupId(null);
+        setSelectedSlot(null);
         setNotice('기본 그룹 구성을 불러왔습니다. 저장을 눌러 적용해주세요.');
     };
 
@@ -485,7 +486,7 @@ function VolumeCalendarSettingsView({
                                                     <button
                                                         type="button"
                                                         onPointerDown={(event) => event.stopPropagation()}
-                                                        onClick={(event) => { event.stopPropagation(); setEditingGroupId(group.id); setNotice(''); }}
+                                                        onClick={(event) => { event.stopPropagation(); setSelectedSlot(null); setEditingGroupId(group.id); setNotice(''); }}
                                                         className="max-w-full"
                                                     >
                                                         <span className="block max-w-full break-keep text-[11px] font-extrabold leading-tight">{group.name}</span>
