@@ -18,7 +18,7 @@ describe('ExpenseSettingsView duplicate item names', () => {
             />
         );
 
-        const nameInput = screen.getByPlaceholderText('새 항목 이름 입력');
+        const nameInput = screen.getByRole('textbox');
 
         fireEvent.change(nameInput, { target: { value: '주유비' } });
         fireEvent.keyPress(nameInput, { key: 'Enter', code: 'Enter', charCode: 13 });
