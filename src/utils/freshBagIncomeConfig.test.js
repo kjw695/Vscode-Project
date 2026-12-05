@@ -8,7 +8,7 @@ import {
 describe('default item configurations', () => {
     test('최초 설치와 항목 초기화에서 사용할 수익 기본값은 프레시백 100원·200원을 별도 키로 제공한다', () => {
         const defaults = createDefaultIncomeConfig(true);
-        const freshBagItems = defaults.filter(item => item.label === '프레시백');
+        const freshBagItems = defaults.filter(item => ['freshBagCount100', 'freshBagCount200'].includes(item.key));
 
         expect(freshBagItems).toEqual([
             {
@@ -27,6 +27,10 @@ describe('default item configurations', () => {
             }
         ]);
         expect(defaults.find(item => item.key === 'assignmentCount')).toMatchObject({ isVisible: false });
+        expect(defaults.find(item => item.key === 'freshBagCount')).toMatchObject({
+            isVisible: false,
+            isLegacyCompatibilityOnly: true
+        });
         expect(defaults.find(item => item.key === 'promotionAmount')).toMatchObject({
             isVisible: false,
             useCustomPrice: true,
