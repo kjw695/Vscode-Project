@@ -15,9 +15,16 @@ describe('normalizeFreshBagIncomeConfig', () => {
             }
         ];
 
-        expect(normalizeFreshBagIncomeConfig(resetConfig)).toBe(resetConfig);
-        expect(normalizeFreshBagIncomeConfig(resetConfig).filter(item => String(item.key).startsWith('freshBagCount')))
-            .toHaveLength(1);
+        // 앱 재실행과 동일하게 localStorage에 저장된 JSON을 다시 읽은 형태로 검사합니다.
+        const reloadedConfig = JSON.parse(JSON.stringify(resetConfig));
+        const normalized = normalizeFreshBagIncomeConfig(reloadedConfig);
+
+        expect(normalized.filter(item => String(item.key).startsWith('freshBagCount'))).toHaveLength(1);
+        expect(normalized[3]).toMatchObject({
+            key: 'freshBagCount',
+            keepSingleFreshBag: true,
+            isVisible: true
+        });
     });
 
     test('초기화 표식이 없는 기존 단일 프레시백 설정은 100원·200원 항목으로 계속 마이그레이션한다', () => {
