@@ -1926,6 +1926,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 entries={entries}
                                 showEstimatedSalary={isEstimatedSalaryVisible}
                                 onCloseEstimatedSalary={() => setIsEstimatedSalaryVisible(false)}
+                                onBlankAreaClick={() => setIsFabVisible((visible) => !visible)}
                                 monthlyProfit={monthlyProfit}
                                 previousMonthlyProfit={previousMonthlyProfit}
                                 selectedMonth={selectedMonth}
