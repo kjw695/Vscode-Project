@@ -384,11 +384,27 @@ const DataEntryForm = ({
                 }
             });
 
-            // 2. ✨ 수정 모드일 때: 예전에 저장했던 개별 단가로 완벽하게 덮어쓰기!
-            if (entryToEdit && entryToEdit.customItems) {
+            // 2. 수정 모드에서는 실제 개별 단가만 복구합니다.
+            // 저장 단가가 당시 공통 단가와 같다면 개별 override로 취급하지 않아
+            // 공통 단가를 변경했을 때 해당 항목도 함께 재계산되도록 합니다.
+            if (entryToEdit && Array.isArray(entryToEdit.customItems)) {
+                const itemConfigByKey = new Map((incomeConfig || []).map(configItem => [configItem.key, configItem]));
+                const savedCommonPrice = Number(entryToEdit.unitPrice) || 0;
+
                 entryToEdit.customItems.forEach(item => {
-                    if (item.type === 'income' && item.unitPrice > 0) {
+                    if (item.type !== 'income' || !(Number(item.unitPrice) > 0)) return;
+
+                    const savedItemPrice = Number(item.unitPrice);
+                    const configItem = itemConfigByKey.get(item.key);
+                    const hasIndividualPrice =
+                        configItem?.useCustomPrice === true ||
+                        savedCommonPrice <= 0 ||
+                        savedItemPrice !== savedCommonPrice;
+
+                    if (hasIndividualPrice) {
                         next[item.key] = item.unitPrice.toString();
+                    } else {
+                        delete next[item.key];
                     }
                 });
             }
