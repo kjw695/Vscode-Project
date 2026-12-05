@@ -35,6 +35,9 @@ export function mapCloudSettingsToLocal(row) {
         if (row.dashboard_config.homeCalendarVolumeItems) {
             mapped.homeCalendarVolumeItems = row.dashboard_config.homeCalendarVolumeItems;
         }
+        if (Array.isArray(row.dashboard_config.homeCalendarVolumeGroups)) {
+            mapped.homeCalendarVolumeGroups = row.dashboard_config.homeCalendarVolumeGroups;
+        }
         if (row.dashboard_config.homeSummaryLayout) {
             mapped.homeSummaryLayout = normalizeHomeSummaryLayout(row.dashboard_config.homeSummaryLayout);
         }
@@ -50,6 +53,7 @@ export function mapLocalSettingsToCloud(userId, localSettings = {}) {
             : {}),
         ...(localSettings.homeCalendarDesign ? { homeCalendarDesign: localSettings.homeCalendarDesign } : {}),
         ...(localSettings.homeCalendarVolumeItems ? { homeCalendarVolumeItems: localSettings.homeCalendarVolumeItems } : {}),
+        ...(Array.isArray(localSettings.homeCalendarVolumeGroups) ? { homeCalendarVolumeGroups: localSettings.homeCalendarVolumeGroups } : {}),
         ...(localSettings.homeSummaryLayout ? { homeSummaryLayout: normalizeHomeSummaryLayout(localSettings.homeSummaryLayout) } : {})
     };
 
