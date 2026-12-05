@@ -1062,6 +1062,7 @@ const BluecoinsDailySummaryPreview = ({
                             <button
                                 type="button"
                                 key={dayInfo?.date || 'empty-' + index}
+                                data-calendar-date={dayInfo?.date || undefined}
                                 disabled={!dayInfo?.date}
                                 onPointerDown={(event) => dayInfo?.date && handleDatePointerDown(dayInfo.date, event)}
                                 onPointerMove={handleDatePointerMove}
