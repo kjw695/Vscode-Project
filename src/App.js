@@ -1424,6 +1424,9 @@ const handleTodayClick = () => {
                             if (item.key) {
                                 dailyVolumeBreakdown[item.key] = (Number(dailyVolumeBreakdown[item.key]) || 0) + count;
                             }
+                            if (isFreshBagItem && item.key === 'freshBagCount') {
+                                dailyVolumeBreakdown.freshBagCountLegacy = (Number(dailyVolumeBreakdown.freshBagCountLegacy) || 0) + count;
+                            }
                             if (isFreshBagItem && item.key !== 'freshBagCount') {
                                 dailyVolumeBreakdown.freshBagCount = (Number(dailyVolumeBreakdown.freshBagCount) || 0) + count;
                             }
@@ -1441,6 +1444,9 @@ const handleTodayClick = () => {
                             const count = Number(entry[config.key] || 0);
                             dailyVolumeBreakdown[config.key] = (Number(dailyVolumeBreakdown[config.key]) || 0) + count;
                             configuredVolumeKeys.add(config.key);
+                            if (config.key === 'freshBagCount') {
+                                dailyVolumeBreakdown.freshBagCountLegacy = (Number(dailyVolumeBreakdown.freshBagCountLegacy) || 0) + count;
+                            }
                             if (String(config.key).startsWith('freshBagCount') && config.key !== 'freshBagCount') {
                                 dailyVolumeBreakdown.freshBagCount = (Number(dailyVolumeBreakdown.freshBagCount) || 0) + count;
                             }
@@ -1983,6 +1989,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 onDeleteEntry={handleDelete}
                                 homeCalendarDesign={homeCalendarDesign}
                                 homeCalendarVolumeItems={homeCalendarVolumeItems}
+                                homeCalendarVolumeGroups={homeCalendarVolumeGroups}
                                 homeSummaryLayout={homeSummaryLayout}
                                 incomeConfig={incomeConfig}
                             />
@@ -2499,7 +2506,6 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 onMonthChange={handleMonthChange}
                 onToday={handleTodayClick}
                 homeCalendarVolumeItems={homeCalendarVolumeItems}
-                homeCalendarVolumeGroups={homeCalendarVolumeGroups}
                 incomeConfig={incomeConfig}
                 registerBackHandler={registerDayOffBackHandler}
             /> 
