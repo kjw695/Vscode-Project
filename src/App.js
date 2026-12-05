@@ -1314,7 +1314,8 @@ const handleTodayClick = () => {
             setSelectedMainTab('data'); 
             setActiveContentTab('dataEntry'); 
             setActiveDataTab('list'); 
-            setDate(clickedDate); // 👈 여기서 날짜를 기억해둬서, 리스트에서 [입력] 누르면 바로 이 날짜가 뜹니다!
+            setDate(clickedDate);
+            setIsFabVisible(true); // 👈 여기서 날짜를 기억해둬서, 리스트에서 [입력] 누르면 바로 이 날짜가 뜹니다!
         } 
         // ✨ 2. 데이터가 아예 없으면 기존처럼 바로 텅 빈 새 [입력창]으로 이동
         else { 
@@ -2277,12 +2278,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                     }} 
                     className={`fixed ${activeContentTab === 'bluecoinsDailySummary' && isFabVisible ? 'z-[90]' : 'z-40'} right-2 px-6 py-2.5 rounded-full shadow-lg transition-all duration-300 flex justify-center items-center font-bold tracking-widest border-2 ${
                         isDarkMode ? 'bg-gray-900 border-yellow-500 text-yellow-400' : 'bg-gray-800 border-gray-700 text-yellow-400'
-                    } ${
-                        /* 리스트 화면에서는 투명해지지 않고 항상 100% 보이게 설정 */
-                        (activeContentTab === 'dataEntry' && activeDataTab === 'list') 
-                            ? 'opacity-100 translate-y-0' 
-                            : (isFabVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none')
-                    }`} 
+                    } ${isFabVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`} 
                     style={{ bottom: 'calc(70px + env(safe-area-inset-bottom))' }}
                 >
                     <span>입력</span>
@@ -2299,11 +2295,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                     }}
                     className={`fixed ${activeContentTab === 'bluecoinsDailySummary' && isFabVisible ? 'z-[90]' : 'z-40'} right-2 px-6 py-2.5 rounded-full shadow-lg transition-all duration-300 flex justify-center items-center font-bold tracking-widest border-2 ${
                         isDarkMode ? 'bg-blue-700 border-blue-500 text-white' : 'bg-blue-600 border-blue-700 text-white'
-                    } ${
-                        (activeContentTab === 'dataEntry' && activeDataTab === 'list')
-                            ? 'opacity-100 translate-y-0'
-                            : (isFabVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none')
-                    }`}
+                    } ${isFabVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`}
                     style={{ bottom: 'calc(132px + env(safe-area-inset-bottom))' }}
                 >
                     <span>채번</span>
