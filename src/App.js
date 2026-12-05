@@ -1701,7 +1701,14 @@ const handleTodayClick = () => {
         const extraDayOffRequestStatus = hasOrganization
             ? homeExtraDayOffRequestStatusByDate[dateKey] || null
             : null;
-        const volumeDisplayTotal = homeCalendarVolumeGroups.reduce((total, group) => {
+        // 휴무 관리 달력은 기존 표시 설정을 그대로 유지합니다.
+        const volumeDisplayTotal = HOME_CALENDAR_VOLUME_METRICS.reduce((total, metric) => {
+            return total + (homeCalendarVolumeItems[metric.key]
+                ? Number(dayInfo.volumeBreakdown?.[metric.key] || 0)
+                : 0);
+        }, 0);
+        // 홈 달력에서만 사용자가 구성한 그룹 기준으로 합계를 별도 계산합니다.
+        const homeCalendarVolumeGroupTotal = homeCalendarVolumeGroups.reduce((total, group) => {
             const groupTotal = (Array.isArray(group.itemKeys) ? group.itemKeys : []).reduce(
                 (sum, key) => sum + (Number(dayInfo.volumeBreakdown?.[key]) || 0),
                 0
@@ -1713,7 +1720,8 @@ const handleTodayClick = () => {
             ...dayInfo,
             isDayOff,
             extraDayOffRequestStatus,
-            volumeDisplayTotal
+            volumeDisplayTotal,
+            homeCalendarVolumeGroupTotal
         };
     });
 
