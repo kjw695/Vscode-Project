@@ -1,15 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Check, Combine, Maximize2, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
-import GridLayout, { WidthProvider } from 'react-grid-layout/legacy';
-import 'react-grid-layout/css/styles.css';
-import 'react-resizable/css/styles.css';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, Combine, GripVertical, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
+import { triggerHaptic } from '../../utils/haptics';
 import {
     createDefaultVolumeCalendarGroups,
     MAX_VOLUME_CALENDAR_GROUPS,
     normalizeVolumeCalendarGroups
 } from '../../utils/volumeCalendarGroups';
-
-const ResponsiveGridLayout = WidthProvider(GridLayout);
 
 function VolumeCalendarSettingsView({
     isDarkMode,
@@ -23,6 +19,10 @@ function VolumeCalendarSettingsView({
     const [newMemberKey, setNewMemberKey] = useState('');
     const [mergeTargetId, setMergeTargetId] = useState('');
     const [notice, setNotice] = useState('');
+    const [selectedSlot, setSelectedSlot] = useState(null);
+    const [dragState, setDragState] = useState(null);
+    const dragSessionRef = useRef(null);
+    const suppressNextClickRef = useRef(false);
 
     const configByKey = useMemo(() => {
         const result = new Map();
@@ -101,35 +101,54 @@ function VolumeCalendarSettingsView({
         setNotice('');
     };
 
-    const handleAddAvailableItem = (item) => {
+    const handleAddAvailableItem = (item, targetIndex = null) => {
         const itemKey = String(item.key);
         const itemLabel = String(item.label || itemKey).trim();
-        const matchingGroup = localGroups.find((group) => (
-            String(group.name || '').trim() === itemLabel ||
-            group.itemKeys.some((key) => String(configByKey.get(key)?.label || key).trim() === itemLabel)
-        ));
 
-        if (matchingGroup) {
-            addItemToGroup(matchingGroup.id, itemKey);
-            setNotice(`'${itemLabel}' 항목을 같은 이름의 그룹에 자동으로 추가했습니다.`);
-            return;
-        }
+        setLocalGroups((previous) => {
+            const matchingIndex = previous.findIndex((group) => (
+                String(group.name || '').trim() === itemLabel ||
+                group.itemKeys.some((key) => String(configByKey.get(key)?.label || key).trim() === itemLabel)
+            ));
 
-        if (localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS) {
-            setNotice('그룹은 최대 4개입니다. 기존 그룹을 열어 이 항목을 추가하거나 그룹을 합쳐주세요.');
-            return;
-        }
+            if (matchingIndex >= 0) {
+                const next = [...previous];
+                const matchingGroup = next[matchingIndex];
+                if (!matchingGroup.itemKeys.includes(itemKey)) {
+                    next[matchingIndex] = { ...matchingGroup, itemKeys: [...matchingGroup.itemKeys, itemKey] };
+                }
+                if (targetIndex !== null && targetIndex !== matchingIndex) {
+                    const [moved] = next.splice(matchingIndex, 1);
+                    next.splice(Math.min(targetIndex, next.length), 0, moved);
+                }
+                return next;
+            }
 
-        setLocalGroups((previous) => [
-            ...previous,
-            {
+            if (previous.length >= MAX_VOLUME_CALENDAR_GROUPS) return previous;
+
+            const newGroup = {
                 id: 'volume-group-' + itemKey,
                 name: itemLabel || itemKey,
                 shortLabel: (itemLabel || itemKey).slice(0, 1),
                 itemKeys: [itemKey]
-            }
-        ]);
-        setNotice('새 그룹을 만들었습니다.');
+            };
+            const next = [...previous];
+            const insertAt = targetIndex === null ? next.length : Math.min(targetIndex, next.length);
+            next.splice(insertAt, 0, newGroup);
+            return next;
+        });
+
+        const matchingGroup = localGroups.some((group) => (
+            String(group.name || '').trim() === itemLabel ||
+            group.itemKeys.some((key) => String(configByKey.get(key)?.label || key).trim() === itemLabel)
+        ));
+        if (matchingGroup) {
+            setNotice(`'${itemLabel}' 항목을 같은 이름의 그룹에 추가했습니다.`);
+        } else if (localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS) {
+            setNotice('그룹은 최대 4개입니다. 기존 그룹에 항목을 추가하거나 그룹을 합쳐주세요.');
+        } else {
+            setNotice('새 그룹을 만들었습니다.');
+        }
     };
 
     const handleSplitItem = (groupId, itemKey) => {
@@ -205,22 +224,154 @@ function VolumeCalendarSettingsView({
         const target = localGroups.find((group) => group.id === groupId);
         if (!target) return;
         setLocalGroups((previous) => previous.filter((group) => group.id !== groupId));
-        setNotice(`'${target.name}' 그룹을 달력에서 제외했습니다. 항목 자체는 삭제되지 않으며 아래 보관함에서 다시 추가할 수 있습니다.`);
+        setSelectedSlot(null);
+        setNotice(`'${target.name}' 그룹을 달력에서 제외했습니다. 항목은 삭제되지 않고 아래 배치 항목에서 다시 추가할 수 있습니다.`);
     };
 
-    const handleGridLayoutChange = (layout) => {
-        const orderedIds = [...layout]
-            .sort((a, b) => (a.y - b.y) || (a.x - b.x))
-            .map((item) => item.i);
+    const swapGroupSlots = (firstIndex, secondIndex) => {
+        if (firstIndex === secondIndex) return;
         setLocalGroups((previous) => {
-            const byId = new Map(previous.map((group) => [group.id, group]));
-            const next = orderedIds.map((id) => byId.get(id)).filter(Boolean);
-            if (next.length !== previous.length || next.some((group, index) => group.id !== previous[index]?.id)) {
-                return next;
+            if (firstIndex < 0 || secondIndex < 0 || firstIndex >= MAX_VOLUME_CALENDAR_GROUPS || secondIndex >= MAX_VOLUME_CALENDAR_GROUPS) return previous;
+            const next = [...previous];
+            if (firstIndex < next.length && secondIndex < next.length) {
+                [next[firstIndex], next[secondIndex]] = [next[secondIndex], next[firstIndex]];
+            } else if (firstIndex < next.length) {
+                const [moved] = next.splice(firstIndex, 1);
+                next.push(moved);
+            } else if (secondIndex < next.length) {
+                const [moved] = next.splice(secondIndex, 1);
+                next.push(moved);
             }
-            return previous;
+            return next;
         });
     };
+
+    const handleSlotClick = (index) => {
+        if (suppressNextClickRef.current) return;
+        triggerHaptic('light');
+        if (selectedSlot === null) {
+            setSelectedSlot(index);
+            return;
+        }
+        if (selectedSlot === index) {
+            setSelectedSlot(null);
+            return;
+        }
+        swapGroupSlots(selectedSlot, index);
+        setSelectedSlot(null);
+    };
+
+    const handlePaletteItemClick = (item) => {
+        if (suppressNextClickRef.current) return;
+        triggerHaptic('light');
+        if (selectedSlot !== null) {
+            const targetGroup = localGroups[selectedSlot];
+            if (targetGroup) {
+                addItemToGroup(targetGroup.id, String(item.key));
+            } else {
+                handleAddAvailableItem(item, selectedSlot);
+            }
+            setSelectedSlot(null);
+            return;
+        }
+        handleAddAvailableItem(item);
+    };
+
+    const startSlotDrag = (event, index, group) => {
+        if (!group || (event.pointerType === 'mouse' && event.button !== 0)) return;
+        if (event.target?.closest?.('[data-clear-volume-slot="true"]')) return;
+        dragSessionRef.current = {
+            kind: 'group',
+            index,
+            groupId: group.id,
+            startX: event.clientX,
+            startY: event.clientY,
+            dragging: false,
+            hoveredIndex: null
+        };
+    };
+
+    const startPaletteDrag = (event, item) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        dragSessionRef.current = {
+            kind: 'item',
+            itemKey: String(item.key),
+            startX: event.clientX,
+            startY: event.clientY,
+            dragging: false,
+            hoveredIndex: null
+        };
+    };
+
+    useEffect(() => {
+        const findSlotAtPoint = (clientX, clientY) => {
+            if (typeof document === 'undefined' || typeof document.elementsFromPoint !== 'function') return null;
+            for (const element of document.elementsFromPoint(clientX, clientY)) {
+                const slot = element?.closest?.('[data-volume-slot-index]');
+                if (slot) {
+                    const index = Number(slot.getAttribute('data-volume-slot-index'));
+                    if (Number.isInteger(index) && index >= 0 && index < MAX_VOLUME_CALENDAR_GROUPS) return index;
+                }
+            }
+            return null;
+        };
+
+        const handlePointerMove = (event) => {
+            const session = dragSessionRef.current;
+            if (!session) return;
+            const dx = event.clientX - session.startX;
+            const dy = event.clientY - session.startY;
+            if (!session.dragging && Math.hypot(dx, dy) < 8) return;
+            if (!session.dragging) {
+                session.dragging = true;
+                suppressNextClickRef.current = true;
+                triggerHaptic('light');
+            }
+            session.hoveredIndex = findSlotAtPoint(event.clientX, event.clientY);
+            setDragState({
+                kind: session.kind,
+                x: event.clientX,
+                y: event.clientY,
+                hoveredIndex: session.hoveredIndex
+            });
+        };
+
+        const finishDrag = () => {
+            const session = dragSessionRef.current;
+            if (!session) return;
+            dragSessionRef.current = null;
+            if (session.dragging && session.hoveredIndex !== null) {
+                if (session.kind === 'group') {
+                    swapGroupSlots(session.index, session.hoveredIndex);
+                    setSelectedSlot(null);
+                } else if (session.kind === 'item') {
+                    const item = incomeConfig.find((entry) => String(entry.key) === session.itemKey);
+                    const targetGroup = localGroups[session.hoveredIndex];
+                    if (item && targetGroup) {
+                        addItemToGroup(targetGroup.id, session.itemKey);
+                    } else if (item) {
+                        handleAddAvailableItem(item, session.hoveredIndex);
+                    }
+                    setSelectedSlot(null);
+                }
+            }
+            setDragState(null);
+            if (session.dragging) {
+                window.setTimeout(() => {
+                    suppressNextClickRef.current = false;
+                }, 60);
+            }
+        };
+
+        window.addEventListener('pointermove', handlePointerMove);
+        window.addEventListener('pointerup', finishDrag);
+        window.addEventListener('pointercancel', finishDrag);
+        return () => {
+            window.removeEventListener('pointermove', handlePointerMove);
+            window.removeEventListener('pointerup', finishDrag);
+            window.removeEventListener('pointercancel', finishDrag);
+        };
+    }, [incomeConfig, localGroups, selectedSlot]);
 
     const handleReset = () => {
         setLocalGroups(createDefaultVolumeCalendarGroups(incomeConfig));
@@ -263,108 +414,123 @@ function VolumeCalendarSettingsView({
             <div className="overflow-y-auto space-y-4 pb-10">
                 {!editingGroup ? (
                     <>
-                        <div className={`rounded-xl border p-3 ${surfaceClass}`}>
+                        <section className={`rounded-2xl border p-3 shadow-sm ${surfaceClass}`}>
                             <div className="mb-2 flex items-center justify-between gap-2">
-                                <h3 className="text-sm font-extrabold">달력에 표시 중</h3>
-                                <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>
-                                    {localGroups.length} / {MAX_VOLUME_CALENDAR_GROUPS}개
-                                </span>
+                                <h3 className="text-sm font-extrabold">실제 달력 배치 미리보기</h3>
+                                <span className={`text-[10px] font-semibold ${mutedClass}`}>{localGroups.length} / {MAX_VOLUME_CALENDAR_GROUPS}개 표시</span>
                             </div>
-                            <div className="mb-3 flex flex-wrap justify-center gap-2">
-                                <span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${isDarkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-200 text-gray-600'}`}>
-                                    👆 꾹 눌러서 순서 변경
-                                </span>
-                                <span className={`flex items-center rounded-full px-3 py-1.5 text-[11px] font-bold ${isDarkMode ? 'bg-gray-700 text-blue-300' : 'bg-blue-100 text-blue-600'}`}>
-                                    <Maximize2 size={12} strokeWidth={3} className="mr-1" /> X로 빼기 · 보관함에서 +
-                                </span>
+                            <div className={`mb-3 rounded-xl border p-2 ${softClass}`}>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                    {Array.from({ length: MAX_VOLUME_CALENDAR_GROUPS }, (_, index) => {
+                                        const group = localGroups[index];
+                                        return (
+                                            <div key={`preview-${index}`} className={`min-w-0 rounded-lg px-1 py-2 text-center ${group ? '' : 'opacity-50'}`}>
+                                                <p className={`truncate text-[10px] font-bold ${mutedClass}`}>{group?.name || '빈 칸'}</p>
+                                                <p className="mt-0.5 truncate text-[10px] font-black">{group ? group.itemKeys.length + '개 항목' : '—'}</p>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
                             </div>
-                            <p className={`mb-3 text-xs ${mutedClass}`}>
-                                항목을 길게 눌러 순서를 바꿉니다. 카드를 누르면 그룹 안의 항목을 편집할 수 있습니다.
-                            </p>
-
-                            {localGroups.length === 0 ? (
-                                <p className={`rounded-lg p-4 text-center text-sm ${softClass}`}>아직 달력에 표시할 그룹이 없습니다. 아래 보관함에서 항목을 추가해주세요.</p>
-                            ) : (
-                                <div className={`rounded-xl border-2 border-dashed p-2 ${isDarkMode ? 'border-gray-700 bg-gray-900/30' : 'border-gray-200 bg-gray-50'}`}>
-                                    <ResponsiveGridLayout
-                                        className="layout"
-                                        layout={localGroups.map((group, index) => ({
-                                            i: group.id,
-                                            x: (index % 2) * 2,
-                                            y: Math.floor(index / 2),
-                                            w: 2,
-                                            h: 2
-                                        }))}
-                                        cols={4}
-                                        rowHeight={54}
-                                        onLayoutChange={handleGridLayoutChange}
-                                        isResizable={false}
-                                        isDraggable={true}
-                                        compactType="vertical"
-                                        preventCollision={false}
-                                        margin={[8, 8]}
-                                    >
-                                        {localGroups.map((group, index) => (
-                                            <div key={group.id} className={`relative flex flex-col overflow-hidden rounded-2xl border-2 shadow-sm ${isDarkMode ? 'border-gray-600 bg-gray-800 text-white' : 'border-gray-200 bg-white text-gray-800'}`}>
-                                                <div className="flex h-8 shrink-0 items-start justify-between p-1.5">
-                                                    <span className={`text-[10px] font-bold ${mutedClass}`}>{index + 1}</span>
+                            <div className={`mb-3 rounded-xl px-3 py-2 text-xs font-medium ${selectedSlot !== null ? (isDarkMode ? 'bg-amber-900/30 text-amber-200' : 'bg-amber-50 text-amber-900') : (isDarkMode ? 'bg-gray-900 text-gray-300' : 'bg-gray-100 text-gray-600')}`}>
+                                {selectedSlot !== null
+                                    ? `${selectedSlot + 1}번 칸을 선택했습니다. 바꿀 칸이나 아래 항목을 누르세요.`
+                                    : '칸을 끌어(드래그) 놓거나, 칸을 한 번 누른 뒤 바꿀 칸·아래 항목을 눌러 배치할 수 있어요.'}
+                            </div>
+                            <div className="grid grid-cols-4 gap-1.5">
+                                {Array.from({ length: MAX_VOLUME_CALENDAR_GROUPS }, (_, index) => {
+                                    const group = localGroups[index] || null;
+                                    const isSelected = selectedSlot === index;
+                                    const isDropTarget = dragState?.hoveredIndex === index;
+                                    return (
+                                        <div
+                                            key={`volume-slot-${index}`}
+                                            data-volume-slot-index={index}
+                                            role="button"
+                                            tabIndex={0}
+                                            aria-label={`${index + 1}번 칸 ${group?.name || '빈 칸'}`}
+                                            onPointerDown={(event) => startSlotDrag(event, index, group)}
+                                            onClick={() => handleSlotClick(index)}
+                                            onKeyDown={(event) => {
+                                                if (event.key === 'Enter' || event.key === ' ') {
+                                                    event.preventDefault();
+                                                    handleSlotClick(index);
+                                                }
+                                            }}
+                                            style={{ touchAction: group ? 'none' : 'manipulation' }}
+                                            className={`relative flex min-h-[88px] select-none flex-col items-center justify-center rounded-xl border p-1.5 text-center transition-all ${
+                                                isDropTarget
+                                                    ? 'border-blue-500 bg-blue-500/15 ring-2 ring-blue-500'
+                                                    : isSelected
+                                                        ? 'border-amber-500 bg-amber-500/10 ring-2 ring-amber-400'
+                                                        : group
+                                                            ? (isDarkMode ? 'border-gray-600 bg-gray-900' : 'border-gray-200 bg-gray-50')
+                                                            : (isDarkMode ? 'border-dashed border-gray-700 bg-gray-900/40' : 'border-dashed border-gray-300 bg-gray-50/70')
+                                            }`}
+                                        >
+                                            <span className={`absolute left-1.5 top-1 text-[9px] font-bold ${mutedClass}`}>{index + 1}</span>
+                                            {group ? (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        data-clear-volume-slot="true"
+                                                        onPointerDown={(event) => event.stopPropagation()}
+                                                        onClick={(event) => { event.stopPropagation(); handleRemoveGroup(group.id); }}
+                                                        aria-label={`${group.name} 달력에서 제외`}
+                                                        className={`absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full ${isDarkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-200 text-gray-600'}`}
+                                                    >
+                                                        <X size={10} />
+                                                    </button>
+                                                    <GripVertical size={12} className={`mb-0.5 opacity-45 ${mutedClass}`} />
                                                     <button
                                                         type="button"
                                                         onPointerDown={(event) => event.stopPropagation()}
-                                                        onClick={() => handleRemoveGroup(group.id)}
-                                                        className="rounded-full bg-red-100 p-1 text-red-500 dark:bg-red-900/50 dark:text-red-400"
-                                                        aria-label={`${group.name} 달력에서 제외`}
+                                                        onClick={(event) => { event.stopPropagation(); setEditingGroupId(group.id); setNotice(''); }}
+                                                        className="max-w-full"
                                                     >
-                                                        <X size={14} strokeWidth={3} />
+                                                        <span className="block max-w-full break-keep text-[11px] font-extrabold leading-tight">{group.name}</span>
+                                                        <span className={`mt-1 block max-w-full break-keep text-[9px] font-semibold leading-tight ${mutedClass}`}>
+                                                            {group.itemKeys.map(getItemName).join(' · ')}
+                                                        </span>
                                                     </button>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onPointerDown={(event) => event.stopPropagation()}
-                                                    onClick={() => { setEditingGroupId(group.id); setNotice(''); }}
-                                                    className="flex min-h-0 flex-1 flex-col items-center justify-center px-2 pb-2 text-center"
-                                                >
-                                                    <span className="line-clamp-2 break-keep text-sm font-extrabold">{group.name}</span>
-                                                    <span className={`mt-1 line-clamp-2 text-[10px] ${mutedClass}`}>
-                                                        {group.itemKeys.map(getItemName).join(' · ')}
-                                                    </span>
-                                                    <span className="mt-1 text-[10px] font-bold text-blue-500">눌러서 편집</span>
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </ResponsiveGridLayout>
-                                </div>
-                            )}
-                        </div>
-
-                        <div className={`rounded-xl border p-3 ${surfaceClass}`}>
-                            <div className="mb-2 flex items-center justify-between gap-2">
-                                <h3 className="flex items-center gap-1 text-sm font-extrabold"><span>📦</span> 보관함</h3>
-                                <span className={`text-[11px] font-bold ${mutedClass}`}>{availableItems.length}개</span>
+                                                </>
+                                            ) : (
+                                                <span className={`text-[10px] font-bold ${mutedClass}`}>빈 칸</span>
+                                            )}
+                                        </div>
+                                    );
+                                })}
                             </div>
-                            <p className={`mb-3 text-xs ${mutedClass}`}>
-                                달력에서 뺀 항목과 아직 배치하지 않은 물량 항목입니다. +를 누르면 달력에 추가됩니다.
+                        </section>
+
+                        <section className={`rounded-2xl border p-3 shadow-sm ${surfaceClass}`}>
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                                <h3 className="text-sm font-extrabold">배치 항목</h3>
+                                <span className={`text-[10px] font-semibold ${mutedClass}`}>{availableItems.length}개 미사용</span>
+                            </div>
+                            <p className={`mb-3 text-[11px] ${mutedClass}`}>
+                                항목을 누르면 선택한 그룹에 추가됩니다. 선택한 칸이 없으면 기존 같은 이름 그룹에 합치거나 새 그룹을 만듭니다.
                             </p>
                             {availableItems.length === 0 ? (
-                                <p className={`rounded-lg p-3 text-center text-xs ${softClass}`}>보관함에 추가할 항목이 없습니다.</p>
+                                <p className={`rounded-lg p-3 text-center text-xs ${softClass}`}>추가할 수 있는 항목이 없습니다.</p>
                             ) : (
                                 <div className="grid grid-cols-2 gap-2">
                                     {availableItems.map((item) => (
-                                        <div key={item.key} className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border border-dashed p-2.5 ${isDarkMode ? 'border-gray-700 bg-gray-800/50' : 'border-gray-300 bg-gray-50'}`}>
-                                            <span className={`min-w-0 truncate text-xs font-bold ${mutedClass}`}>{getItemName(String(item.key))}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleAddAvailableItem(item)}
-                                                className="shrink-0 rounded-full bg-blue-100 p-1.5 text-blue-600 shadow-sm active:scale-95 dark:bg-blue-900/50 dark:text-blue-400"
-                                                aria-label={`${getItemName(String(item.key))} 달력에 추가`}
-                                            >
-                                                <Plus size={16} strokeWidth={3} />
-                                            </button>
-                                        </div>
+                                        <button
+                                            key={item.key}
+                                            type="button"
+                                            onPointerDown={(event) => startPaletteDrag(event, item)}
+                                            onClick={() => handlePaletteItemClick(item)}
+                                            style={{ touchAction: 'manipulation' }}
+                                            className={`flex min-w-0 select-none items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors ${isDarkMode ? 'border-emerald-700/70 bg-emerald-950/30 hover:bg-emerald-900/30' : 'border-emerald-300 bg-emerald-50/70 hover:bg-emerald-50'}`}
+                                        >
+                                            <span className="min-w-0 truncate text-xs font-extrabold">{getItemName(String(item.key))}</span>
+                                            <Plus size={16} className="shrink-0 text-emerald-600 dark:text-emerald-300" />
+                                        </button>
                                     ))}
                                 </div>
                             )}
-                        </div>
+                        </section>
 
                         <button type="button" onClick={handleReset} className={`flex w-full items-center justify-center gap-2 rounded-xl border p-3 text-sm font-bold ${surfaceClass}`}>
                             <RotateCcw size={16} /> 기본 그룹으로 초기화
