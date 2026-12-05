@@ -63,8 +63,24 @@ export const normalizeFreshBagIncomeConfig = (config) => {
     const index100 = config.findIndex(item => item?.key === 'freshBagCount100');
     const index200 = config.findIndex(item => item?.key === 'freshBagCount200');
     const legacy = config[legacyIndex];
-    const existing100 = index100 >= 0 ? config[index100] : null;
-    const existing200 = index200 >= 0 ? config[index200] : null;
+
+    // 이전 버전은 100원·200원 행을 만든 뒤 구 키를 숨겨 호환용으로 남겼습니다.
+    // 그 상태에서 사용자가 한 행을 삭제했을 수 있으므로, 새 행이 하나라도 있으면
+    // 누락된 행을 자동으로 되살리지 않고 구 키만 호환용으로 표시합니다.
+    if (index100 >= 0 || index200 >= 0) {
+        const compatibilityItem = {
+            ...legacy,
+            isVisible: false,
+            useCustomPrice: false,
+            customPrice: [],
+            isLegacyCompatibilityOnly: true
+        };
+        delete compatibilityItem.keepSingleFreshBag;
+        return config.map((item, index) => index === legacyIndex ? compatibilityItem : item);
+    }
+
+    const existing100 = null;
+    const existing200 = null;
     const fallbackVisible = legacy?.isVisible ?? existing100?.isVisible ?? existing200?.isVisible ?? true;
 
     const freshBagItems = [
