@@ -37,7 +37,7 @@ export const createUniqueItemKey = (label, items = []) => {
         if (!key.startsWith(suffixPrefix)) return;
 
         const suffixText = key.slice(suffixPrefix.length);
-        if (/^\\d+$/.test(suffixText)) {
+        if (/^\d+$/.test(suffixText)) {
             nextSuffix = Math.max(nextSuffix, Number(suffixText) + 1);
         }
     });
@@ -86,7 +86,9 @@ export const normalizeFreshBagIncomeConfig = (config) => {
 
     // 과거 장부의 freshBagCount 키를 편집할 수 있도록 보관하되, 사용자 항목처럼 다시 마이그레이션하지 않습니다.
     if (legacy) {
-        const { keepSingleFreshBag, isLegacyCompatibilityOnly, ...legacyFields } = legacy;
+        const legacyFields = { ...legacy };
+        delete legacyFields.keepSingleFreshBag;
+        delete legacyFields.isLegacyCompatibilityOnly;
         freshBagItems.push({
             ...legacyFields,
             key: 'freshBagCount',
