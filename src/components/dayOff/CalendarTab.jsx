@@ -22,6 +22,7 @@ import {
     fetchMyOrganizationWeeklyScheduleChangeNotices
 } from '../../services/organizationScheduleService';
 import Holidays from 'date-holidays';
+import { getAverageVolumeColorClass } from '../../utils/volumeAverage';
 
 const getUserCountryCode = () => {
     try {
@@ -65,7 +66,7 @@ export default function CalendarTab({
     teamId, currentUser, homeCalendarDesign = 'current',
     currentCalendarDate, homeCalendarDays = [], calendarMode = 'money',
     onToggleCalendarMode, onMonthChange, onToday,
-    homeCalendarVolumeGroups = [],
+    homeCalendarVolumeGroups = [], averageDailyVolume = 0,
     onNavigateToExchange, refreshKey, registerBackHandler
 }) {
     const { entries, saveEntry, deleteEntry } = useDelivery();
@@ -788,6 +789,10 @@ export default function CalendarTab({
             homeDayInfo?.homeCalendarVolumeGroupTotal ??
             (groupedVolumeTotal + unclassifiedFreshBagCount)
         ) || 0;
+        const averageVolumeColorClass = getAverageVolumeColorClass(
+            homeDayInfo?.volume,
+            averageDailyVolume
+        );
         const cellBackgroundClass = isActionSelected
             ? (isDarkMode ? 'bg-blue-900/40 ring-1 ring-inset ring-blue-500' : 'bg-blue-50 ring-1 ring-inset ring-blue-500')
             : isToday
@@ -913,7 +918,7 @@ export default function CalendarTab({
                                 return (
                                     <span
                                         key={group.id || itemKeys.join('-')}
-                                        className="min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight text-slate-700 dark:text-slate-300"
+                                        className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
                                         title={label + ' ' + amount + '건'}
                                     >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                 );
@@ -921,7 +926,7 @@ export default function CalendarTab({
                             {inPeriod && unclassifiedFreshBagCount > 0 && (
                                 <span
                                     key="freshBagCountLegacy"
-                                    className="min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight text-slate-500 dark:text-slate-400"
+                                    className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
                                     title={'단가를 확인할 수 없는 과거 프레시백 ' + unclassifiedFreshBagCount + '건'}
                                 >{homeCalendarDesign === 'classic' ? '프미' : '프레시백(단가 미확인)'} {unclassifiedFreshBagCount}</span>
                             )}
@@ -1011,6 +1016,13 @@ export default function CalendarTab({
                     {teamId && <span><span className="text-orange-500">●</span> 대기</span>}
                     {teamId && <span><span className="text-blue-500">●</span> 승인</span>}
                     {teamId && <span><span className="text-red-500">●</span> 거절</span>}
+                    {calendarMode === 'volume' && (
+                        <>
+                            <span><span className="text-red-500">●</span> 평균보다 10% 초과</span>
+                            <span><span className="text-orange-500">●</span> 평균 ±10%</span>
+                            <span><span className="text-blue-500">●</span> 평균보다 10% 이상 적음</span>
+                        </>
+                    )}
                 </div>
             </section>
 
