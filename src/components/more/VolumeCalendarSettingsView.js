@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Combine, Plus, RotateCcw, Split, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, Combine, Maximize2, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
+import GridLayout, { WidthProvider } from 'react-grid-layout/legacy';
+import 'react-grid-layout/css/styles.css';
+import 'react-resizable/css/styles.css';
 import {
     createDefaultVolumeCalendarGroups,
     MAX_VOLUME_CALENDAR_GROUPS,
@@ -15,7 +18,6 @@ function VolumeCalendarSettingsView({
 }) {
     const [localGroups, setLocalGroups] = useState(() => normalizeVolumeCalendarGroups(volumeGroups));
     const [editingGroupId, setEditingGroupId] = useState(null);
-    const [isAddingItem, setIsAddingItem] = useState(false);
     const [newMemberKey, setNewMemberKey] = useState('');
     const [mergeTargetId, setMergeTargetId] = useState('');
     const [notice, setNotice] = useState('');
@@ -197,13 +199,24 @@ function VolumeCalendarSettingsView({
         setNotice(`'${editingGroup.name}' 그룹을 '${target.name}' 그룹에 합쳤습니다.`);
     };
 
-    const moveGroup = (index, offset) => {
-        const targetIndex = index + offset;
-        if (targetIndex < 0 || targetIndex >= localGroups.length) return;
+    const handleRemoveGroup = (groupId) => {
+        const target = localGroups.find((group) => group.id === groupId);
+        if (!target) return;
+        setLocalGroups((previous) => previous.filter((group) => group.id !== groupId));
+        setNotice(`'${target.name}' 그룹을 달력에서 제외했습니다. 항목 자체는 삭제되지 않으며 아래 보관함에서 다시 추가할 수 있습니다.`);
+    };
+
+    const handleGridLayoutChange = (layout) => {
+        const orderedIds = [...layout]
+            .sort((a, b) => (a.y - b.y) || (a.x - b.x))
+            .map((item) => item.i);
         setLocalGroups((previous) => {
-            const next = [...previous];
-            [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
-            return next;
+            const byId = new Map(previous.map((group) => [group.id, group]));
+            const next = orderedIds.map((id) => byId.get(id)).filter(Boolean);
+            if (next.length !== previous.length || next.some((group, index) => group.id !== previous[index]?.id)) {
+                return next;
+            }
+            return previous;
         });
     };
 
@@ -253,84 +266,106 @@ function VolumeCalendarSettingsView({
                 {!editingGroup ? (
                     <>
                         <div className={`rounded-xl border p-3 ${surfaceClass}`}>
-                            <div className="mb-1 flex items-center justify-between gap-2">
-                                <h3 className="text-sm font-extrabold">달력 표시 그룹</h3>
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                                <h3 className="text-sm font-extrabold">달력에 표시 중</h3>
                                 <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>
                                     {localGroups.length} / {MAX_VOLUME_CALENDAR_GROUPS}개
                                 </span>
                             </div>
+                            <div className="mb-3 flex flex-wrap justify-center gap-2">
+                                <span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${isDarkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-200 text-gray-600'}`}>
+                                    👆 꾹 눌러서 순서 변경
+                                </span>
+                                <span className={`flex items-center rounded-full px-3 py-1.5 text-[11px] font-bold ${isDarkMode ? 'bg-gray-700 text-blue-300' : 'bg-blue-100 text-blue-600'}`}>
+                                    <Maximize2 size={12} strokeWidth={3} className="mr-1" /> X로 빼기 · 보관함에서 +
+                                </span>
+                            </div>
                             <p className={`mb-3 text-xs ${mutedClass}`}>
-                                같은 이름의 항목은 자동으로 묶입니다. 그룹을 편집해 항목을 분리하거나 다른 그룹과 합칠 수 있습니다.
+                                항목을 길게 눌러 순서를 바꿉니다. 카드를 누르면 그룹 안의 항목을 편집할 수 있습니다.
                             </p>
 
                             {localGroups.length === 0 ? (
-                                <p className={`rounded-lg p-4 text-center text-sm ${softClass}`}>아직 달력에 표시할 그룹이 없습니다.</p>
+                                <p className={`rounded-lg p-4 text-center text-sm ${softClass}`}>아직 달력에 표시할 그룹이 없습니다. 아래 보관함에서 항목을 추가해주세요.</p>
                             ) : (
-                                <div className="space-y-2">
-                                    {localGroups.map((group, index) => (
-                                        <div key={group.id} className={`rounded-xl border p-3 ${softClass}`}>
-                                            <div className="flex items-center gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => { setEditingGroupId(group.id); setNotice(''); }}
-                                                    className="min-w-0 flex-1 text-left"
-                                                >
-                                                    <span className="block truncate text-sm font-extrabold">{index + 1}. {group.name}</span>
-                                                    <span className={`mt-1 block truncate text-[11px] ${mutedClass}`}>
-                                                        {group.itemKeys.map(getItemName).join(' · ')}
-                                                    </span>
-                                                </button>
-                                                <div className="flex shrink-0 items-center gap-1">
-                                                    <button type="button" onClick={() => moveGroup(index, -1)} disabled={index === 0} className={`rounded-lg p-1.5 disabled:opacity-30 ${actionClass}`} aria-label="그룹 위로 이동">
-                                                        <ChevronUp size={17} />
-                                                    </button>
-                                                    <button type="button" onClick={() => moveGroup(index, 1)} disabled={index === localGroups.length - 1} className={`rounded-lg p-1.5 disabled:opacity-30 ${actionClass}`} aria-label="그룹 아래로 이동">
-                                                        <ChevronDown size={17} />
-                                                    </button>
-                                                    <button type="button" onClick={() => { setEditingGroupId(group.id); setNotice(''); }} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${actionClass}`}>
-                                                        편집
+                                <div className={`rounded-xl border-2 border-dashed p-2 ${isDarkMode ? 'border-gray-700 bg-gray-900/30' : 'border-gray-200 bg-gray-50'}`}>
+                                    <GridLayout
+                                        className="layout"
+                                        layout={localGroups.map((group, index) => ({
+                                            i: group.id,
+                                            x: (index % 2) * 2,
+                                            y: Math.floor(index / 2),
+                                            w: 2,
+                                            h: 2
+                                        }))}
+                                        cols={4}
+                                        rowHeight={54}
+                                        width={320}
+                                        onLayoutChange={handleGridLayoutChange}
+                                        isResizable={false}
+                                        isDraggable={true}
+                                        compactType="vertical"
+                                        preventCollision={false}
+                                        margin={[8, 8]}
+                                    >
+                                        {localGroups.map((group, index) => (
+                                            <div key={group.id} className={`relative flex flex-col overflow-hidden rounded-2xl border-2 shadow-sm ${isDarkMode ? 'border-gray-600 bg-gray-800 text-white' : 'border-gray-200 bg-white text-gray-800'}`}>
+                                                <div className="flex h-8 shrink-0 items-start justify-between p-1.5">
+                                                    <span className={`text-[10px] font-bold ${mutedClass}`}>{index + 1}</span>
+                                                    <button
+                                                        type="button"
+                                                        onPointerDown={(event) => event.stopPropagation()}
+                                                        onClick={() => handleRemoveGroup(group.id)}
+                                                        className="rounded-full bg-red-100 p-1 text-red-500 dark:bg-red-900/50 dark:text-red-400"
+                                                        aria-label={`${group.name} 달력에서 제외`}
+                                                    >
+                                                        <X size={14} strokeWidth={3} />
                                                     </button>
                                                 </div>
+                                                <button
+                                                    type="button"
+                                                    onPointerDown={(event) => event.stopPropagation()}
+                                                    onClick={() => { setEditingGroupId(group.id); setNotice(''); }}
+                                                    className="flex min-h-0 flex-1 flex-col items-center justify-center px-2 pb-2 text-center"
+                                                >
+                                                    <span className="line-clamp-2 break-keep text-sm font-extrabold">{group.name}</span>
+                                                    <span className={`mt-1 line-clamp-2 text-[10px] ${mutedClass}`}>
+                                                        {group.itemKeys.map(getItemName).join(' · ')}
+                                                    </span>
+                                                    <span className="mt-1 text-[10px] font-bold text-blue-500">눌러서 편집</span>
+                                                </button>
                                             </div>
-                                        </div>
-                                    ))}
+                                        ))}
+                                    </GridLayout>
                                 </div>
                             )}
                         </div>
 
                         <div className={`rounded-xl border p-3 ${surfaceClass}`}>
-                            <button
-                                type="button"
-                                onClick={() => setIsAddingItem((value) => !value)}
-                                className="flex w-full items-center justify-between gap-2 text-left"
-                            >
-                                <span className="flex items-center gap-2 text-sm font-extrabold">
-                                    <Plus size={18} /> 새 물량 항목 추가
-                                </span>
-                                <ChevronDown size={18} className={`transition-transform ${isAddingItem ? 'rotate-180' : ''}`} />
-                            </button>
-                            <p className={`mb-3 mt-1 text-xs ${mutedClass}`}>
-                                항목 관리에 등록된 물량 항목을 선택합니다. 같은 이름이면 기존 그룹에 자동으로 추가됩니다.
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                                <h3 className="flex items-center gap-1 text-sm font-extrabold"><span>📦</span> 보관함</h3>
+                                <span className={`text-[11px] font-bold ${mutedClass}`}>{availableItems.length}개</span>
+                            </div>
+                            <p className={`mb-3 text-xs ${mutedClass}`}>
+                                달력에서 뺀 항목과 아직 배치하지 않은 물량 항목입니다. +를 누르면 달력에 추가됩니다.
                             </p>
-                            {isAddingItem && (
-                                availableItems.length === 0 ? (
-                                    <p className={`rounded-lg p-3 text-center text-xs ${softClass}`}>추가할 수 있는 항목이 없습니다.</p>
-                                ) : (
-                                    <div className="space-y-2">
-                                        {availableItems.map((item) => (
-                                            <div key={item.key} className={`flex items-center justify-between gap-2 rounded-lg border p-2.5 ${softClass}`}>
-                                                <span className="min-w-0 truncate text-sm font-semibold">{getItemName(String(item.key))}</span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleAddAvailableItem(item)}
-                                                    className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
-                                                >
-                                                    추가
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )
+                            {availableItems.length === 0 ? (
+                                <p className={`rounded-lg p-3 text-center text-xs ${softClass}`}>보관함에 추가할 항목이 없습니다.</p>
+                            ) : (
+                                <div className="grid grid-cols-2 gap-2">
+                                    {availableItems.map((item) => (
+                                        <div key={item.key} className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border border-dashed p-2.5 ${isDarkMode ? 'border-gray-700 bg-gray-800/50' : 'border-gray-300 bg-gray-50'}`}>
+                                            <span className={`min-w-0 truncate text-xs font-bold ${mutedClass}`}>{getItemName(String(item.key))}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAddAvailableItem(item)}
+                                                className="shrink-0 rounded-full bg-blue-100 p-1.5 text-blue-600 shadow-sm active:scale-95 dark:bg-blue-900/50 dark:text-blue-400"
+                                                aria-label={`${getItemName(String(item.key))} 달력에 추가`}
+                                            >
+                                                <Plus size={16} strokeWidth={3} />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
                             )}
                         </div>
 
