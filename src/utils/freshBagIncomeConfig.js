@@ -81,24 +81,20 @@ export const normalizeFreshBagIncomeConfig = (config) => {
         return config.map((item, index) => index === legacyIndex ? compatibilityItem : item);
     }
 
-    const existing100 = null;
-    const existing200 = null;
-    const fallbackVisible = legacy?.isVisible ?? existing100?.isVisible ?? existing200?.isVisible ?? true;
+    const fallbackVisible = legacy?.isVisible ?? true;
 
     const freshBagItems = [
         {
-            ...(existing100 || {}),
             key: 'freshBagCount100',
             label: '프레시백',
-            isVisible: existing100?.isVisible ?? fallbackVisible,
+            isVisible: fallbackVisible,
             useCustomPrice: true,
             customPrice: [100]
         },
         {
-            ...(existing200 || {}),
             key: 'freshBagCount200',
             label: '프레시백',
-            isVisible: existing200?.isVisible ?? fallbackVisible,
+            isVisible: fallbackVisible,
             useCustomPrice: true,
             customPrice: [200]
         }
