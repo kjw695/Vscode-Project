@@ -3,13 +3,13 @@ import { ArrowLeft, Check, Combine, Maximize2, Plus, RotateCcw, Split, Trash2, X
 import GridLayout, { WidthProvider } from 'react-grid-layout/legacy';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
-
-const ResponsiveGridLayout = WidthProvider(GridLayout);
 import {
     createDefaultVolumeCalendarGroups,
     MAX_VOLUME_CALENDAR_GROUPS,
     normalizeVolumeCalendarGroups
 } from '../../utils/volumeCalendarGroups';
+
+const ResponsiveGridLayout = WidthProvider(GridLayout);
 
 function VolumeCalendarSettingsView({
     isDarkMode,
@@ -235,10 +235,6 @@ function VolumeCalendarSettingsView({
         : 'border-gray-200 bg-white text-gray-900';
     const mutedClass = isDarkMode ? 'text-gray-400' : 'text-gray-500';
     const softClass = isDarkMode ? 'bg-gray-900 border-gray-700' : 'bg-gray-50 border-gray-200';
-    const actionClass = isDarkMode
-        ? 'bg-gray-700 text-gray-200 hover:bg-gray-600'
-        : 'bg-gray-100 text-gray-700 hover:bg-gray-200';
-
     return (
         <div className="flex h-full w-full flex-col">
             <div className="mb-4 flex items-center justify-between gap-2">
