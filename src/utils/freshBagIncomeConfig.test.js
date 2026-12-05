@@ -129,6 +129,18 @@ describe('normalizeFreshBagIncomeConfig', () => {
         expect(reloaded.some(item => item.key === 'freshBagCount200')).toBe(true);
     });
 
+    test('사용자가 숨긴 구형 단일 프레시백은 재접속 시 기본 행을 새로 만들지 않는다', () => {
+        const hiddenLegacyConfig = [
+            { key: 'freshBagCount', label: '프레시백', isVisible: false, useCustomPrice: false, customPrice: [] }
+        ];
+
+        const reloaded = normalizeFreshBagIncomeConfig(JSON.parse(JSON.stringify(hiddenLegacyConfig)));
+
+        expect(reloaded).toEqual(hiddenLegacyConfig);
+        expect(reloaded.some(item => item.key === 'freshBagCount100')).toBe(false);
+        expect(reloaded.some(item => item.key === 'freshBagCount200')).toBe(false);
+    });
+
     test('이전 버전에서 숨겨 둔 구 키가 있어도 삭제한 100원 행을 다시 만들지 않는다', () => {
         const previousVersionConfig = [
             { key: 'freshBagCount200', label: '프레시백', isVisible: true, useCustomPrice: true, customPrice: [200] },
