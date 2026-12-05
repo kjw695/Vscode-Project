@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import BluecoinsDailySummaryPreview from './BluecoinsDailySummaryPreview';
 import { DEFAULT_HOME_SUMMARY_LAYOUT } from '../utils/homeSummaryLayout';
 
@@ -112,10 +112,10 @@ describe('BluecoinsDailySummaryPreview', () => {
 
         const calendarDateButton = container.querySelector('[data-calendar-date="2026-12-01"]');
         expect(calendarDateButton).toBeInTheDocument();
-        calendarDateButton.click();
+        fireEvent.click(calendarDateButton);
 
         const reportPanel = screen.getByRole('region', { name: /상세 내역/ });
-        reportPanel.click();
+        fireEvent.click(reportPanel);
 
         expect(onBlankClick).toHaveBeenCalledTimes(1);
     });
