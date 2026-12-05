@@ -81,7 +81,10 @@ export const normalizeFreshBagIncomeConfig = (config) => {
         return config.map((item, index) => index === legacyIndex ? compatibilityItem : item);
     }
 
-    const fallbackVisible = legacy?.isVisible ?? true;
+    // 사용자가 구형 단일 항목을 숨긴 상태라면 기본 행을 새로 만들지 않습니다.
+    if (legacy.isVisible === false) return config;
+
+    const fallbackVisible = true;
 
     const freshBagItems = [
         {
