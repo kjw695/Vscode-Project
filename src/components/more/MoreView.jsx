@@ -66,7 +66,7 @@ function MoreView({ onNavigate, isDarkMode, toggleDarkMode }) {
             <MenuSection title="장부 화면 설정">
                 <MenuItem icon={<LayoutGrid size={24} />} text="홈 화면 배치 설정" onClick={() => onNavigate('home_layout_settings')} isDarkMode={isDarkMode} />
                 <MenuItem icon={<BarChart3 size={24} />} text="홈 물량 설정" onClick={() => onNavigate('average_settings')} isDarkMode={isDarkMode} />
-                <MenuItem icon={<CalendarDays size={24} />} text="물량 달력 표시" onClick={() => onNavigate('calendar_volume_settings')} isDarkMode={isDarkMode} />
+                <MenuItem icon={<CalendarDays size={24} />} text="물량 달력 설정" onClick={() => onNavigate('calendar_volume_settings')} isDarkMode={isDarkMode} />
             </MenuSection>
 
             <MenuSection title="데이터 관리">
