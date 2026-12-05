@@ -86,4 +86,30 @@ describe('BluecoinsDailySummaryPreview', () => {
         expect(screen.getByText('예상월급')).toBeInTheDocument();
         expect(screen.queryByTestId('home-summary-bottomRow')).not.toBeInTheDocument();
     });
+    test('상세 내역 패널의 빈 공간 클릭은 바깥 입력·채번 버튼 토글로 전달한다', () => {
+        const onBlankClick = jest.fn();
+        const { container } = render(
+            <div
+                onClick={(event) => {
+                    if (event.target.closest('button') || event.target.closest('input')) return;
+                    onBlankClick();
+                }}
+            >
+                <BluecoinsDailySummaryPreview
+                    {...baseProps}
+                    homeSummaryLayout={DEFAULT_HOME_SUMMARY_LAYOUT}
+                />
+            </div>
+        );
+
+        const chartDateButton = container.querySelector('[data-chart-date]');
+        expect(chartDateButton).toBeInTheDocument();
+        chartDateButton.click();
+
+        const reportPanel = screen.getByRole('region', { name: /상세 내역/ });
+        reportPanel.click();
+
+        expect(onBlankClick).toHaveBeenCalledTimes(1);
+    });
+
 });
