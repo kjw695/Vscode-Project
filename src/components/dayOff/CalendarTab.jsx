@@ -21,6 +21,22 @@ import {
     fetchMyOrganizationScheduleSyncFrom,
     fetchMyOrganizationWeeklyScheduleChangeNotices
 } from '../../services/organizationScheduleService';
+import Holidays from 'date-holidays';
+
+const getUserCountryCode = () => {
+    try {
+        const locale = navigator.language || 'ko-KR';
+        return locale.split('-')[1] || 'KR';
+    } catch (error) {
+        return 'KR';
+    }
+};
+
+const hd = new Holidays(getUserCountryCode());
+
+const checkIsHoliday = (dateStr) => {
+    return hd.isHoliday(new Date(dateStr)) ? true : false;
+};
 
 
 
@@ -765,6 +781,7 @@ export default function CalendarTab({
             dayDescription = personalIsOff ? '휴무' : '배송';
         }
 
+        const isHoliday = checkIsHoliday(dateStr);
         const useCurrentHomeDesign = homeCalendarDesign !== 'classic';
         const isDisplayedDayOff = teamId
             ? (homeDayInfo ? Boolean(homeDayInfo.isDayOff) : dayStatus === 'off')
@@ -781,12 +798,12 @@ export default function CalendarTab({
         const dateTextClass = useCurrentHomeDesign
             ? 'text-[clamp(11px,3.8vw,14px)] font-bold ' +
                 (!inPeriod ? (isDarkMode ? 'text-slate-600' : 'text-slate-400') : '') +
-                (inPeriod && dayOfWeek === 0 ? ' text-rose-500' : '') +
+                (inPeriod && (dayOfWeek === 0 || isHoliday) ? ' text-rose-500' : '') +
                 (inPeriod && dayOfWeek === 6 ? ' text-blue-500' : '') +
                 (isToday ? (isDarkMode ? ' text-green-200' : ' text-green-800') : '')
             : 'flex h-8 w-8 items-center justify-center rounded-full text-[clamp(11px,3.8vw,14px)] font-semibold ' +
                 (!inPeriod ? (isDarkMode ? 'text-slate-600' : 'text-slate-300') : '') +
-                (inPeriod && dayOfWeek === 0 ? ' text-rose-500' : '') +
+                (inPeriod && (dayOfWeek === 0 || isHoliday) ? ' text-rose-500' : '') +
                 (inPeriod && dayOfWeek === 6 ? ' text-blue-500' : '') +
                 (isToday ? ' border-4 border-yellow-400 shadow-sm' : '');
         const cellLayoutClass = useCurrentHomeDesign
