@@ -45,16 +45,40 @@ function VolumeCalendarSettingsView({
 
     const editingGroup = localGroups.find((group) => group.id === editingGroupId) || null;
 
+    const getItemLabel = (key) => {
+        const item = configByKey.get(key);
+        const configuredLabel = String(item?.label || '').trim();
+        const isPriceSpecificFreshBagKey = key === 'freshBagCount100' || key === 'freshBagCount200';
+
+        // 가격별 프레시백 키가 설정 목록에서 빠졌거나 내부 키가 이름으로 저장된 경우에도
+        // 내부 코드 대신 사용자가 알아볼 수 있는 항목명으로 표시합니다.
+        if (isPriceSpecificFreshBagKey && (!configuredLabel || configuredLabel === key)) {
+            return '프레시백';
+        }
+
+        if (configuredLabel) return configuredLabel;
+        if (key === 'freshBagCountLegacy') return '프레시백 (단가 미확인)';
+        return key;
+    };
+
     const getItemName = (key) => {
         const item = configByKey.get(key);
-        const label = String(item?.label || (key === 'freshBagCountLegacy' ? '프레시백 (단가 미확인)' : key));
-        const prices = Array.isArray(item?.customPrice)
+        const configuredPrices = Array.isArray(item?.customPrice)
             ? item.customPrice.filter((price) => Number.isFinite(Number(price)) && Number(price) > 0)
             : [];
+        const fallbackPrice = key === 'freshBagCount100'
+            ? 100
+            : key === 'freshBagCount200'
+                ? 200
+                : null;
+        const prices = configuredPrices.length > 0
+            ? configuredPrices
+            : (fallbackPrice ? [fallbackPrice] : []);
         const priceLabel = prices.length > 0
             ? ' · ' + prices.map((price) => Number(price).toLocaleString('ko-KR') + '원').join('/')
             : '';
-        return label + priceLabel;
+
+        return getItemLabel(key) + priceLabel;
     };
 
     const updateGroup = (groupId, updater) => {
@@ -114,7 +138,7 @@ function VolumeCalendarSettingsView({
         }
 
         const nextKeys = group.itemKeys.filter((key) => key !== itemKey);
-        const separateName = String(configByKey.get(itemKey)?.label || itemKey).trim() || itemKey;
+        const separateName = getItemLabel(itemKey);
 
         setLocalGroups((previous) => {
             const withoutItem = previous.map((item) => (
@@ -144,7 +168,7 @@ function VolumeCalendarSettingsView({
         setLocalGroups((previous) => [
             ...previous.filter((item) => item.id !== group.id),
             ...group.itemKeys.map((key) => {
-                const name = String(configByKey.get(key)?.label || key).trim() || key;
+                const name = getItemLabel(key);
                 return {
                     id: 'volume-group-' + key,
                     name,
