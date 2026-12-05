@@ -47,7 +47,7 @@ function VolumeCalendarSettingsView({
 
     const getItemName = (key) => {
         const item = configByKey.get(key);
-        const label = String(item?.label || key);
+        const label = String(item?.label || (key === 'freshBagCountLegacy' ? '프레시백 (단가 미확인)' : key));
         const prices = Array.isArray(item?.customPrice)
             ? item.customPrice.filter((price) => Number.isFinite(Number(price)) && Number(price) > 0)
             : [];
