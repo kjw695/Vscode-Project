@@ -3,6 +3,8 @@ import { ArrowLeft, Check, Combine, Maximize2, Plus, RotateCcw, Split, Trash2, X
 import GridLayout, { WidthProvider } from 'react-grid-layout/legacy';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
+
+const ResponsiveGridLayout = WidthProvider(GridLayout);
 import {
     createDefaultVolumeCalendarGroups,
     MAX_VOLUME_CALENDAR_GROUPS,
@@ -288,7 +290,7 @@ function VolumeCalendarSettingsView({
                                 <p className={`rounded-lg p-4 text-center text-sm ${softClass}`}>아직 달력에 표시할 그룹이 없습니다. 아래 보관함에서 항목을 추가해주세요.</p>
                             ) : (
                                 <div className={`rounded-xl border-2 border-dashed p-2 ${isDarkMode ? 'border-gray-700 bg-gray-900/30' : 'border-gray-200 bg-gray-50'}`}>
-                                    <GridLayout
+                                    <ResponsiveGridLayout
                                         className="layout"
                                         layout={localGroups.map((group, index) => ({
                                             i: group.id,
@@ -299,7 +301,6 @@ function VolumeCalendarSettingsView({
                                         }))}
                                         cols={4}
                                         rowHeight={54}
-                                        width={320}
                                         onLayoutChange={handleGridLayoutChange}
                                         isResizable={false}
                                         isDraggable={true}
@@ -335,7 +336,7 @@ function VolumeCalendarSettingsView({
                                                 </button>
                                             </div>
                                         ))}
-                                    </GridLayout>
+                                    </ResponsiveGridLayout>
                                 </div>
                             )}
                         </div>
