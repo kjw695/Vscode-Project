@@ -4,6 +4,8 @@ export const createDefaultIncomeConfig = (isKo = true) => [
     { key: 'returnCount', label: isKo ? '반품' : 'Return Count', isVisible: true },
     { key: 'freshBagCount100', label: isKo ? '프레시백' : 'Fresh Bag', isVisible: true, useCustomPrice: true, customPrice: [100] },
     { key: 'freshBagCount200', label: isKo ? '프레시백' : 'Fresh Bag', isVisible: true, useCustomPrice: true, customPrice: [200] },
+    // 과거 장부 편집 호환용이며 일반 항목 관리·선택 목록에는 노출하지 않습니다.
+    { key: 'freshBagCount', label: isKo ? '프레시백' : 'Fresh Bag', isVisible: false, useCustomPrice: false, customPrice: [], isLegacyCompatibilityOnly: true },
     { key: 'assignmentCount', label: isKo ? '채번' : 'Assignment Count', isVisible: false },
     { key: 'promotionAmount', label: isKo ? '프로모션' : 'Promotion', isVisible: false, useCustomPrice: true, customPrice: [1] }
 ];
