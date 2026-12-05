@@ -2284,7 +2284,9 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                     onClick={(e) => {
                         e.stopPropagation();
                         if (activeContentTab === 'dataEntry' && activeDataTab === 'list') {
-                            // 리스트 화면에서 [입력] 버튼을 누른 경우: 현재 보고 있던 날짜를 유지한 채로 입력창 띄우기
+                            // 리스트 화면에서 새 입력을 시작하므로 이전 작성 보호를 해제합니다.
+                            releaseEntryDraft();
+                            // 현재 보고 있던 날짜를 유지한 채로 입력창을 띄웁니다.
                             setActiveDataTab('entry');
                             setEntryToEdit(null);
                             setUnitPrice('');
@@ -2299,6 +2301,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                         } else if (activeContentTab === 'bluecoinsDailySummary') {
                             // 장부형에서 누른 경우: 현재 선택한 날짜로 새 입력창을 엽니다.
                             if (isFabVisible) {
+                                releaseEntryDraft();
                                 setSelectedMainTab('data');
                                 setActiveContentTab('dataEntry');
                                 setActiveDataTab('entry');
