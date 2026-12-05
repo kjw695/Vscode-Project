@@ -63,6 +63,7 @@ import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
 import HomeLayoutSettingsView from './components/more/HomeLayoutSettingsView';
 import { normalizeVolumeCalendarGroups, createDefaultVolumeCalendarGroups } from './utils/volumeCalendarGroups';
+import { getSelectedVolume } from './utils/volumeAverage';
 import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout } from './utils/homeSummaryLayout';
 import { createDefaultExpenseConfig, createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
@@ -1204,6 +1205,11 @@ useEffect(() => {
         previousMonthlyProfit = { totalWorkingDays: 0, totalVolume: 0, totalFreshBag: 0, dailyAverageVolume: 0 }
     } = profitData;
 
+    // 평균 설정에서 선택한 항목과 월 실제 근무일을 기준으로 한 정확한 일평균입니다.
+    const averageDailyVolumeForCalendar = Number(monthlyProfit.totalWorkingDays) > 0
+        ? getSelectedVolume(monthlyProfit, selectedItemsForAverage) / Number(monthlyProfit.totalWorkingDays)
+        : 0;
+
     const renderComparison = (currentValue, previousValue, isCurrency = false) => {
         if ((previousValue || 0) === 0 && (currentValue || 0) === 0) return <span className="text-gray-500">-</span>;
         if ((previousValue || 0) === 0) return <span className="text-red-500 flex items-center text-xs sm:text-sm">{currentValue.toLocaleString()} {isCurrency ? '원' : ''} <ArrowUp size={14} className="ml-1" /></span>;
@@ -2172,6 +2178,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             onMonthChange={handleMonthChange}
             onToday={handleTodayClick}
             homeCalendarVolumeGroups={homeCalendarVolumeGroups}
+            averageDailyVolume={averageDailyVolumeForCalendar}
             registerBackHandler={registerDayOffBackHandler}
     />
 )}
@@ -2510,6 +2517,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 onMonthChange={handleMonthChange}
                 onToday={handleTodayClick}
                 homeCalendarVolumeGroups={homeCalendarVolumeGroups}
+                averageDailyVolume={averageDailyVolumeForCalendar}
                 registerBackHandler={registerDayOffBackHandler}
             /> 
         </div>
