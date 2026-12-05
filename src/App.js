@@ -1314,8 +1314,8 @@ const handleTodayClick = () => {
             setSelectedMainTab('data'); 
             setActiveContentTab('dataEntry'); 
             setActiveDataTab('list'); 
-            setDate(clickedDate);
-            setIsFabVisible(true); // 👈 여기서 날짜를 기억해둬서, 리스트에서 [입력] 누르면 바로 이 날짜가 뜹니다!
+            setDate(clickedDate); // 리스트에서 [입력]을 누르면 선택한 날짜를 유지합니다.
+            setIsFabVisible(true); // 날짜별 목록 진입 시 입력·채번 버튼을 처음 표시합니다.
         } 
         // ✨ 2. 데이터가 아예 없으면 기존처럼 바로 텅 빈 새 [입력창]으로 이동
         else { 
