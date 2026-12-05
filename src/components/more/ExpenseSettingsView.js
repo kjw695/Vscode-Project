@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { createDefaultIncomeConfig } from '../../utils/freshBagIncomeConfig';
+import { createDefaultExpenseConfig, createDefaultIncomeConfig, createUniqueItemKey } from '../../utils/freshBagIncomeConfig';
 import { ChevronLeft, Plus, Trash2, RotateCcw, Eye, EyeOff, CheckSquare, Square, GripVertical, ArrowUpDown } from 'lucide-react';
 
 // ✨ initialTab 신호를 받아옵니다
@@ -92,12 +92,14 @@ const ExpenseSettingsView = ({ initialTab = 'income', onBack, onNavigate, isDark
             return;
         }
 
-        const currentList = activeTab === 'expense' ? [...localExpense] : [...localIncome];
+        const allItems = activeTab === 'expense' ? [...localExpense] : [...localIncome];
+        const currentList = allItems.filter(item => item.isLegacyCompatibilityOnly !== true);
+        const compatibilityItems = allItems.filter(item => item.isLegacyCompatibilityOnly === true);
         const itemToMove = currentList[movingIndex];
         currentList.splice(movingIndex, 1);
         currentList.splice(index, 0, itemToMove);
 
-        updateAndSave(currentList);
+        updateAndSave([...currentList, ...compatibilityItems]);
         setMovingIndex(null);
     };
 
@@ -141,13 +143,8 @@ const ExpenseSettingsView = ({ initialTab = 'income', onBack, onNavigate, isDark
         const label = newItemName.trim();
         const currentList = activeTab === 'expense' ? localExpense : localIncome;
 
-        if (currentList.some(item => item.label === label)) {
-            alert(t.exists);
-            return;
-        }
-
         const newItem = { 
-            key: label, 
+            key: createUniqueItemKey(label, currentList), 
             label, 
             isVisible: true,
             useCustomPrice: activeTab === 'income' ? useCustomPrice : false,
@@ -174,14 +171,7 @@ const ExpenseSettingsView = ({ initialTab = 'income', onBack, onNavigate, isDark
         if (window.confirm(t.resetConfirm(targetLabel))) {
             const defaultIncome = createDefaultIncomeConfig(isKo);
             
-            const defaultExpense = [
-                { key: 'penaltyAmount', label: isKo ? '패널티' : 'Penalty', isVisible: true, type: 'expense' },
-                { key: 'fuelCost', label: isKo ? '유류비' : 'Fuel Cost', isVisible: true, type: 'expense' },
-                { key: 'maintenanceCost', label: isKo ? '유지보수비' : 'Maintenance', isVisible: true, type: 'expense' },
-                { key: 'vatAmount', label: isKo ? '부가세' : 'VAT', isVisible: true, type: 'expense' },
-                { key: 'incomeTaxAmount', label: isKo ? '종합소득세' : 'Income Tax', isVisible: true, type: 'expense' },
-                { key: 'taxAccountantFee', label: isKo ? '세무사 비용' : 'Accountant Fee', isVisible: true, type: 'expense' },
-            ];
+            const defaultExpense = createDefaultExpenseConfig(isKo);
 
             if (activeTab === 'income') {
                 setLocalIncome(defaultIncome);
@@ -195,7 +185,8 @@ const ExpenseSettingsView = ({ initialTab = 'income', onBack, onNavigate, isDark
         }
     };
 
-    const displayList = activeTab === 'expense' ? localExpense : localIncome;
+    const displayList = (activeTab === 'expense' ? localExpense : localIncome)
+        .filter(item => item.isLegacyCompatibilityOnly !== true);
 
     return (
         <div className={`w-full h-full flex flex-col ${isDarkMode ? 'text-gray-100' : 'text-gray-800'}`} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
