@@ -73,7 +73,7 @@ export default function CalendarTab({
         return new Date();
     });
 
-    const [selectedDates, setSelectedDates] = useState([]);
+    const [selectionOverrides, setSelectionOverrides] = useState({});
     
     // ✨ 교환 프로세스 전용 상태들
     const [exchangeStep, setExchangeStep] = useState(0); 
@@ -245,9 +245,15 @@ export default function CalendarTab({
         return map;
     }, [entries]);
 
-    useEffect(() => {
-        setSelectedDates(Object.keys(existingDayOffs));
-    }, [existingDayOffs]);
+    // 저장된 휴무 목록이 서버 동기화로 갱신되어도 사용자가 방금 선택한 해제 상태는 유지합니다.
+    const selectedDates = useMemo(() => {
+        const selected = new Set(Object.keys(existingDayOffs));
+        Object.entries(selectionOverrides).forEach(([dateStr, isSelected]) => {
+            if (isSelected) selected.add(dateStr);
+            else selected.delete(dateStr);
+        });
+        return Array.from(selected);
+    }, [existingDayOffs, selectionOverrides]);
 
     const homeCalendarDayByDate = useMemo(
         () => new Map((Array.isArray(homeCalendarDays) ? homeCalendarDays : [])
@@ -476,9 +482,12 @@ export default function CalendarTab({
     // 회사 소속 직원은 관리자 확정 근무표를 기준으로 휴무 교환을 신청합니다.
     const toggleDate = async (dateStr) => {
         if (!teamId) {
-            setSelectedDates(prev =>
-                prev.includes(dateStr) ? prev.filter(d => d !== dateStr) : [...prev, dateStr]
-            );
+            setSelectionOverrides(prev => {
+                const currentlySelected = Object.prototype.hasOwnProperty.call(prev, dateStr)
+                    ? prev[dateStr]
+                    : Object.prototype.hasOwnProperty.call(existingDayOffs, dateStr);
+                return { ...prev, [dateStr]: !currentlySelected };
+            });
             return;
         }
 
