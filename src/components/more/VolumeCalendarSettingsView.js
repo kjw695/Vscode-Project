@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Combine, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronUp, Combine, Plus, RotateCcw, Split, Trash2 } from 'lucide-react';
 import {
     createDefaultVolumeCalendarGroups,
     MAX_VOLUME_CALENDAR_GROUPS,
