@@ -762,6 +762,7 @@ else {
 
     const primaryItems = (formType === 'income' ? (incomeConfig || []) : (expenseConfig || [])).filter(item => item.isVisible !== false);
     const hiddenItems = (formType === 'income' ? (incomeConfig || []) : (expenseConfig || [])).filter(item => item.isVisible === false);
+    const selectableHiddenItems = hiddenItems.filter(item => item.isLegacyCompatibilityOnly !== true);
 
     if (viewMode === 'calculator') return <CalculatorPage onBack={handleCalculatorBack} onApply={handleCalculatorApply} date={date} currentRound={currentRound} entries={entries} incomeConfig={incomeConfig} isDarkMode={isDarkMode} />;
 
@@ -984,7 +985,7 @@ if (viewMode === 'installment') return (
                     {hiddenItems.map((item) => (selectedExtraKeys.includes(item.key) && renderItemBox(item, true)))}
                 </div>
                 
-               {hiddenItems.length > 0 && (
+               {selectableHiddenItems.length > 0 && (
                     <div className="w-full pb-0">
                         <button type="button" onClick={(e) => { e.stopPropagation(); setIsMenuOpen(!isMenuOpen); }} className={`w-full py-2.5 rounded-xl border-2 border-dashed flex items-center justify-center gap-2 font-bold text-sm transition-all
                             ${!isMenuOpen 
@@ -997,7 +998,7 @@ if (viewMode === 'installment') return (
                         {isMenuOpen && (
                             <div className={`mt-2 p-3 rounded-xl border animate-in slide-in-from-top-2 duration-200 ${isDarkMode ? 'bg-gray-700 border-gray-600 shadow-2xl' : 'bg-white border-gray-200 shadow-lg'}`}>
                                 <div className="flex flex-wrap gap-2">
-                                    {hiddenItems.map(item => (
+                                    {selectableHiddenItems.map(item => (
                                         <button key={item.key} type="button" onClick={() => toggleExtraItem(item.key)} className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${selectedExtraKeys.includes(item.key) ? (formType === 'income' ? 'bg-red-600 text-white shadow-md' : 'bg-blue-600 text-white shadow-md') : (isDarkMode ? 'bg-gray-700 text-gray-300' : 'bg-white text-gray-600 border border-amber-200')}`}>
                                             {selectedExtraKeys.includes(item.key) && <Check size={14} />} {item.label}
                                         </button>
