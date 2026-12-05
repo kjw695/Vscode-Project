@@ -62,6 +62,7 @@ import { applyDevDemoSeed, clearDevDemoSeed } from './utils/devDemoSeed';
 import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
 import HomeLayoutSettingsView from './components/more/HomeLayoutSettingsView';
+import { normalizeVolumeCalendarGroups, createDefaultVolumeCalendarGroups } from './utils/volumeCalendarGroups';
 import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout } from './utils/homeSummaryLayout';
 import { createDefaultExpenseConfig, createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
@@ -335,6 +336,20 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
             return DEFAULT_HOME_CALENDAR_VOLUME_ITEMS;
         }
     });
+    const [homeCalendarVolumeGroups, setHomeCalendarVolumeGroups] = useState(() => {
+        try {
+            const settings = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user?.id)) || '{}');
+            return Array.isArray(settings.homeCalendarVolumeGroups)
+                ? normalizeVolumeCalendarGroups(settings.homeCalendarVolumeGroups)
+                : createDefaultVolumeCalendarGroups(
+                    settings.incomeConfig || createDefaultIncomeConfig(true),
+                    settings.homeCalendarVolumeItems || DEFAULT_HOME_CALENDAR_VOLUME_ITEMS
+                );
+        } catch (error) {
+            console.warn('홈 달력 물량 그룹 설정을 읽지 못했습니다:', error);
+            return createDefaultVolumeCalendarGroups(createDefaultIncomeConfig(true));
+        }
+    });
     const [homeSummaryLayout, setHomeSummaryLayout] = useState(() => {
         try {
             const settings = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user?.id)) || '{}');
@@ -588,6 +603,14 @@ useEffect(() => {
                 ...DEFAULT_HOME_CALENDAR_VOLUME_ITEMS,
                 ...(settings.homeCalendarVolumeItems || {})
             });
+            setHomeCalendarVolumeGroups(
+                Array.isArray(settings.homeCalendarVolumeGroups)
+                    ? normalizeVolumeCalendarGroups(settings.homeCalendarVolumeGroups)
+                    : createDefaultVolumeCalendarGroups(
+                        normalizedIncomeConfig,
+                        settings.homeCalendarVolumeItems || DEFAULT_HOME_CALENDAR_VOLUME_ITEMS
+                    )
+            );
             setHomeSummaryLayout(normalizeHomeSummaryLayout(settings.homeSummaryLayout));
             setSelectedMonth(getSmartCurrentMonth(startDay));
         };
@@ -1375,8 +1398,12 @@ const handleTodayClick = () => {
 
             // 기존 평균 물량 계산은 유지하고, 달력 표시용 항목별 건수만 별도로 집계합니다.
             let dailyVolume = 0;
-            const dailyVolumeBreakdown = HOME_CALENDAR_VOLUME_METRICS.reduce((result, item) => {
-                result[item.key] = 0;
+            const dailyVolumeKeys = new Set([
+                ...HOME_CALENDAR_VOLUME_METRICS.map((item) => item.key),
+                ...(Array.isArray(incomeConfig) ? incomeConfig.map((item) => item?.key).filter(Boolean) : [])
+            ]);
+            const dailyVolumeBreakdown = Array.from(dailyVolumeKeys).reduce((result, key) => {
+                result[key] = 0;
                 return result;
             }, {});
 
@@ -1394,10 +1421,11 @@ const handleTodayClick = () => {
                             ) {
                                 dailyVolume += count;
                             }
-                            if (Object.prototype.hasOwnProperty.call(dailyVolumeBreakdown, item.key)) {
-                                dailyVolumeBreakdown[item.key] += count;
-                            } else if (String(item.key || '').startsWith('freshBagCount')) {
-                                dailyVolumeBreakdown.freshBagCount += count;
+                            if (item.key) {
+                                dailyVolumeBreakdown[item.key] = (Number(dailyVolumeBreakdown[item.key]) || 0) + count;
+                            }
+                            if (isFreshBagItem && item.key !== 'freshBagCount') {
+                                dailyVolumeBreakdown.freshBagCount = (Number(dailyVolumeBreakdown.freshBagCount) || 0) + count;
                             }
                         });
                     } else {
@@ -1407,8 +1435,19 @@ const handleTodayClick = () => {
                                 dailyVolume += Number(entry[config.key] || 0);
                             }
                         });
+                        const configuredVolumeKeys = new Set();
+                        incomeConfig.forEach((config) => {
+                            if (!config?.key) return;
+                            const count = Number(entry[config.key] || 0);
+                            dailyVolumeBreakdown[config.key] = (Number(dailyVolumeBreakdown[config.key]) || 0) + count;
+                            configuredVolumeKeys.add(config.key);
+                            if (String(config.key).startsWith('freshBagCount') && config.key !== 'freshBagCount') {
+                                dailyVolumeBreakdown.freshBagCount = (Number(dailyVolumeBreakdown.freshBagCount) || 0) + count;
+                            }
+                        });
                         HOME_CALENDAR_VOLUME_METRICS.forEach((item) => {
-                            dailyVolumeBreakdown[item.key] += Number(entry[item.key] || 0);
+                            if (configuredVolumeKeys.has(item.key)) return;
+                            dailyVolumeBreakdown[item.key] = (Number(dailyVolumeBreakdown[item.key]) || 0) + Number(entry[item.key] || 0);
                         });
                     }
                 });
@@ -1662,10 +1701,12 @@ const handleTodayClick = () => {
         const extraDayOffRequestStatus = hasOrganization
             ? homeExtraDayOffRequestStatusByDate[dateKey] || null
             : null;
-        const volumeDisplayTotal = HOME_CALENDAR_VOLUME_METRICS.reduce((total, metric) => {
-            return total + (homeCalendarVolumeItems[metric.key]
-                ? Number(dayInfo.volumeBreakdown?.[metric.key] || 0)
-                : 0);
+        const volumeDisplayTotal = homeCalendarVolumeGroups.reduce((total, group) => {
+            const groupTotal = (Array.isArray(group.itemKeys) ? group.itemKeys : []).reduce(
+                (sum, key) => sum + (Number(dayInfo.volumeBreakdown?.[key]) || 0),
+                0
+            );
+            return total + groupTotal;
         }, 0);
 
         return {
@@ -2148,15 +2189,13 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
     <VolumeCalendarSettingsView
         isDarkMode={isDarkMode}
         onBack={() => setMoreSubView('main')}
-        volumeDisplayItems={homeCalendarVolumeItems}
-        onSave={(newVolumeDisplayItems) => {
-            const nextVolumeItems = {
-                ...DEFAULT_HOME_CALENDAR_VOLUME_ITEMS,
-                ...(newVolumeDisplayItems || {})
-            };
-            setHomeCalendarVolumeItems(nextVolumeItems);
-            saveSettingsToLocal({ homeCalendarVolumeItems: nextVolumeItems });
-            showToast("물량 달력 표시 설정이 저장되었습니다."); triggerHaptic('light');
+        volumeGroups={homeCalendarVolumeGroups}
+        incomeConfig={incomeConfig}
+        onSave={(newVolumeGroups) => {
+            const nextVolumeGroups = normalizeVolumeCalendarGroups(newVolumeGroups);
+            setHomeCalendarVolumeGroups(nextVolumeGroups);
+            saveSettingsToLocal({ homeCalendarVolumeGroups: nextVolumeGroups });
+            showToast("물량 달력 그룹 설정이 저장되었습니다."); triggerHaptic('light');
         }}
     />
 )}
@@ -2452,6 +2491,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 onMonthChange={handleMonthChange}
                 onToday={handleTodayClick}
                 homeCalendarVolumeItems={homeCalendarVolumeItems}
+                homeCalendarVolumeGroups={homeCalendarVolumeGroups}
                 incomeConfig={incomeConfig}
                 registerBackHandler={registerDayOffBackHandler}
             /> 
