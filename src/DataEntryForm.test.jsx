@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import DataEntryForm from './DataEntryForm';
+import { createDefaultIncomeConfig } from './utils/freshBagIncomeConfig';
 
 jest.mock('./contexts/DeliveryContext', () => ({
     useDelivery: () => ({
@@ -88,6 +89,25 @@ describe('DataEntryForm numeric validation', () => {
         fireEvent.click(screen.getByRole('button', { name: /저장하기/ }));
         expect(handleSubmit).toHaveBeenCalledTimes(1);
     });
+    test('기본 프레시백 한 항목에 개별 단가 100원과 200원 선택지를 제공한다', () => {
+        render(
+            <DataEntryHarness
+                onSubmitSpy={jest.fn()}
+                incomeConfig={createDefaultIncomeConfig(true)}
+            />
+        );
+
+        expect(document.getElementById('input-freshBagCount')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '100' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '200' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: '100' }));
+        expect(document.getElementById('input-freshBagCount')).toHaveValue('100');
+
+        fireEvent.click(screen.getByRole('button', { name: '200' }));
+        expect(document.getElementById('input-freshBagCount')).toHaveValue('200');
+    });
+
     test('수정 모드에서 기존 공통 단가와 같았던 항목은 새 공통 단가로 다시 계산한다', () => {
         const handleSubmit = jest.fn();
         const entryToEdit = {
