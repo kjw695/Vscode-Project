@@ -21,7 +21,9 @@ export const createDefaultExpenseConfig = (isKo = true) => [
 // 새로 추가하는 항목은 이름을 기본 키로 사용하고, 같은 이름은 #1, #2 순서로 구분합니다.
 export const createUniqueItemKey = (label, items = []) => {
     const normalizedLabel = String(label ?? '').trim();
-    const currentItems = Array.isArray(items) ? items : [];
+    const currentItems = Array.isArray(items)
+        ? items.filter(item => item?.isLegacyCompatibilityOnly !== true)
+        : [];
     const existingKeys = new Set(currentItems.map(item => String(item?.key ?? '')));
     const sameNameCount = currentItems.filter(item => item?.label === normalizedLabel).length;
 
