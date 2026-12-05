@@ -90,22 +90,42 @@ describe('DataEntryForm numeric validation', () => {
         expect(handleSubmit).toHaveBeenCalledTimes(1);
     });
     test('기본 프레시백 한 항목에 개별 단가 100원과 200원 선택지를 제공한다', () => {
+        const handleSubmit = jest.fn();
         render(
             <DataEntryHarness
-                onSubmitSpy={jest.fn()}
+                onSubmitSpy={handleSubmit}
                 incomeConfig={createDefaultIncomeConfig(true)}
             />
         );
 
-        expect(document.getElementById('input-freshBagCount')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '100' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '200' })).toBeInTheDocument();
+        const quantityInput = document.getElementById('input-freshBagCount');
+        expect(quantityInput).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: '100' }));
-        expect(document.getElementById('input-freshBagCount')).toHaveValue('100');
+        const price100Button = screen.getByRole('button', { name: '100' });
+        const price200Button = screen.getByRole('button', { name: '200' });
+        expect(price100Button).toBeInTheDocument();
+        expect(price200Button).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: '200' }));
-        expect(document.getElementById('input-freshBagCount')).toHaveValue('200');
+        // 수량 입력칸과 별도로, 가격 버튼은 해당 행의 개별 단가 입력칸을 변경해야 합니다.
+        const priceInput = price100Button.parentElement.parentElement.querySelector('input[placeholder="단가"]');
+        expect(priceInput).toBeInTheDocument();
+
+        fireEvent.change(quantityInput, { target: { value: '1' } });
+        fireEvent.click(price100Button);
+        expect(priceInput).toHaveValue('100');
+
+        fireEvent.click(price200Button);
+        expect(priceInput).toHaveValue('200');
+
+        fireEvent.click(screen.getByRole('button', { name: /저장하기/ }));
+        expect(handleSubmit).toHaveBeenCalledTimes(1);
+        expect(handleSubmit.mock.calls[0][2]).toEqual([
+            expect.objectContaining({
+                key: 'freshBagCount',
+                unitPrice: 200,
+                count: 1
+            })
+        ]);
     });
 
     test('수정 모드에서 기존 공통 단가와 같았던 항목은 새 공통 단가로 다시 계산한다', () => {
