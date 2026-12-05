@@ -51,6 +51,32 @@ const isLocalEntryId = (id) => {
     return !/^\d+$/.test(raw) && !isUuid;
 };
 
+const PENDING_SERVER_DELETE_PREFIX = 'deliveryPendingServerDeletes:v1:user:';
+
+const getPendingServerDeleteStorageKey = (userId) =>
+    `${PENDING_SERVER_DELETE_PREFIX}${encodeURIComponent(String(userId || ''))}`;
+
+const persistPendingServerDelete = (userId, entryId) => {
+    if (!userId || entryId === null || entryId === undefined) return;
+    const key = getPendingServerDeleteStorageKey(userId);
+    const current = readJsonStorage(key, []);
+    const ids = Array.isArray(current) ? current.map(String) : [];
+    const normalizedId = String(entryId);
+    if (!ids.includes(normalizedId)) {
+        localStorage.setItem(key, JSON.stringify([...ids, normalizedId]));
+    }
+};
+
+const removePendingServerDelete = (userId, entryId) => {
+    if (!userId || entryId === null || entryId === undefined) return;
+    const key = getPendingServerDeleteStorageKey(userId);
+    const current = readJsonStorage(key, []);
+    const ids = (Array.isArray(current) ? current : [])
+        .filter((id) => String(id) !== String(entryId));
+    if (ids.length > 0) localStorage.setItem(key, JSON.stringify(ids));
+    else localStorage.removeItem(key);
+};
+
 // ✨ DB 데이터를 변환할 때, 서버에 있는 건 무조건 '전송 완료(isSynced: true)' 취급합니다.
 const toClientFormat = (row, userId) => ({
     ownerId: userId,
@@ -81,6 +107,9 @@ export function DeliveryProvider({ children }) {
     const lastSaveTimeRef = useRef(0);
     const inFlightEntryIdsRef = useRef(new Set());
     const queuedRetryEntriesRef = useRef(new Map());
+    // Save, background retry, and deletion share this marker to prevent an
+    // in-flight insert from recreating a record after the user deletes it.
+    const pendingDeletionIdsRef = useRef(new Set());
     const syncInFlightRef = useRef(false);
     const autoSyncedOwnerRef = useRef(null);
 
@@ -96,6 +125,35 @@ export function DeliveryProvider({ children }) {
     const syncToStorage = useCallback((data, ownerId = currentOwnerRef.current) => {
         const sorted = [...data].sort((a, b) => new Date(b.date) - new Date(a.date));
         localStorage.setItem(getDeliveryEntriesStorageKey(ownerId), JSON.stringify(sorted));
+    }, []);
+
+    // A local record can be deleted while its INSERT is still in flight.
+    // If the server responds after that deletion, remove the newly-created row.
+    // Failed cleanup is kept in a small account-scoped retry queue.
+    const deleteServerEntrySafely = useCallback(async (entryId, ownerId) => {
+        if (!entryId || !ownerId) return false;
+        const { error } = await supabase
+            .from('entries')
+            .delete()
+            .eq('id', entryId)
+            .eq('user_id', ownerId);
+
+        if (error) {
+            try {
+                persistPendingServerDelete(ownerId, entryId);
+            } catch (storageError) {
+                console.error('[Delivery] 서버 삭제 재시도 정보 저장 실패:', storageError);
+            }
+            console.error('[Delivery] 전송 중 삭제한 장부의 서버 정리 실패:', error);
+            return false;
+        }
+
+        try {
+            removePendingServerDelete(ownerId, entryId);
+        } catch (storageError) {
+            console.warn('[Delivery] 완료된 서버 삭제 대기 정보 정리 실패:', storageError);
+        }
+        return true;
     }, []);
 
     // ✨ 데이터 로드 (로컬 + DB 혼합)
@@ -335,37 +393,60 @@ export function DeliveryProvider({ children }) {
                 console.warn('서버 전송 실패. 로컬 미전송 대기열에 유지합니다:', res.error.message || res.error);
             } else if (res?.data) {
                 resolvedServerId = res.data.id;
-                const hasQueuedFollowup = queuedRetryEntriesRef.current.has(entryKey);
 
-                // 성공하면 진짜 번호로 교체하고, 대기 중인 후속 수정이 없을 때만 미전송 꼬리표를 뗍니다.
-                setEntries(prev => {
-                    if (currentOwnerRef.current !== user.id) {
-                        const accountKey = getDeliveryEntriesStorageKey(user.id);
-                        let accountEntries = [];
-                        try {
-                            accountEntries = JSON.parse(localStorage.getItem(accountKey) || '[]');
-                        } catch (storageError) {
-                            console.warn('[Delivery] 계정별 저장 데이터 확인 실패:', storageError);
+                if (pendingDeletionIdsRef.current.has(entryKey)) {
+                    // The user deleted this record while its insert/update was pending.
+                    // Never re-add it locally; clean the server row instead.
+                    queuedRetryEntriesRef.current.delete(entryKey);
+                    await deleteServerEntrySafely(res.data.id, user.id);
+                    pendingDeletionIdsRef.current.delete(entryKey);
+
+                    setEntries(prev => {
+                        if (currentOwnerRef.current !== user.id) {
+                            const accountKey = getDeliveryEntriesStorageKey(user.id);
+                            const accountEntries = readJsonStorage(accountKey, []);
+                            const next = (Array.isArray(accountEntries) ? accountEntries : [])
+                                .filter(item => String(item.id) !== entryKey);
+                            syncToStorage(next, user.id);
+                            return prev;
                         }
-                        const updatedAccountEntries = isLocalId && hasUniqueDayOffMarker(entry)
-                            ? reconcileLocalDayOffEntry(accountEntries, entry.id, res.data, user.id)
-                            : accountEntries.map(item =>
-                                item.id === entry.id
-                                    ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
-                                    : item
+                        const next = prev.filter(item => String(item.id) !== entryKey);
+                        syncToStorage(next, user.id);
+                        return next;
+                    });
+                } else {
+                    const hasQueuedFollowup = queuedRetryEntriesRef.current.has(entryKey);
+
+                    // 성공하면 진짜 번호로 교체하고, 대기 중인 후속 수정이 없을 때만 미전송 꼬리표를 뗍니다.
+                    setEntries(prev => {
+                        if (currentOwnerRef.current !== user.id) {
+                            const accountKey = getDeliveryEntriesStorageKey(user.id);
+                            let accountEntries = [];
+                            try {
+                                accountEntries = readJsonStorage(accountKey, []);
+                            } catch (storageError) {
+                                console.warn('[Delivery] 계정별 저장 데이터 확인 실패:', storageError);
+                            }
+                            const updatedAccountEntries = isLocalId && hasUniqueDayOffMarker(entry)
+                                ? reconcileLocalDayOffEntry(accountEntries, entry.id, res.data, user.id)
+                                : accountEntries.map(item =>
+                                    item.id === entry.id
+                                        ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
+                                        : item
+                                );
+                            syncToStorage(updatedAccountEntries, user.id);
+                            return prev;
+                        }
+                        const updated = isLocalId && hasUniqueDayOffMarker(entry)
+                            ? reconcileLocalDayOffEntry(prev, entry.id, res.data, user.id)
+                            : prev.map(item => item.id === entry.id
+                                ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
+                                : item
                             );
-                        syncToStorage(updatedAccountEntries, user.id);
-                        return prev;
-                    }
-                    const updated = isLocalId && hasUniqueDayOffMarker(entry)
-                        ? reconcileLocalDayOffEntry(prev, entry.id, res.data, user.id)
-                        : prev.map(item => item.id === entry.id
-                            ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
-                            : item
-                        );
-                    syncToStorage(updated, user.id);
-                    return updated;
-                });
+                        syncToStorage(updated, user.id);
+                        return updated;
+                    });
+                }
             }
         } catch (e) {
             console.warn("오프라인 상태: 서버 전송 대기열에 남겨둡니다.", e);
@@ -374,10 +455,15 @@ export function DeliveryProvider({ children }) {
             const queuedEntry = queuedRetryEntriesRef.current.get(entryKey);
             if (queuedEntry) {
                 queuedRetryEntriesRef.current.delete(entryKey);
-                const nextEntry = resolvedServerId != null
-                    ? { ...queuedEntry, id: resolvedServerId }
-                    : queuedEntry;
-                sendToSupabase(nextEntry);
+                if (pendingDeletionIdsRef.current.has(entryKey)) {
+                    // Deletion wins over a queued edit/save.
+                    pendingDeletionIdsRef.current.delete(entryKey);
+                } else {
+                    const nextEntry = resolvedServerId != null
+                        ? { ...queuedEntry, id: resolvedServerId }
+                        : queuedEntry;
+                    sendToSupabase(nextEntry);
+                }
             }
         }
     }, [isLoggedIn, user, syncToStorage]);
@@ -697,45 +783,85 @@ export function DeliveryProvider({ children }) {
             return { success: true, skipped: true, successCount: 0, failedCount: 0, message: '' };
         }
 
-        // Read the account queue at call time so newly attributed legacy rows
-        // can be synced immediately without waiting for a React state refresh.
         const accountKey = getDeliveryEntriesStorageKey(user.id);
-        const storedValue = readJsonStorage(accountKey, []);
-        const storedEntries = Array.isArray(storedValue) ? storedValue : [];
-        const pendingEntries = storedEntries.filter(
-            entry => entry.isSynced === false &&
-                entry.ownerId === user.id &&
-                !inFlightEntryIdsRef.current.has(String(entry.id))
-        );
-
-        if (pendingEntries.length === 0) {
-            if (currentOwnerRef.current === user.id) setEntries(storedEntries);
-            return { success: true, message: '동기화할 데이터가 없습니다.', successCount: 0, failedCount: 0 };
-        }
-
+        const pendingDeleteKey = getPendingServerDeleteStorageKey(user.id);
         syncInFlightRef.current = true;
         if (!silent) setIsLoading(true);
-        try {
-            let successCount = 0;
-            let failedCount = 0;
-            let currentEntries = [...storedEntries];
 
-            for (const entry of pendingEntries) {
+        try {
+            // Retry server deletions that previously failed after an in-flight save.
+            const queuedDeleteValue = readJsonStorage(pendingDeleteKey, []);
+            const queuedDeleteIds = Array.isArray(queuedDeleteValue) ? queuedDeleteValue : [];
+            const remainingDeleteIds = [];
+            for (const serverId of queuedDeleteIds) {
                 if (currentOwnerRef.current !== user.id) break;
                 try {
+                    const { error } = await supabase
+                        .from('entries')
+                        .delete()
+                        .eq('id', serverId)
+                        .eq('user_id', user.id);
+                    if (error) remainingDeleteIds.push(String(serverId));
+                } catch (deleteError) {
+                    remainingDeleteIds.push(String(serverId));
+                    console.warn('[Delivery] 서버 삭제 재시도 중 오류:', deleteError);
+                }
+            }
+            if (remainingDeleteIds.length > 0) {
+                localStorage.setItem(pendingDeleteKey, JSON.stringify([...new Set(remainingDeleteIds)]));
+            } else {
+                localStorage.removeItem(pendingDeleteKey);
+            }
+
+            // Read the account queue after deletion retries so the snapshot is current.
+            let currentEntriesValue = readJsonStorage(accountKey, []);
+            let currentEntries = Array.isArray(currentEntriesValue) ? currentEntriesValue : [];
+            const pendingEntries = currentEntries.filter(
+                entry => entry.isSynced === false &&
+                    entry.ownerId === user.id &&
+                    !inFlightEntryIdsRef.current.has(String(entry.id))
+            );
+
+            let successCount = 0;
+            let failedCount = 0;
+
+            for (const snapshotEntry of pendingEntries) {
+                if (currentOwnerRef.current !== user.id) break;
+                const entryKey = String(snapshotEntry.id);
+
+                // Another save may have started after the initial queue was read.
+                if (inFlightEntryIdsRef.current.has(entryKey)) continue;
+
+                const latestBeforeSend = readJsonStorage(accountKey, []);
+                const latestEntry = (Array.isArray(latestBeforeSend) ? latestBeforeSend : [])
+                    .find(item => String(item.id) === entryKey);
+
+                // The record was deleted before this retry acquired its lock.
+                if (!latestEntry) {
+                    pendingDeletionIdsRef.current.delete(entryKey);
+                    queuedRetryEntriesRef.current.delete(entryKey);
+                    continue;
+                }
+
+                // Use the same lock as the direct save path. Edits made during
+                // this request are queued by sendToSupabase instead of INSERTing twice.
+                inFlightEntryIdsRef.current.add(entryKey);
+                let resolvedServerId = null;
+
+                try {
                     const payload = {
-                        user_id: user.id, date: entry.date, type: entry.type,
-                        unit_price: Number(entry.unitPrice) || 0, round: Number(entry.round) || 0,
-                        memo: entry.memo || null, custom_items: entry.customItems || [],
-                        ...(entry.groupId ? { group_id: entry.groupId } : {}),
-                        is_edited: entry.isEdited, created_at: entry.timestamp
+                        user_id: user.id, date: latestEntry.date, type: latestEntry.type,
+                        unit_price: Number(latestEntry.unitPrice) || 0, round: Number(latestEntry.round) || 0,
+                        memo: latestEntry.memo || null, custom_items: latestEntry.customItems || [],
+                        ...(latestEntry.groupId ? { group_id: latestEntry.groupId } : {}),
+                        is_edited: latestEntry.isEdited, created_at: latestEntry.timestamp
                     };
 
-                    const isLocalId = isLocalEntryId(entry.id);
+                    const isLocalId = isLocalEntryId(latestEntry.id);
                     let res;
-                    if (isLocalId && hasUniqueDayOffMarker(entry)) {
-                        res = await insertOrResolveDayOffEntry(supabase, user.id, entry, payload);
-                    } else if (isLocalId && entry.groupId) {
+                    if (isLocalId && hasUniqueDayOffMarker(latestEntry)) {
+                        res = await insertOrResolveDayOffEntry(supabase, user.id, latestEntry, payload);
+                    } else if (isLocalId && latestEntry.groupId) {
                         res = await supabase.from('entries')
                             .upsert(payload, { onConflict: 'user_id,group_id,date' })
                             .select()
@@ -745,47 +871,65 @@ export function DeliveryProvider({ children }) {
                     } else {
                         res = await supabase.from('entries')
                             .update(payload)
-                            .eq('id', entry.id)
+                            .eq('id', latestEntry.id)
                             .eq('user_id', user.id)
                             .select()
                             .single();
                     }
 
-                    if (!res.error && res.data) {
+                    if (!res?.error && res?.data) {
                         successCount++;
-                        if (isLocalId && hasUniqueDayOffMarker(entry)) {
-                            currentEntries = reconcileLocalDayOffEntry(
-                                currentEntries,
-                                entry.id,
-                                res.data,
-                                user.id
-                            );
+                        resolvedServerId = res.data.id;
+
+                        // Re-read localStorage after the request. Never persist the old
+                        // snapshot over an edit or deletion that happened while awaiting.
+                        const latestAfterSendValue = readJsonStorage(accountKey, []);
+                        const latestAfterSend = Array.isArray(latestAfterSendValue) ? latestAfterSendValue : [];
+                        const recordStillExists = latestAfterSend.some(item => String(item.id) === entryKey);
+                        const wasDeleted = pendingDeletionIdsRef.current.has(entryKey) || !recordStillExists;
+
+                        if (wasDeleted) {
+                            queuedRetryEntriesRef.current.delete(entryKey);
+                            await deleteServerEntrySafely(res.data.id, user.id);
+                            pendingDeletionIdsRef.current.delete(entryKey);
+                            currentEntries = latestAfterSend.filter(item => String(item.id) !== entryKey);
                         } else {
-                            const idx = currentEntries.findIndex(item => item.id === entry.id);
-                            if (idx !== -1) {
-                                currentEntries[idx] = {
-                                    ...currentEntries[idx],
-                                    id: res.data.id,
-                                    isSynced: true
-                                };
-                            }
+                            const hasQueuedFollowup = queuedRetryEntriesRef.current.has(entryKey);
+                            currentEntries = latestAfterSend.map(item => String(item.id) === entryKey
+                                ? { ...item, id: res.data.id, isSynced: !hasQueuedFollowup }
+                                : item
+                            );
                         }
 
-                        // Persist each confirmed success immediately. A later
-                        // failed request must not return earlier rows to pending.
                         syncToStorage(currentEntries, user.id);
                         if (currentOwnerRef.current === user.id) setEntries([...currentEntries]);
                     } else {
                         failedCount++;
-                        console.error('[Delivery] 개별 동기화 실패:', res.error);
+                        console.error('[Delivery] 개별 동기화 실패:', res?.error);
                     }
                 } catch (entryError) {
                     failedCount++;
                     console.error('[Delivery] 개별 장부 전송 중 오류:', entryError);
+                } finally {
+                    inFlightEntryIdsRef.current.delete(entryKey);
+                    const queuedEntry = queuedRetryEntriesRef.current.get(entryKey);
+                    if (queuedEntry) {
+                        queuedRetryEntriesRef.current.delete(entryKey);
+                        if (pendingDeletionIdsRef.current.has(entryKey)) {
+                            pendingDeletionIdsRef.current.delete(entryKey);
+                        } else {
+                            const nextEntry = resolvedServerId != null
+                                ? { ...queuedEntry, id: resolvedServerId }
+                                : queuedEntry;
+                            sendToSupabase(nextEntry);
+                        }
+                    }
                 }
             }
 
-            syncToStorage(currentEntries, user.id);
+            // The queue may have changed while individual requests were pending.
+            const latestFinalValue = readJsonStorage(accountKey, []);
+            currentEntries = Array.isArray(latestFinalValue) ? latestFinalValue : [];
             if (currentOwnerRef.current === user.id) setEntries(currentEntries);
 
             return {
@@ -798,21 +942,20 @@ export function DeliveryProvider({ children }) {
             };
         } catch (error) {
             console.error('[Delivery] 미전송 데이터 동기화 실패:', error);
-            // Do not alter the stored queue on unexpected errors.
             const latestValue = readJsonStorage(accountKey, []);
             const latestEntries = Array.isArray(latestValue) ? latestValue : [];
             if (currentOwnerRef.current === user.id) setEntries(latestEntries);
             return {
                 success: false,
                 successCount: 0,
-                failedCount: pendingEntries.length,
+                failedCount: 0,
                 message: '❌ 동기화에 실패했습니다. 네트워크를 확인한 뒤 다시 시도해주세요.'
             };
         } finally {
             syncInFlightRef.current = false;
             if (!silent) setIsLoading(false);
         }
-    }, [isLoggedIn, user, isDataLoaded, entriesOwnerId, syncToStorage]);
+    }, [isLoggedIn, user, isDataLoaded, entriesOwnerId, syncToStorage, deleteServerEntrySafely, sendToSupabase]);
     const importStrictly = useCallback(async (incomingData) => {
         setIsLoading(true);
         try {
@@ -933,6 +1076,13 @@ export function DeliveryProvider({ children }) {
 
     const deleteEntry = useCallback(async (id, { silent = false } = {}) => {
         if (!silent) setIsLoading(true);
+        const entryKey = String(id);
+        const wasInFlight = inFlightEntryIdsRef.current.has(entryKey);
+        if (wasInFlight) {
+            pendingDeletionIdsRef.current.add(entryKey);
+            // A user deletion must supersede any queued edit for the same record.
+            queuedRetryEntriesRef.current.delete(entryKey);
+        }
         try {
             if (isLoggedIn && user) {
                 if (!isLocalEntryId(id)) {
@@ -942,10 +1092,19 @@ export function DeliveryProvider({ children }) {
                         .eq('id', id)
                         .eq('user_id', user.id);
                     if (error) throw error;
+                    removePendingServerDelete(user.id, id);
+                    if (wasInFlight) pendingDeletionIdsRef.current.delete(entryKey);
                 }
                 setEntries(prev => {
-                    if (currentOwnerRef.current !== user.id) return prev;
-                    const filtered = prev.filter(e => e.id !== id);
+                    if (currentOwnerRef.current !== user.id) {
+                        const accountKey = getDeliveryEntriesStorageKey(user.id);
+                        const accountEntries = readJsonStorage(accountKey, []);
+                        const filtered = (Array.isArray(accountEntries) ? accountEntries : [])
+                            .filter(e => String(e.id) !== entryKey);
+                        syncToStorage(filtered, user.id);
+                        return prev;
+                    }
+                    const filtered = prev.filter(e => String(e.id) !== entryKey);
                     syncToStorage(filtered, user.id);
                     return filtered;
                 });
@@ -1040,8 +1199,9 @@ export function DeliveryProvider({ children }) {
             return undefined;
         }
 
-        if (pendingSyncCount > 0 && autoSyncedOwnerRef.current !== user.id) {
+        if (autoSyncedOwnerRef.current !== user.id) {
             autoSyncedOwnerRef.current = user.id;
+            // Also retries server-side deletes left behind by an earlier in-flight save.
             syncPendingData({ silent: true });
         }
 
