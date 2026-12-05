@@ -10,6 +10,7 @@ import {
     X
 } from 'lucide-react';
 import { calculateData } from '../utils/calculator';
+import { getAverageVolumeColorClass, getSelectedVolume } from '../utils/volumeAverage';
 import GoalProgressBar from './GoalProgressBar';
 import { useWeather } from '../hooks/useWeather';
 import DailyInspectionCard from './dailyInspection/DailyInspectionCard';
@@ -77,19 +78,6 @@ const formatCompactManWon = (amount) => {
 const formatLargeManWon = (amount) => {
     const man = Math.round(((Number(amount) || 0) / 10000) * 10) / 10;
     return man.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + '만원';
-};
-
-const getSelectedVolume = (profit, selectedItems) => {
-    const details = profit?.revenueDetails || {};
-    return (selectedItems || []).reduce((total, itemName) => {
-        if (itemName === '프레시백') {
-            const freshBagCount = Object.entries(details).reduce((sum, [name, value]) => (
-                String(name).includes('프레시백') ? sum + (Number(value?.count) || 0) : sum
-            ), 0);
-            return total + freshBagCount;
-        }
-        return total + (Number(details[itemName]?.count) || 0);
-    }, 0);
 };
 
 const getDayVolume = (profit, selectedItems) => getSelectedVolume(profit, selectedItems);
@@ -233,7 +221,8 @@ const BluecoinsDailySummaryPreview = ({
     const currentRevenue = Number(monthlyProfit?.totalRevenue) || 0;
     const workingDays = Number(monthlyProfit?.totalWorkingDays) || 0;
     const dailyAverageIncome = workingDays > 0 ? Math.round(currentRevenue / workingDays) : 0;
-    const dailyAverageVolume = workingDays > 0 ? Math.round(currentVolume / workingDays) : 0;
+    const averageDailyVolumeExact = workingDays > 0 ? currentVolume / workingDays : 0;
+    const dailyAverageVolume = Math.round(averageDailyVolumeExact);
     const todayDateKey = toDateKey(new Date());
     const todayHasRevenue = (Number(dailyMap[todayDateKey]?.totalRevenue) || 0) > 0;
 
@@ -1092,6 +1081,10 @@ const BluecoinsDailySummaryPreview = ({
                             dayInfo?.volumeDisplayTotal ??
                             dayInfo?.volume
                         ) || 0;
+                        const averageVolumeColorClass = getAverageVolumeColorClass(
+                            dayInfo?.volume,
+                            averageDailyVolumeExact
+                        );
 
                         return (
                             <button
@@ -1181,7 +1174,7 @@ const BluecoinsDailySummaryPreview = ({
                                                 return (
                                                     <span
                                                         key={group.id || itemKeys.join('-')}
-                                                        className="min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight text-slate-700 dark:text-slate-300"
+                                                        className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
                                                         title={label + ' ' + amount + '건'}
                                                     >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                                 );
@@ -1189,7 +1182,7 @@ const BluecoinsDailySummaryPreview = ({
                                             {isCurrentMonth && Number(dayInfo?.volumeBreakdown?.freshBagCountLegacy) > 0 && (
                                                 <span
                                                     key="freshBagCountLegacy"
-                                                    className="min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight text-slate-500 dark:text-slate-400"
+                                                    className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
                                                     title={'단가를 확인할 수 없는 과거 프레시백 ' + Number(dayInfo.volumeBreakdown.freshBagCountLegacy) + '건'}
                                                 >{homeCalendarDesign === 'classic' ? '프미' : '프레시백(단가 미확인)'} {Number(dayInfo.volumeBreakdown.freshBagCountLegacy)}</span>
                                             )}
@@ -1206,6 +1199,13 @@ const BluecoinsDailySummaryPreview = ({
                     <span><span className="text-orange-500">●</span> 대기</span>
                     <span><span className="text-blue-500">●</span> 승인</span>
                     <span><span className="text-red-500">●</span> 거절</span>
+                    {calendarMode === 'volume' && (
+                        <>
+                            <span><span className="text-red-500">●</span> 평균보다 10% 초과</span>
+                            <span><span className="text-orange-500">●</span> 평균 ±10%</span>
+                            <span><span className="text-blue-500">●</span> 평균보다 10% 이상 적음</span>
+                        </>
+                    )}
                 </div>
             </section>
 
