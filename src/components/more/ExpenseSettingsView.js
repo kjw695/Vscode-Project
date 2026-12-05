@@ -175,7 +175,7 @@ const ExpenseSettingsView = ({ initialTab = 'income', onBack, onNavigate, isDark
                 { key: 'deliveryCount', label: isKo ? '배송' : 'Delivery Count', isVisible: true, type: 'income' },
                 { key: 'deliveryInterruptionAmount', label: isKo ? '중단' : 'Interruption', isVisible: true, type: 'income' },
                 { key: 'returnCount', label: isKo ? '반품' : 'Return Count', isVisible: true, type: 'income' },
-                { key: 'freshBagCount', label: isKo ? '프레시백' : 'Fresh Bag', isVisible: true, type: 'income' },
+                { key: 'freshBagCount', label: isKo ? '프레시백' : 'Fresh Bag', isVisible: true, type: 'income', keepSingleFreshBag: true },
             ];
             
             const defaultExpense = [
