@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Check, Eye, EyeOff, RotateCcw } from 'lucide-react';
+import { ArrowLeft, BarChart3, Check, Eye, EyeOff, RotateCcw } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import {
     createDefaultVolumeCalendarGroups,
     createVolumeCalendarItemGroups,
+    getTopVolumeCalendarItemGroups,
     MAX_VOLUME_CALENDAR_GROUPS,
     normalizeVolumeCalendarGroups
 } from '../../utils/volumeCalendarGroups';
@@ -13,6 +14,10 @@ function VolumeCalendarSettingsView({
     onBack,
     volumeGroups,
     incomeConfig = [],
+    entries = [],
+    currentCalendarDate,
+    monthlyStartDay = 1,
+    monthlyEndDay = 31,
     onSave
 }) {
     const [localGroups, setLocalGroups] = useState(() => (
@@ -54,6 +59,25 @@ function VolumeCalendarSettingsView({
             incomeConfig
         ));
         setNotice("'" + item.name + "' 항목을 달력에 표시합니다.");
+    };
+
+    const handleSelectTopFour = () => {
+        const topGroups = getTopVolumeCalendarItemGroups(
+            entries,
+            incomeConfig,
+            currentCalendarDate,
+            monthlyStartDay,
+            monthlyEndDay
+        );
+
+        if (topGroups.length === 0) {
+            setNotice('현재 달력의 정산기간에 입력된 물량이 없습니다.');
+            return;
+        }
+
+        setLocalGroups(topGroups);
+        setNotice(`현재 정산기간의 입력 수량 상위 ${topGroups.length}개 항목을 선택했습니다. 저장을 눌러 적용해주세요.`);
+        triggerHaptic('success');
     };
 
     const handleReset = () => {
@@ -163,13 +187,25 @@ function VolumeCalendarSettingsView({
                     )}
                 </section>
 
-                <button
-                    type="button"
-                    onClick={handleReset}
-                    className={`flex w-full items-center justify-center gap-2 rounded-xl border p-3 text-sm font-bold ${surfaceClass}`}
-                >
-                    <RotateCcw size={16} /> 기본 항목으로 초기화
-                </button>
+                <div className="grid grid-cols-1 gap-2">
+                    <button
+                        type="button"
+                        onClick={handleSelectTopFour}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 p-3 text-sm font-extrabold text-white shadow-sm active:scale-[0.99]"
+                    >
+                        <BarChart3 size={17} /> 입력 상위 4개 표시
+                    </button>
+                    <p className={`px-1 text-[11px] leading-relaxed ${mutedClass}`}>
+                        현재 달력의 정산기간에 입력된 수량 합계를 비교해 상위 4개를 자동 선택합니다. 업무가 바뀌면 새 정산기간에서 이 버튼을 다시 누르세요.
+                    </p>
+                    <button
+                        type="button"
+                        onClick={handleReset}
+                        className={`flex w-full items-center justify-center gap-2 rounded-xl border p-3 text-sm font-bold ${surfaceClass}`}
+                    >
+                        <RotateCcw size={16} /> 기본 항목으로 초기화
+                    </button>
+                </div>
 
                 {notice && (
                     <div className={`rounded-lg p-3 text-xs font-semibold ${isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-amber-50 text-amber-800'}`}>
