@@ -327,14 +327,23 @@ export const clearSavedDriverSignature = (userId) => {
 export const listPendingDailyInspectionRecords = (userId) =>
     readHistory(userId).filter((record) => record.syncStatus === 'pending');
 
-export const markDailyInspectionRecordSynced = (userId, date, serverRecord) => {
+export const markDailyInspectionRecordSynced = (userId, date, serverRecord, expectedLocalRecord = null) => {
     const dayKey = String(date || '').slice(0, 10);
     if (!dayKey) return false;
 
     let syncedRecord = null;
+    const expectedId = expectedLocalRecord?.id ? String(expectedLocalRecord.id) : '';
+    const expectedRevision = expectedLocalRecord?.revision == null
+        ? null
+        : Number(expectedLocalRecord.revision);
     const nextHistory = readHistory(userId).map((record) => {
         const recordDate = String(record.inspectionDate || record.date || '').slice(0, 10);
         if (recordDate !== dayKey) return record;
+
+        // A newer same-day local save must never be replaced by an older upload response.
+        if (expectedId && String(record.id || '') !== expectedId) return record;
+        if (expectedRevision !== null && Number(record.revision || 1) !== expectedRevision) return record;
+
         syncedRecord = {
             ...record,
             ...(serverRecord || {}),
