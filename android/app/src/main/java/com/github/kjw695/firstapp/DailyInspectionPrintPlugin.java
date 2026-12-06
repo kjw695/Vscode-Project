@@ -195,14 +195,15 @@ public class DailyInspectionPrintPlugin extends Plugin {
     private void renderPdf(String html, String jobName, PluginCall call, PdfReadyCallback callback) {
         getActivity().runOnUiThread(() -> {
             final WebView webView = createPrintWebView(true);
-            // Android WebView를 분리된 상태에서 draw(Canvas)하면 빈 PDF가 생성될 수 있어
-            // Activity의 View 계층에 붙인 뒤 렌더링합니다. 기존 앱 WebView 뒤쪽에 배치합니다.
+            // WebView는 Activity의 View 계층에 붙인 상태에서 전체 문서를 캡처합니다.
             final ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
             if (contentRoot == null) {
                 releasePrintView(webView);
                 call.reject("PDF 렌더링 화면을 준비하지 못했습니다.");
                 return;
             }
+
+            // FrameLayout.LayoutParams를 사용해야 Activity contentRoot에 정상 배치됩니다.
             contentRoot.addView(webView, 0, new FrameLayout.LayoutParams(1123, 794));
             webView.setFocusable(false);
             webView.setFocusableInTouchMode(false);
@@ -220,16 +221,27 @@ public class DailyInspectionPrintPlugin extends Plugin {
                                 call.reject("서명 이미지 준비가 완료되지 않아 PDF를 만들지 못했습니다. 다시 시도해주세요.");
                                 return;
                             }
-                            String[] parts = metrics.split("\\|", 2);
-                            int contentHeight = Integer.parseInt(parts[0]);
-                            List<Integer> pageBreaks = new ArrayList<>();
-                            if (parts.length > 1 && !parts[1].isEmpty()) {
-                                for (String value : parts[1].split(",")) {
-                                    try { pageBreaks.add(Integer.parseInt(value)); }
-                                    catch (NumberFormatException ignored) { }
-                                }
+
+                            String[] parts = metrics.split("\\\\|", 3);
+                            if (parts.length < 2) {
+                                releasePrintView(webView);
+                                call.reject("PDF 페이지 정보를 읽지 못했습니다.");
+                                return;
                             }
-                            writePdfFromWebView(webView, contentHeight, pageBreaks, call, callback);
+
+                            int contentHeight = Integer.parseInt(parts[0]);
+                            int detailTop = Integer.parseInt(parts[1]);
+                            List<Integer> detailRowEnds = parseBreakPoints(
+                                parts.length > 2 ? parts[2] : "");
+
+                            if (contentHeight <= 0 || detailTop <= 0 || contentHeight <= detailTop) {
+                                releasePrintView(webView);
+                                call.reject("불량 점검 및 조치 기록 영역을 PDF 원본에서 찾지 못했습니다.");
+                                return;
+                            }
+
+                            writePdfFromWebView(webView, jobName, contentHeight, detailTop,
+                                detailRowEnds, call, callback);
                         } catch (Exception error) {
                             releasePrintView(webView);
                             call.reject("PDF 페이지 정보를 읽지 못했습니다: " + error.getMessage());
@@ -245,6 +257,7 @@ public class DailyInspectionPrintPlugin extends Plugin {
                 public void onPageFinished(WebView view, String url) {
                     if (started) return;
                     started = true;
+
                     String readyScript =
                         "(function(){" +
                         "var attempts=0;" +
@@ -254,9 +267,13 @@ public class DailyInspectionPrintPlugin extends Plugin {
                         "Promise.all(images.map(function(img){return img.complete?Promise.resolve():new Promise(function(resolve){img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});});}))" +
                         ".then(function(){" +
                         "requestAnimationFrame(function(){requestAnimationFrame(function(){" +
-                        "var height=Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0);" +
-                        "var breaks=Array.prototype.slice.call(document.querySelectorAll('.page-break')).map(function(el){return Math.round(el.getBoundingClientRect().top);});" +
-                        "window.PdfBridge.onReady(String(height)+'|'+breaks.join(','));" +
+                        "var detail=document.querySelector('.detail');" +
+                        "var detailTop=detail?Math.round(detail.getBoundingClientRect().top+window.scrollY):0;" +
+                        "var detailBottom=detail?Math.round(detail.getBoundingClientRect().bottom+window.scrollY):0;" +
+                        "var rows=Array.prototype.slice.call(document.querySelectorAll('.detail-table tbody tr'));" +
+                        "var rowEnds=rows.map(function(row){return Math.round(row.getBoundingClientRect().bottom+window.scrollY);}).filter(function(v){return v>detailTop;});" +
+                        "var height=Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0,detailBottom);" +
+                        "window.PdfBridge.onReady(String(height)+'|'+String(detailTop)+'|'+rowEnds.join(','));" +
                         "});});" +
                         "});" +
                         "}" +
@@ -266,98 +283,175 @@ public class DailyInspectionPrintPlugin extends Plugin {
                 }
             });
 
-            // 인쇄 WebView의 폭과 CSS viewport를 A4 가로 기준(1123px)으로 일치시킵니다.
-            String pdfHtml = html.replace("width=device-width", "width=1123")
+            // WebView viewport를 A4 가로 기준으로 고정합니다.
+            String pdfHtml = html
+                .replace("width=device-width", "width=1123")
                 .replace("</style>",
-                    ".toolbar{display:none!important}#preview-content{zoom:1!important;height:auto!important}" +
+                    ".toolbar{display:none!important}" +
+                    "#preview-content{zoom:1!important;height:auto!important}" +
                     "html,body{height:auto!important;overflow:visible!important;margin:0!important}" +
+                    ".detail{border:0!important;margin:0!important;padding:0!important}" +
                     "</style>");
             webView.loadDataWithBaseURL("https://localhost/", pdfHtml, "text/html", "UTF-8", null);
         });
     }
 
-    private void writePdfFromWebView(WebView webView, int contentHeight, List<Integer> pageBreaks,
-        PluginCall call, PdfReadyCallback callback) {
+    private void writePdfFromWebView(WebView webView, String jobName, int contentHeight,
+        int detailTop, List<Integer> detailRowEnds, PluginCall call, PdfReadyCallback callback) {
         final int pageWidthPx = 1123;
         final int pageHeightPx = 794;
         final int pdfPageWidth = 842;
         final int pdfPageHeight = 595;
         final float scale = (float) pdfPageWidth / (float) pageWidthPx;
+        final File output = new File(getContext().getCacheDir(),
+            "daily-inspection-" + System.currentTimeMillis() + ".pdf");
+        final PdfDocument document = new PdfDocument();
 
-        if (contentHeight <= 0) {
+        try {
+            // 첫 페이지는 불량 점검 기록(.detail)이 시작되는 지점까지 전체를 담습니다.
+            int firstPageHeight = detailTop;
+            if (firstPageHeight <= 0) {
+                throw new IOException("일상점검표의 첫 페이지 높이를 확인하지 못했습니다.");
+            }
+
+            // 11월 23일 방식: WebView를 문서 전체 높이로 확장하고 Canvas 좌표로 페이지를 나눕니다.
+            int fullViewHeight = Math.max(pageHeightPx, Math.min(contentHeight, 16000));
+            webView.setLayoutParams(new FrameLayout.LayoutParams(pageWidthPx, fullViewHeight));
+            webView.measure(
+                View.MeasureSpec.makeMeasureSpec(pageWidthPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(fullViewHeight, View.MeasureSpec.EXACTLY)
+            );
+            webView.layout(0, 0, pageWidthPx, fullViewHeight);
+            webView.requestLayout();
+            webView.invalidate();
+
+            drawPdfPage(webView, document, output, contentHeight, detailRowEnds,
+                0, firstPageHeight, 1, pageWidthPx, pageHeightPx,
+                pdfPageWidth, pdfPageHeight, scale, call, callback);
+        } catch (Exception error) {
+            try { document.close(); } catch (Exception ignored) { }
+            output.delete();
             releasePrintView(webView);
-            call.reject("PDF에 넣을 점검표 내용이 비어 있습니다.");
+            call.reject("PDF 페이지를 준비하지 못했습니다: " + error.getMessage());
+        }
+    }
+
+    private void drawPdfPage(WebView webView, PdfDocument document, File output,
+        int contentHeight, List<Integer> detailRowEnds, int offset, int pageContentHeight,
+        int pageNumber, int pageWidthPx, int pageHeightPx, int pdfPageWidth,
+        int pdfPageHeight, float scale, PluginCall call, PdfReadyCallback callback) {
+
+        if (offset >= contentHeight) {
+            try {
+                try (FileOutputStream stream = new FileOutputStream(output)) {
+                    document.writeTo(stream);
+                }
+                document.close();
+                releasePrintView(webView);
+
+                if (!output.exists() || output.length() < 500) {
+                    output.delete();
+                    call.reject("PDF 파일이 비어 있습니다. 다시 시도해주세요.");
+                    return;
+                }
+                callback.onReady(output);
+            } catch (Exception error) {
+                try { document.close(); } catch (Exception ignored) { }
+                output.delete();
+                releasePrintView(webView);
+                call.reject("PDF 파일을 완성하지 못했습니다: " + error.getMessage());
+            }
             return;
         }
 
-        try {
-            webView.measure(
-                android.view.View.MeasureSpec.makeMeasureSpec(pageWidthPx, android.view.View.MeasureSpec.EXACTLY),
-                android.view.View.MeasureSpec.makeMeasureSpec(pageHeightPx, android.view.View.MeasureSpec.EXACTLY)
-            );
-            webView.layout(0, 0, pageWidthPx, pageHeightPx);
-            webView.setHorizontalScrollBarEnabled(false);
-            webView.setVerticalScrollBarEnabled(false);
-
-            PdfDocument document = new PdfDocument();
-            int offset = 0;
-            int pageNumber = 1;
-            while (offset < contentHeight && pageNumber <= 100) {
-                int nextOffset = Math.min(offset + pageHeightPx, contentHeight);
-                for (Integer pageBreak : pageBreaks) {
-                    if (pageBreak != null
-                        && pageBreak > offset + (pageHeightPx * 65 / 100)
-                        && pageBreak <= nextOffset
-                        && pageBreak < contentHeight) {
-                        nextOffset = pageBreak;
-                        break;
-                    }
-                }
-                if (nextOffset <= offset) nextOffset = Math.min(offset + pageHeightPx, contentHeight);
-
-                PdfDocument.PageInfo pageInfo = new PdfDocument.PageInfo.Builder(
-                    pdfPageWidth, pdfPageHeight, pageNumber).create();
-                PdfDocument.Page page = document.startPage(pageInfo);
-                Canvas canvas = page.getCanvas();
-                canvas.drawColor(Color.WHITE);
-                canvas.save();
-                canvas.scale(scale, scale);
-                canvas.clipRect(0, 0, pageWidthPx, nextOffset - offset);
-                webView.scrollTo(0, offset);
-                webView.draw(canvas);
-                canvas.restore();
-                document.finishPage(page);
-
-                offset = nextOffset;
-                pageNumber += 1;
-            }
-
-            if (offset < contentHeight) {
-                document.close();
-                releasePrintView(webView);
-                call.reject("점검표가 너무 길어 PDF 페이지를 모두 만들지 못했습니다.");
-                return;
-            }
-
-            File output = new File(getContext().getCacheDir(),
-                "daily-inspection-" + System.currentTimeMillis() + ".pdf");
-            try (FileOutputStream stream = new FileOutputStream(output)) {
-                document.writeTo(stream);
-            } finally {
-                document.close();
-                releasePrintView(webView);
-            }
-
-            if (!output.exists() || output.length() == 0) {
-                call.reject("PDF 파일이 비어 있습니다. 다시 시도해주세요.");
-                return;
-            }
-            callback.onReady(output);
-        } catch (Exception error) {
+        if (pageNumber > 100) {
+            try { document.close(); } catch (Exception ignored) { }
+            output.delete();
             releasePrintView(webView);
-            call.reject("PDF 파일 생성에 실패했습니다: " + error.getMessage());
+            call.reject("점검표가 너무 길어 PDF 페이지를 모두 만들지 못했습니다.");
+            return;
         }
+
+        int nextOffset;
+        if (pageNumber == 1) {
+            nextOffset = pageContentHeight;
+        } else {
+            nextOffset = Math.min(offset + pageHeightPx, contentHeight);
+
+            // 조치기록 표의 행이 페이지 중간에서 잘리지 않도록 마지막 행 끝으로 경계를 조정합니다.
+            int lastSafeRowEnd = -1;
+            for (Integer rowEnd : detailRowEnds) {
+                if (rowEnd == null || rowEnd <= offset) continue;
+                if (rowEnd <= nextOffset) {
+                    lastSafeRowEnd = rowEnd;
+                } else {
+                    break;
+                }
+            }
+            if (lastSafeRowEnd > offset + 160 && lastSafeRowEnd < nextOffset) {
+                nextOffset = lastSafeRowEnd;
+            }
+        }
+
+        if (nextOffset <= offset) {
+            nextOffset = Math.min(offset + pageHeightPx, contentHeight);
+        }
+
+        final int pageEndOffset = nextOffset;
+        final int clipHeight = pageNumber == 1
+            ? pageContentHeight
+            : Math.min(pageHeightPx, pageEndOffset - offset);
+
+        webView.postVisualStateCallback(pageNumber, new WebView.VisualStateCallback() {
+            @Override
+            public void onComplete(long requestId) {
+                try {
+                    PdfDocument.PageInfo pageInfo = new PdfDocument.PageInfo.Builder(
+                        pdfPageWidth, pdfPageHeight, pageNumber).create();
+                    PdfDocument.Page page = document.startPage(pageInfo);
+                    Canvas canvas = page.getCanvas();
+                    canvas.drawColor(Color.WHITE);
+                    canvas.save();
+
+                    // 첫 페이지 전체는 A4 한 장에 맞추고, 상세기록 페이지는 기존 배율을 유지합니다.
+                    float pageScale = pageNumber == 1
+                        ? Math.min(scale, (float) pdfPageHeight / (float) clipHeight)
+                        : scale;
+                    float pageLeft = (pdfPageWidth - (pageWidthPx * pageScale)) / 2.0f;
+                    canvas.translate(pageLeft, 0);
+                    canvas.scale(pageScale, pageScale);
+                    canvas.clipRect(0, 0, pageWidthPx, clipHeight);
+                    canvas.translate(0, -offset);
+                    webView.draw(canvas);
+                    canvas.restore();
+                    document.finishPage(page);
+
+                    drawPdfPage(webView, document, output, contentHeight, detailRowEnds,
+                        pageEndOffset, pageHeightPx, pageNumber + 1,
+                        pageWidthPx, pageHeightPx, pdfPageWidth, pdfPageHeight,
+                        scale, call, callback);
+                } catch (Exception error) {
+                    try { document.close(); } catch (Exception ignored) { }
+                    output.delete();
+                    releasePrintView(webView);
+                    call.reject("PDF 페이지 " + pageNumber + "를 생성하지 못했습니다: " + error.getMessage());
+                }
+            }
+        });
     }
+
+    private List<Integer> parseBreakPoints(String values) {
+        List<Integer> points = new ArrayList<>();
+        if (values == null || values.trim().isEmpty()) return points;
+        for (String value : values.split(",")) {
+            try {
+                int point = Integer.parseInt(value.trim());
+                if (point > 0 && !points.contains(point)) points.add(point);
+            } catch (NumberFormatException ignored) { }
+        }
+        return points;
+    }
+
     private WebView createPrintWebView() {
         return createPrintWebView(false);
     }
