@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Combine, Move, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, Combine, Move, Pencil, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import {
     createDefaultVolumeCalendarGroups,
@@ -186,11 +186,11 @@ function VolumeCalendarSettingsView({
             .filter((key) => groupableKeys.has(key));
 
         if (!name) {
-            setNotice('그룹 이름을 입력해주세요.');
+            window.alert('그룹 이름을 입력해주세요.');
             return;
         }
         if (itemKeys.length === 0) {
-            setNotice('새 그룹에 넣을 항목을 하나 이상 선택해주세요.');
+            window.alert('새 그룹에 넣을 항목을 하나 이상 선택해주세요.');
             return;
         }
 
@@ -509,7 +509,6 @@ function VolumeCalendarSettingsView({
                 <button
                     type="button"
                     onClick={isCreatingGroup ? handleCreateGroup : handleSave}
-                    disabled={isCreatingGroup && (!newGroupName.trim() || newGroupItemKeys.length === 0)}
                     className={`flex shrink-0 items-center rounded-full px-4 py-2 font-bold shadow-md active:scale-95 ${isDarkMode ? 'bg-yellow-500 text-gray-900' : 'bg-yellow-400 text-yellow-900'}`}
                 >
                     <Check size={18} className="mr-1" /> {isCreatingGroup ? '그룹 만들기' : '저장'}
@@ -597,25 +596,45 @@ function VolumeCalendarSettingsView({
                                                             {group.itemKeys.map(getItemName).join(' · ')}
                                                         </span>
                                                     </button>
-                                                    <button
-                                                        type="button"
-                                                        onPointerDown={(event) => event.stopPropagation()}
-                                                        onClick={(event) => { event.stopPropagation(); handleMoveButtonClick(index); }}
-                                                        aria-label={`${group.name} 이동`}
-                                                        className={`mt-auto flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
-                                                            isSelected
-                                                                ? (isDarkMode ? 'bg-amber-400 text-gray-900' : 'bg-amber-500 text-white')
-                                                                : (isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-700')
-                                                        }`}
-                                                    >
-                                                        <Move size={11} /> {
-                                                            selectedSlot === null
-                                                                ? '이동'
-                                                                : isSelected
-                                                                    ? '취소'
-                                                                    : '여기에 놓기'
-                                                        }
-                                                    </button>
+                                                    <div className="mt-auto flex w-full gap-1">
+                                                        <button
+                                                            type="button"
+                                                            onPointerDown={(event) => event.stopPropagation()}
+                                                            onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                setSelectedSlot(null);
+                                                                setEditingGroupId(group.id);
+                                                                setNotice('');
+                                                            }}
+                                                            aria-label={`${group.name} 수정`}
+                                                            className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 py-1 text-[10px] font-bold ${
+                                                                isDarkMode
+                                                                    ? 'bg-blue-900/60 text-blue-200'
+                                                                    : 'bg-blue-100 text-blue-800'
+                                                            }`}
+                                                        >
+                                                            <Pencil size={11} /> 수정
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onPointerDown={(event) => event.stopPropagation()}
+                                                            onClick={(event) => { event.stopPropagation(); handleMoveButtonClick(index); }}
+                                                            aria-label={`${group.name} 이동`}
+                                                            className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 py-1 text-[10px] font-bold transition-colors ${
+                                                                isSelected
+                                                                    ? (isDarkMode ? 'bg-amber-400 text-gray-900' : 'bg-amber-500 text-white')
+                                                                    : (isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-700')
+                                                            }`}
+                                                        >
+                                                            <Move size={11} /> {
+                                                                selectedSlot === null
+                                                                    ? '이동'
+                                                                    : isSelected
+                                                                        ? '취소'
+                                                                        : '놓기'
+                                                            }
+                                                        </button>
+                                                    </div>
                                                 </>
                                             ) : (
                                                 <span className={`text-[10px] font-bold ${mutedClass}`}>빈 칸</span>
