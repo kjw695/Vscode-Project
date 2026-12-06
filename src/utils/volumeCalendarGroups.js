@@ -118,122 +118,82 @@ export function createDefaultVolumeCalendarGroups(incomeConfig = [], legacyDispl
     return normalizeVolumeCalendarGroups(selectedGroups, incomeConfig);
 }
 
+
 /**
- * 현재 달력 정산기간에 실제 입력된 수량을 기준으로 상위 4개 물량 항목을 반환합니다.
- * 프레시백의 가격별 키와 과거 호환 키는 하나의 항목으로 합산합니다.
+ * 한 날짜의 물량 breakdown에서 실제 입력 수량 상위 4개 항목을 계산합니다.
+ * 날짜별로 독립 계산하며, 프레시백 가격별 키와 과거 호환 수량은 한 항목으로 합칩니다.
  */
-export function getTopVolumeCalendarItemGroups(
-    entries = [],
-    incomeConfig = [],
-    currentCalendarDate = new Date(),
-    monthlyStartDay = 1,
-    monthlyEndDay = 31
-) {
-    const options = createVolumeCalendarItemGroups(incomeConfig);
-    if (options.length === 0) return [];
+export function getDailyTopVolumeCalendarGroups(volumeBreakdown = {}, incomeConfig = []) {
+    if (!volumeBreakdown || typeof volumeBreakdown !== 'object') return [];
 
-    const anchorDate = currentCalendarDate instanceof Date &&
-        !Number.isNaN(currentCalendarDate.getTime())
-        ? currentCalendarDate
-        : new Date(currentCalendarDate || Date.now());
-
-    if (Number.isNaN(anchorDate.getTime())) return [];
-
-    const year = anchorDate.getFullYear();
-    const month = anchorDate.getMonth();
-    const startDay = Math.max(1, Math.min(31, Number(monthlyStartDay) || 1));
-    const endDay = Math.max(1, Math.min(31, Number(monthlyEndDay) || 31));
-
-    const periodStart = startDay > endDay
-        ? new Date(year, month - 1, startDay)
-        : new Date(year, month, startDay);
-    const periodEnd = startDay > endDay
-        ? new Date(year, month, endDay)
-        : new Date(year, month, endDay);
-
-    const toDateKey = (date) => (
-        String(date.getFullYear()).padStart(4, '0') + '-' +
-        String(date.getMonth() + 1).padStart(2, '0') + '-' +
-        String(date.getDate()).padStart(2, '0')
+    const configByKey = new Map(
+        (Array.isArray(incomeConfig) ? incomeConfig : [])
+            .filter((item) => item?.key)
+            .map((item) => [String(item.key), item])
     );
+    const groupedItems = new Map();
 
-    const startKey = toDateKey(periodStart);
-    const endKey = toDateKey(periodEnd);
-    const groupByKey = new Map();
-    const totals = new Map();
-
-    options.forEach((group) => {
-        totals.set(group.name, 0);
-        group.itemKeys.forEach((key) => groupByKey.set(key, group));
-    });
-
-    const freshBagGroup = options.find((group) => (
-        group.itemKeys.some((key) => String(key).startsWith('freshBagCount'))
-    ));
-
-    if (freshBagGroup) {
-        groupByKey.set('freshBagCount', freshBagGroup);
-        groupByKey.set('freshBagCountLegacy', freshBagGroup);
-    }
-
-    const addCount = (key, rawCount) => {
+    Object.entries(volumeBreakdown).forEach(([rawKey, rawCount], originalIndex) => {
+        const key = String(rawKey || '').trim();
         const count = Number(rawCount) || 0;
-        if (count <= 0) return;
-
-        const normalizedKey = String(key || '');
-        const group = groupByKey.get(normalizedKey) || (
-            normalizedKey.startsWith('freshBagCount') ? freshBagGroup : null
-        );
-
-        if (group) {
-            totals.set(group.name, (totals.get(group.name) || 0) + count);
-        }
-    };
-
-    (Array.isArray(entries) ? entries : []).forEach((entry) => {
         if (
-            entry?.type !== 'income' ||
-            !entry.date ||
-            String(entry.date).slice(0, 10) < startKey ||
-            String(entry.date).slice(0, 10) > endKey
-        ) {
-            return;
-        }
+            !key ||
+            key === 'freshBagCount' ||
+            key === 'dayOff' ||
+            key === '휴무' ||
+            count <= 0
+        ) return;
 
-        if (Array.isArray(entry.customItems) && entry.customItems.length > 0) {
-            entry.customItems.forEach((item) => {
-                if (item?.type === 'expense') return;
-                addCount(item?.key, item?.count);
+        const configItem = configByKey.get(key);
+        if (configItem?.isLegacyCompatibilityOnly === true) return;
+
+        const isFreshBagItem = key.startsWith('freshBagCount');
+        const name = isFreshBagItem
+            ? '프레시백'
+            : String(configItem?.label || FALLBACK_LABELS[key] || key).trim() || key;
+
+        if (!groupedItems.has(name)) {
+            groupedItems.set(name, {
+                id: 'volume-item-' + key,
+                name,
+                shortLabel: name.slice(0, 1),
+                itemKeys: [],
+                originalIndex
             });
-            return;
         }
 
-        (Array.isArray(incomeConfig) ? incomeConfig : []).forEach((item) => {
-            if (!item?.key) return;
-            addCount(item.key, entry[item.key]);
-        });
-
-        // 설정에서 제거된 기본 항목의 구형 직접 입력 필드도 호환 집계합니다.
-        const configuredKeys = new Set(
-            (Array.isArray(incomeConfig) ? incomeConfig : [])
-                .map((item) => String(item?.key || ''))
-        );
-        ['deliveryCount', 'deliveryInterruptionAmount', 'returnCount', 'freshBagCount'].forEach((key) => {
-            if (!configuredKeys.has(key)) addCount(key, entry[key]);
-        });
+        const group = groupedItems.get(name);
+        if (!group.itemKeys.includes(key)) group.itemKeys.push(key);
     });
 
-    return options
-        .map((group, index) => ({
+    return Array.from(groupedItems.values())
+        .map((group) => ({
             ...group,
-            count: totals.get(group.name) || 0,
-            originalIndex: index
+            count: getVolumeCalendarGroupCount(volumeBreakdown, group)
         }))
         .filter((group) => group.count > 0)
         .sort((a, b) => (
             b.count - a.count || a.originalIndex - b.originalIndex
         ))
         .slice(0, MAX_VOLUME_CALENDAR_GROUPS)
-        .map(({ count, originalIndex, ...group }) => group);
+        .map(({ originalIndex, ...group }) => group);
 }
 
+/**
+ * 선택한 항목 그룹의 해당 날짜 수량을 계산합니다.
+ * 프레시백의 구형 미분류 수량은 가격별 항목과 중복되지 않게 한 번만 더합니다.
+ */
+export function getVolumeCalendarGroupCount(volumeBreakdown = {}, group = {}) {
+    const itemKeys = Array.isArray(group?.itemKeys) ? group.itemKeys : [];
+    const includesFreshBag = itemKeys.some((key) => String(key).startsWith('freshBagCount'));
+
+    const configuredCount = itemKeys.reduce((total, rawKey) => {
+        const key = String(rawKey || '');
+        if (key === 'freshBagCount' || key === 'freshBagCountLegacy') return total;
+        return total + (Number(volumeBreakdown?.[key]) || 0);
+    }, 0);
+
+    return configuredCount + (
+        includesFreshBag ? (Number(volumeBreakdown?.freshBagCountLegacy) || 0) : 0
+    );
+}

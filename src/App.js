@@ -131,6 +131,19 @@ const DEFAULT_HOME_CALENDAR_VOLUME_ITEMS = {
     freshBagCount: true
 };
 
+const resolveHomeCalendarVolumeDisplayMode = (settings = {}) => {
+    if (settings.homeCalendarVolumeDisplayMode === 'fixed') return 'fixed';
+    if (settings.homeCalendarVolumeDisplayMode === 'dailyTop4') return 'dailyTop4';
+
+    const hasSavedFixedGroups = Array.isArray(settings.homeCalendarVolumeGroups) &&
+        settings.homeCalendarVolumeGroups.length > 0;
+    const hasLegacyHiddenItems = Object.values(settings.homeCalendarVolumeItems || {})
+        .some((isVisible) => isVisible === false);
+
+    // 이전 버전에서 고객이 직접 숨기거나 고른 설정은 고정 표시로 보존합니다.
+    return hasSavedFixedGroups || hasLegacyHiddenItems ? 'fixed' : 'dailyTop4';
+};
+
 
 function AppContent() {
     useMigrationOnLogin();
@@ -335,6 +348,15 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
         } catch (error) {
             console.warn('홈 달력 물량 항목 설정을 읽지 못했습니다:', error);
             return DEFAULT_HOME_CALENDAR_VOLUME_ITEMS;
+        }
+    });
+    const [homeCalendarVolumeDisplayMode, setHomeCalendarVolumeDisplayMode] = useState(() => {
+        try {
+            const settings = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user?.id)) || '{}');
+            return resolveHomeCalendarVolumeDisplayMode(settings);
+        } catch (error) {
+            console.warn('홈 달력 물량 표시 방식을 읽지 못했습니다:', error);
+            return 'dailyTop4';
         }
     });
     const [homeCalendarVolumeGroups, setHomeCalendarVolumeGroups] = useState(() => {
@@ -607,6 +629,7 @@ useEffect(() => {
                 ...DEFAULT_HOME_CALENDAR_VOLUME_ITEMS,
                 ...(settings.homeCalendarVolumeItems || {})
             });
+            setHomeCalendarVolumeDisplayMode(resolveHomeCalendarVolumeDisplayMode(settings));
             setHomeCalendarVolumeGroups(
                 Array.isArray(settings.homeCalendarVolumeGroups)
                     ? normalizeVolumeCalendarGroups(settings.homeCalendarVolumeGroups, normalizedIncomeConfig)
@@ -2000,6 +2023,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 homeCalendarDesign={homeCalendarDesign}
                                 homeCalendarVolumeItems={homeCalendarVolumeItems}
                                 homeCalendarVolumeGroups={homeCalendarVolumeGroups}
+                                homeCalendarVolumeDisplayMode={homeCalendarVolumeDisplayMode}
                                 homeSummaryLayout={homeSummaryLayout}
                                 incomeConfig={incomeConfig}
                             />
@@ -2177,6 +2201,8 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             onMonthChange={handleMonthChange}
             onToday={handleTodayClick}
             homeCalendarVolumeGroups={homeCalendarVolumeGroups}
+            homeCalendarVolumeDisplayMode={homeCalendarVolumeDisplayMode}
+            incomeConfig={incomeConfig}
             averageDailyVolume={averageDailyVolumeForCalendar}
             registerBackHandler={registerDayOffBackHandler}
     />
@@ -2215,15 +2241,21 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         isDarkMode={isDarkMode}
         onBack={() => setMoreSubView('main')}
         volumeGroups={homeCalendarVolumeGroups}
+        displayMode={homeCalendarVolumeDisplayMode}
         incomeConfig={incomeConfig}
-        entries={entries}
-        currentCalendarDate={currentCalendarDate}
-        monthlyStartDay={monthlyStartDay}
-        monthlyEndDay={monthlyEndDay}
-        onSave={(newVolumeGroups) => {
-            const nextVolumeGroups = normalizeVolumeCalendarGroups(newVolumeGroups, incomeConfig);
+        onSave={({ displayMode, groups }) => {
+            const nextDisplayMode = displayMode === 'fixed' ? 'fixed' : 'dailyTop4';
+            const nextVolumeGroups = normalizeVolumeCalendarGroups(groups, incomeConfig);
+            if (nextDisplayMode === 'fixed' && nextVolumeGroups.length === 0) {
+                showToast('고정 표시 항목을 1개 이상 선택해주세요.');
+                return;
+            }
+            setHomeCalendarVolumeDisplayMode(nextDisplayMode);
             setHomeCalendarVolumeGroups(nextVolumeGroups);
-            saveSettingsToLocal({ homeCalendarVolumeGroups: nextVolumeGroups });
+            saveSettingsToLocal({
+                homeCalendarVolumeDisplayMode: nextDisplayMode,
+                homeCalendarVolumeGroups: nextVolumeGroups
+            });
             showToast("달력 물량 표시 설정이 저장되었습니다."); triggerHaptic('light');
         }}
     />
@@ -2520,6 +2552,8 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 onMonthChange={handleMonthChange}
                 onToday={handleTodayClick}
                 homeCalendarVolumeGroups={homeCalendarVolumeGroups}
+                homeCalendarVolumeDisplayMode={homeCalendarVolumeDisplayMode}
+                incomeConfig={incomeConfig}
                 averageDailyVolume={averageDailyVolumeForCalendar}
                 registerBackHandler={registerDayOffBackHandler}
             /> 

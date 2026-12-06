@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { calculateData } from '../utils/calculator';
 import { getAverageVolumeColorClass, getSelectedVolume } from '../utils/volumeAverage';
+import { getDailyTopVolumeCalendarGroups, getVolumeCalendarGroupCount } from '../utils/volumeCalendarGroups';
 import GoalProgressBar from './GoalProgressBar';
 import { useWeather } from '../hooks/useWeather';
 import DailyInspectionCard from './dailyInspection/DailyInspectionCard';
@@ -139,6 +140,7 @@ const BluecoinsDailySummaryPreview = ({
     resetToTodayKey = 0,
     homeCalendarDesign = 'current',
     homeCalendarVolumeGroups = [],
+    homeCalendarVolumeDisplayMode = 'dailyTop4',
     homeSummaryLayout = null,
     incomeConfig = [],
     showEstimatedSalary = false,
@@ -1085,6 +1087,9 @@ const BluecoinsDailySummaryPreview = ({
                             dayInfo?.volume,
                             averageDailyVolumeExact
                         );
+                        const dailyVolumeGroups = homeCalendarVolumeDisplayMode === 'fixed'
+                            ? homeCalendarVolumeGroups
+                            : getDailyTopVolumeCalendarGroups(dayInfo?.volumeBreakdown, incomeConfig);
 
                         return (
                             <button
@@ -1161,13 +1166,9 @@ const BluecoinsDailySummaryPreview = ({
                                             ? 'flex w-full flex-col items-center gap-y-0'
                                             : 'grid w-full grid-cols-2 gap-x-0.5 gap-y-0'
                                         }>
-                                            {isCurrentMonth && homeCalendarVolumeGroups.map((group) => {
-                                                const itemKeys = (Array.isArray(group.itemKeys) ? group.itemKeys : [])
-                                                    .filter((key) => key !== 'freshBagCountLegacy');
-                                                const amount = itemKeys.reduce(
-                                                    (total, key) => total + (Number(dayInfo?.volumeBreakdown?.[key]) || 0),
-                                                    0
-                                                );
+                                            {isCurrentMonth && dailyVolumeGroups.map((group) => {
+                                                const itemKeys = Array.isArray(group.itemKeys) ? group.itemKeys : [];
+                                                const amount = getVolumeCalendarGroupCount(dayInfo?.volumeBreakdown, group);
                                                 if (amount <= 0) return null;
                                                 const label = String(group.name || itemKeys[0] || '물량');
                                                 const shortLabel = String(group.shortLabel || label.slice(0, 1));
@@ -1179,13 +1180,6 @@ const BluecoinsDailySummaryPreview = ({
                                                     >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                                 );
                                             })}
-                                            {isCurrentMonth && Number(dayInfo?.volumeBreakdown?.freshBagCountLegacy) > 0 && (
-                                                <span
-                                                    key="freshBagCountLegacy"
-                                                    className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
-                                                    title={'단가를 확인할 수 없는 과거 프레시백 ' + Number(dayInfo.volumeBreakdown.freshBagCountLegacy) + '건'}
-                                                >{homeCalendarDesign === 'classic' ? '프미' : '프레시백(단가 미확인)'} {Number(dayInfo.volumeBreakdown.freshBagCountLegacy)}</span>
-                                            )}
                                         </div>
                                     )}
                                 </div>

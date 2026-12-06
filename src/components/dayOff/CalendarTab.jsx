@@ -23,6 +23,7 @@ import {
 } from '../../services/organizationScheduleService';
 import Holidays from 'date-holidays';
 import { getAverageVolumeColorClass } from '../../utils/volumeAverage';
+import { getDailyTopVolumeCalendarGroups, getVolumeCalendarGroupCount } from '../../utils/volumeCalendarGroups';
 
 const getUserCountryCode = () => {
     try {
@@ -66,7 +67,8 @@ export default function CalendarTab({
     teamId, currentUser, homeCalendarDesign = 'current',
     currentCalendarDate, homeCalendarDays = [], calendarMode = 'money',
     onToggleCalendarMode, onMonthChange, onToday,
-    homeCalendarVolumeGroups = [], averageDailyVolume = 0,
+    homeCalendarVolumeGroups = [], homeCalendarVolumeDisplayMode = 'dailyTop4',
+    incomeConfig = [], averageDailyVolume = 0,
     onNavigateToExchange, refreshKey, registerBackHandler
 }) {
     const { entries, saveEntry, deleteEntry } = useDelivery();
@@ -780,7 +782,6 @@ export default function CalendarTab({
         const isDisplayedDayOff = teamId
             ? (homeDayInfo ? Boolean(homeDayInfo.isDayOff) : dayStatus === 'off')
             : isSelected;
-        const unclassifiedFreshBagCount = Number(homeDayInfo?.volumeBreakdown?.freshBagCountLegacy) || 0;
         const allVolumeTotal = Object.entries(homeDayInfo?.volumeBreakdown || {}).reduce(
             (total, [key, value]) => (
                 key === 'freshBagCount' ? total : total + (Number(value) || 0)
@@ -792,6 +793,9 @@ export default function CalendarTab({
             homeDayInfo?.volume,
             averageDailyVolume
         );
+        const dailyVolumeGroups = homeCalendarVolumeDisplayMode === 'fixed'
+            ? homeCalendarVolumeGroups
+            : getDailyTopVolumeCalendarGroups(homeDayInfo?.volumeBreakdown, incomeConfig);
         const cellBackgroundClass = isActionSelected
             ? (isDarkMode ? 'bg-blue-900/40 ring-1 ring-inset ring-blue-500' : 'bg-blue-50 ring-1 ring-inset ring-blue-500')
             : isToday
@@ -904,15 +908,9 @@ export default function CalendarTab({
                             ? 'flex w-full flex-col items-center gap-y-0'
                             : 'grid w-full grid-cols-2 gap-x-0.5 gap-y-0'
                         }>
-                            {inPeriod && (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : []).map((group) => {
-                                const itemKeys = (Array.isArray(group.itemKeys) ? group.itemKeys : [])
-                                    .filter((key) => key !== 'freshBagCountLegacy');
-                                const itemAmount = itemKeys.reduce(
-                                    (total, key) => total + (Number(homeDayInfo?.volumeBreakdown?.[key]) || 0),
-                                    0
-                                );
-                                const includesFreshBag = itemKeys.some((key) => String(key).startsWith('freshBagCount'));
-                                const amount = itemAmount + (includesFreshBag ? unclassifiedFreshBagCount : 0);
+                            {inPeriod && (Array.isArray(dailyVolumeGroups) ? dailyVolumeGroups : []).map((group) => {
+                                const itemKeys = Array.isArray(group.itemKeys) ? group.itemKeys : [];
+                                const amount = getVolumeCalendarGroupCount(homeDayInfo?.volumeBreakdown, group);
                                 if (amount <= 0) return null;
                                 const label = String(group.name || itemKeys[0] || '물량');
                                 const shortLabel = String(group.shortLabel || label.slice(0, 1));
@@ -920,7 +918,7 @@ export default function CalendarTab({
                                     <span
                                         key={group.id || itemKeys.join('-')}
                                         className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
-                                        title={label + ' ' + amount + '건' + (includesFreshBag && unclassifiedFreshBagCount > 0 ? ' (과거 단가 미확인 포함)' : '')}
+                                        title={label + ' ' + amount + '건'}
                                     >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                 );
                             })}
