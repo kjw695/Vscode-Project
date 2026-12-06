@@ -341,7 +341,10 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
         try {
             const settings = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user?.id)) || '{}');
             return Array.isArray(settings.homeCalendarVolumeGroups)
-                ? normalizeVolumeCalendarGroups(settings.homeCalendarVolumeGroups)
+                ? normalizeVolumeCalendarGroups(
+                    settings.homeCalendarVolumeGroups,
+                    settings.incomeConfig || createDefaultIncomeConfig(true)
+                )
                 : createDefaultVolumeCalendarGroups(
                     settings.incomeConfig || createDefaultIncomeConfig(true),
                     settings.homeCalendarVolumeItems || DEFAULT_HOME_CALENDAR_VOLUME_ITEMS
@@ -606,7 +609,7 @@ useEffect(() => {
             });
             setHomeCalendarVolumeGroups(
                 Array.isArray(settings.homeCalendarVolumeGroups)
-                    ? normalizeVolumeCalendarGroups(settings.homeCalendarVolumeGroups)
+                    ? normalizeVolumeCalendarGroups(settings.homeCalendarVolumeGroups, normalizedIncomeConfig)
                     : createDefaultVolumeCalendarGroups(
                         normalizedIncomeConfig,
                         settings.homeCalendarVolumeItems || DEFAULT_HOME_CALENDAR_VOLUME_ITEMS
@@ -1719,19 +1722,14 @@ const handleTodayClick = () => {
                 ? Number(dayInfo.volumeBreakdown?.[metric.key] || 0)
                 : 0);
         }, 0);
-        // 홈 달력에서만 사용자가 구성한 그룹 기준으로 합계를 별도 계산합니다.
-        const groupedVolumeTotal = homeCalendarVolumeGroups.reduce((total, group) => {
-            const groupTotal = (Array.isArray(group.itemKeys) ? group.itemKeys : [])
-                .filter((key) => key !== 'freshBagCountLegacy')
-                .reduce(
-                    (sum, key) => sum + (Number(dayInfo.volumeBreakdown?.[key]) || 0),
-                    0
-                );
-            return total + groupTotal;
-        }, 0);
-        // 단가 미확인 과거 프레시백은 가격별 그룹과 분리하되 전체 물량에는 포함합니다.
-        const homeCalendarVolumeGroupTotal = groupedVolumeTotal +
-            (Number(dayInfo.volumeBreakdown?.freshBagCountLegacy) || 0);
+        // 금액 달력의 전체 건수는 표시 항목 선택과 무관하게 모든 물량 항목을 합산합니다.
+        // freshBagCount는 가격별 프레시백 건수의 합계 별칭이므로 중복 합산하지 않습니다.
+        const homeCalendarVolumeGroupTotal = Object.entries(dayInfo.volumeBreakdown || {}).reduce(
+            (total, [key, value]) => (
+                key === 'freshBagCount' ? total : total + (Number(value) || 0)
+            ),
+            0
+        );
 
         return {
             ...dayInfo,
@@ -2218,7 +2216,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         volumeGroups={homeCalendarVolumeGroups}
         incomeConfig={incomeConfig}
         onSave={(newVolumeGroups) => {
-            const nextVolumeGroups = normalizeVolumeCalendarGroups(newVolumeGroups);
+            const nextVolumeGroups = normalizeVolumeCalendarGroups(newVolumeGroups, incomeConfig);
             setHomeCalendarVolumeGroups(nextVolumeGroups);
             saveSettingsToLocal({ homeCalendarVolumeGroups: nextVolumeGroups });
             showToast("물량 달력 그룹 설정이 저장되었습니다."); triggerHaptic('light');
