@@ -81,6 +81,15 @@ describe('dailyInspectionCloudService profile identity sync', () => {
     });
   });
 
+  test('rejects an invalid expected server version before calling the RPC', async () => {
+    await expect(saveDailyInspectionProfileIdentityToServer({
+      ...identity,
+      expectedUpdatedAt: 'not-a-timestamp'
+    })).rejects.toThrow('내 정보의 서버 기준 버전이 올바르지 않습니다.');
+
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
   test('propagates profile sync errors so the local retry queue is retained', async () => {
     supabase.rpc.mockResolvedValue({
       data: null,
