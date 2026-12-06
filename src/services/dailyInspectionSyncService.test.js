@@ -127,6 +127,6 @@ describe('dailyInspectionSyncService', () => {
 
         expect(saveDailyInspectionSignatureToServer).toHaveBeenCalledTimes(1);
         expect(saveDailyInspectionRecordToServer).toHaveBeenCalledTimes(1);
-        expect(waitForDailyInspectionSync(userId, userId)).resolves.toBeUndefined();
+        await expect(waitForDailyInspectionSync(userId, userId)).resolves.toBeUndefined();
     });
 });
