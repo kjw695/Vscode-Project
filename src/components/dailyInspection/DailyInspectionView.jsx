@@ -464,6 +464,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    expectedUpdatedAt:profileIdentityUpdatedAtRef.current,
    queueId:createProfileIdentityQueueId()
   };
+  let profileIdentityQueued=false;
   try{
    const payload={
     answers:Object.fromEntries(ALL_ITEMS.map(item=>[item.id,answers[item.id]])),actionNotes:badItems.length>0?actionNotes.trim():'',transportCompanyName:normalizedCompanyName,driverName:normalizedName,vehicleNumber:normalizedVehicle,
@@ -476,9 +477,12 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    try{saveSavedTransportCompanyName(userId,normalizedCompanyName);}catch(storageError){
     console.warn('[DailyInspection] 운송사업자명 캐시 저장 실패:',storageError);
    }
-   if(authUser?.id&&isCurrentInspectionDate&&!savePendingDailyInspectionProfileIdentity(userId,profileIdentity)){
-    console.warn('[DailyInspection] 내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
-    setProfileSaveError('내 정보 동기화 대기 정보를 저장하지 못했습니다. 인터넷 연결 상태를 확인해주세요.');
+   if(authUser?.id&&isCurrentInspectionDate){
+    profileIdentityQueued=savePendingDailyInspectionProfileIdentity(userId,profileIdentity);
+    if(!profileIdentityQueued){
+     console.warn('[DailyInspection] 내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
+     setProfileSaveError('내 정보 동기화 대기 정보를 저장하지 못했습니다. 인터넷 연결 상태를 확인해주세요.');
+    }
    }
 
    // 네트워크 대기나 이전 기록 동기화보다 현재 점검표의 기기 저장을 우선합니다.
@@ -578,7 +582,9 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
      }
     }catch(profileError){
      console.warn('[DailyInspection] 내정보 자동 동기화를 대기열에 보관합니다.',profileError);
-     setProfileSaveError('내 정보는 인터넷 연결 후 자동으로 다시 동기화됩니다. 점검 기록은 별도로 저장되었습니다.');
+     setProfileSaveError(profileIdentityQueued
+      ? '내 정보는 인터넷 연결 후 자동으로 다시 동기화됩니다. 점검 기록은 별도로 저장되었습니다.'
+      : '점검 기록은 저장했지만 내 정보 서버 반영에 실패했고, 재시도 대기 정보도 기기에 저장하지 못했습니다. 인터넷 연결 후 내 정보를 다시 저장해주세요.');
     }finally{
      setIsSavingProfile(false);
     }
