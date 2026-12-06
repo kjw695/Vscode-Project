@@ -68,6 +68,12 @@ const formatTimestamp=(value)=>{
  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 };
 
+const createProfileIdentityQueueId=()=>(
+ typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'
+  ?crypto.randomUUID()
+  :`profile-identity-${Date.now()}-${Math.random().toString(36).slice(2)}`
+);
+
 const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,scheduleStatus='work',reminderOffDates=[]})=>{
  const [answers,setAnswers]=useState({});
  const [actionNotes,setActionNotes]=useState('');
@@ -108,12 +114,31 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  const refreshRecordsRef=useRef(null);
  const refreshRequestIdRef=useRef(0);
  const formTouchedRef=useRef(false);
+ const profileIdentityUpdatedAtRef=useRef(profile?.daily_inspection_identity_updated_at??null);
  const markFormTouched=()=>{formTouchedRef.current=true;};
  const {user:authUser,refreshProfile}=useAuth();
  const isCurrentInspectionDate=String(date||'').slice(0,10)===getDeviceDateKey();
 
+ const applyFreshProfileIdentity=(freshProfile)=>{
+  if(!freshProfile)return;
+  profileIdentityUpdatedAtRef.current=freshProfile.daily_inspection_identity_updated_at??null;
+  const freshName=freshProfile.full_name||freshProfile.display_name||'';
+  const freshVehicle=freshProfile.vehicle_number||'';
+  const freshCompany=freshProfile.transport_company_name||'';
+  setDriverName(freshName);
+  setVehicleNumber(freshVehicle);
+  setTransportCompanyName(freshCompany);
+  try{
+   saveSavedDriverIdentity(userId,{driverName:freshName,vehicleNumber:freshVehicle});
+   saveSavedTransportCompanyName(userId,freshCompany);
+  }catch(storageError){
+   console.warn('[DailyInspection] 최신 계정 정보의 기기 캐시 갱신 실패:',storageError);
+  }
+ };
+
  useEffect(()=>{
   if(!formTouchedRef.current){
+   profileIdentityUpdatedAtRef.current=profile?.daily_inspection_identity_updated_at??null;
    const cachedIdentity=readSavedDriverIdentity(userId);
    const historicalRecord=String(date||'').slice(0,10)!==getDeviceDateKey()
     ? readDailyInspectionRecord(userId,date)
@@ -137,7 +162,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    }
   }
   setProfileSaveMessage('');setProfileSaveError('');
- },[userId,date,profile?.full_name,profile?.display_name,profile?.vehicle_number,profile?.transport_company_name]);
+ },[userId,date,profile?.full_name,profile?.display_name,profile?.vehicle_number,profile?.transport_company_name,profile?.daily_inspection_identity_updated_at]);
 
  const syncPendingLocalRecords = () => {
   if (!authUser?.id || savingRecordRef.current) return Promise.resolve();
@@ -178,6 +203,9 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
     // 다른 기기에서 변경한 계정 기본 정보도 화면 복귀 시 서버에서 다시 읽습니다.
     try{
      currentProfile=await refreshProfile()||currentProfile;
+     if(!formTouchedRef.current){
+      profileIdentityUpdatedAtRef.current=currentProfile?.daily_inspection_identity_updated_at??null;
+     }
     }catch(profileError){
      console.warn('[DailyInspection] 계정 기본 정보 조회 실패. 기존 프로필 정보를 유지합니다.',profileError);
     }
@@ -381,7 +409,8 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    fullName:driverName.trim(),
    transportCompanyName:transportCompanyName.trim(),
    vehicleNumber:vehicleNumber.trim(),
-   updatedAt:new Date().toISOString()
+   expectedUpdatedAt:profileIdentityUpdatedAtRef.current,
+   queueId:createProfileIdentityQueueId()
   };
   if(!identity.fullName||!identity.transportCompanyName||!identity.vehicleNumber){
    setProfileSaveError('운전자명, 운송사업자명, 차량번호를 모두 입력해주세요.');
@@ -395,11 +424,21 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
     throw new Error('내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
    }
    const result=await saveDailyInspectionProfileIdentityToServer(identity);
-   clearPendingDailyInspectionProfileIdentity(userId,identity.updatedAt);
-   await refreshProfile();
+   clearPendingDailyInspectionProfileIdentity(userId,identity.queueId);
+   let freshProfile=null;
+   try{
+    freshProfile=await refreshProfile();
+   }catch(refreshError){
+    console.warn('[DailyInspection] 내 정보 저장 후 최신 프로필을 다시 읽지 못했습니다.',refreshError);
+   }
+   if(freshProfile)applyFreshProfileIdentity(freshProfile);
+   formTouchedRef.current=false;
    setProfileSaveMessage(result.stale
-    ? '다른 기기에서 더 최근에 저장한 내 정보가 유지되었습니다.'
+    ? '다른 기기에서 먼저 변경한 내 정보가 유지되어 최신 정보를 불러왔습니다.'
     : '운전자명, 운송사업자명, 차량번호가 내 정보에 저장되었습니다.');
+   if(!freshProfile){
+    setProfileSaveError('서버 반영은 완료했지만 최신 프로필을 다시 불러오지 못했습니다. 화면을 다시 열어 확인해주세요.');
+   }
   }catch(error){
    console.error('[DailyInspection] 내정보 저장 실패:',error);
    setProfileSaveError('내 정보 서버 반영을 대기 중입니다. 인터넷 연결 후 자동으로 다시 시도합니다.');
@@ -418,7 +457,8 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    fullName:normalizedName,
    transportCompanyName:normalizedCompanyName,
    vehicleNumber:normalizedVehicle,
-   updatedAt:new Date().toISOString()
+   expectedUpdatedAt:profileIdentityUpdatedAtRef.current,
+   queueId:createProfileIdentityQueueId()
   };
   try{
    const payload={
@@ -517,12 +557,21 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
     setIsSavingProfile(true);
     try{
      const profileSyncResult=await saveDailyInspectionProfileIdentityToServer(profileIdentity);
-     clearPendingDailyInspectionProfileIdentity(userId,profileIdentity.updatedAt);
-     await refreshProfile();
+     clearPendingDailyInspectionProfileIdentity(userId,profileIdentity.queueId);
+     let freshProfile=null;
+     try{
+      freshProfile=await refreshProfile();
+     }catch(refreshError){
+      console.warn('[DailyInspection] 점검표 저장 후 최신 프로필을 다시 읽지 못했습니다.',refreshError);
+     }
+     if(freshProfile)applyFreshProfileIdentity(freshProfile);
      setProfileSaveMessage(profileSyncResult.stale
-      ? '다른 기기에서 더 최근에 저장한 내 정보가 유지되었습니다.'
+      ? '다른 기기에서 먼저 변경한 내 정보가 유지되어 최신 정보를 불러왔습니다.'
       : '운전자명, 운송사업자명, 차량번호가 내 정보에 자동 반영되었습니다.');
      setProfileSaveError('');
+     if(!freshProfile){
+      setProfileSaveError('서버 반영은 완료했지만 최신 프로필을 다시 불러오지 못했습니다. 화면을 다시 열어 확인해주세요.');
+     }
     }catch(profileError){
      console.warn('[DailyInspection] 내정보 자동 동기화를 대기열에 보관합니다.',profileError);
      setProfileSaveError('내 정보는 인터넷 연결 후 자동으로 다시 동기화됩니다. 점검 기록은 별도로 저장되었습니다.');
