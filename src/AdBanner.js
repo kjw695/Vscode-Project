@@ -21,6 +21,26 @@ const setFallbackTopBannerInset = () => {
     setTopBannerInset('calc(max(env(safe-area-inset-top, 0px), 28px) + 50px)');
 };
 
+const getAndroidTopSafeAreaInset = () => {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) {
+        return 0;
+    }
+
+    const safeAreaProbe = document.createElement('div');
+    safeAreaProbe.style.cssText = [
+        'position:fixed',
+        'visibility:hidden',
+        'pointer-events:none',
+        'padding-top:env(safe-area-inset-top, 0px)'
+    ].join(';');
+
+    document.body.appendChild(safeAreaProbe);
+    const topInset = Number.parseFloat(window.getComputedStyle(safeAreaProbe).paddingTop);
+    safeAreaProbe.remove();
+
+    return Number.isFinite(topInset) ? Math.max(0, Math.ceil(topInset)) : 0;
+};
+
 const setMeasuredTopBannerInset = (height) => {
     const measuredHeight = Number(height);
     if (!Number.isFinite(measuredHeight) || measuredHeight <= 0) return;
@@ -146,7 +166,10 @@ const AdBanner = ({ isVisible, activeTab }) => {
                     adId,
                     adSize: BannerAdSize.ADAPTIVE_BANNER,
                     position: BannerAdPosition.TOP_CENTER,
-                    margin: 0,
+                    // Match the native banner's top edge to the status-bar safe area.
+                    // Android 15+ also applies this inset natively; the value is the same,
+                    // while earlier Android versions need the explicit margin here.
+                    margin: Capacitor.getPlatform() === 'android' ? getAndroidTopSafeAreaInset() : 0,
                     isTesting: false
                 });
 
