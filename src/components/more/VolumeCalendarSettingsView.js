@@ -234,21 +234,39 @@ function VolumeCalendarSettingsView({
         const group = localGroups.find((item) => item.id === groupId);
         if (!group || !group.itemKeys.includes(itemKey)) return;
 
-        // 분리는 새 그룹을 추가하지 않고, 현재 그룹에서 항목을 빼 미사용 목록으로 돌립니다.
-        // 따라서 이미 4개 그룹이 표시 중이어도 분리할 수 있습니다.
         const nextKeys = group.itemKeys.filter((key) => key !== itemKey);
+        const sourceGroupWillDisappear = nextKeys.length === 0;
+        const resultingGroupCount = localGroups.length - (sourceGroupWillDisappear ? 1 : 0) + 1;
+        const canCreateSeparateGroup = resultingGroupCount <= MAX_VOLUME_CALENDAR_GROUPS;
+        const separateName = getItemLabel(itemKey);
 
-        setLocalGroups((previous) => previous
+        const baseGroups = localGroups
             .map((item) => (
                 item.id === groupId ? { ...item, itemKeys: nextKeys } : item
             ))
-            .filter((item) => item.itemKeys.length > 0));
+            .filter((item) => item.itemKeys.length > 0);
 
-        if (nextKeys.length === 0) {
+        if (canCreateSeparateGroup) {
+            setLocalGroups([
+                ...baseGroups,
+                {
+                    id: 'volume-group-split-' + itemKey + '-' + Date.now(),
+                    name: separateName,
+                    shortLabel: separateName.slice(0, 1),
+                    itemKeys: [itemKey]
+                }
+            ]);
+            setNotice("'" + separateName + "' 항목을 별도 그룹으로 분리했습니다.");
+        } else {
+            // 4개 그룹이 이미 꽉 찬 경우에는 항목을 미사용 목록으로 돌려 분리 자체는 완료합니다.
+            setLocalGroups(baseGroups);
+            setNotice("'" + separateName + "' 항목을 기존 그룹에서 분리해 미사용 항목으로 옮겼습니다. 4개 그룹 제한 때문에 별도 그룹은 만들지 않았습니다.");
+        }
+
+        if (sourceGroupWillDisappear) {
             setEditingGroupId(null);
         }
         setNewMemberKey('');
-        setNotice("'" + getItemLabel(itemKey) + "' 항목을 그룹에서 분리했습니다. 배치 항목에서 다시 추가할 수 있습니다.");
     };
 
     const handleUngroupAll = (group) => {
