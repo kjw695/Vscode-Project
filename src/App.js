@@ -720,7 +720,7 @@ useEffect(() => {
             console.error('계정별 설정 로드 실패:', error);
         }
 
-        if (!user?.id) return undefined;
+        if (!user?.id || activeContentTab === 'dailyInspection') return undefined;
 
         const pendingSyncKey = `delivery_settings_pending_sync_${user.id}`;
 
@@ -1831,7 +1831,7 @@ const handleTodayClick = () => {
             window.clearInterval(retryInterval);
             if (appStateListener) appStateListener.remove();
         };
-    }, [user?.id]);
+    }, [user?.id, activeContentTab]);
 
     const dailyInspectionScheduleStatus = useMemo(() => {
         const personalIsDayOff = (Array.isArray(entries) ? entries : []).some((entry) => {
