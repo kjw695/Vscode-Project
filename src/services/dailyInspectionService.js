@@ -212,7 +212,7 @@ export const readSavedDriverIdentity = (userId) => {
             driverName: String(parsed?.driverName || '').trim(),
             vehicleNumber: String(parsed?.vehicleNumber || '').trim()
         };
-        if (cached.driverName || cached.vehicleNumber) return cached;
+        if (parsed && typeof parsed === 'object' && parsed.updatedAt) return cached;
 
         // Older app versions did not keep a separate identity cache. Reuse the
         // most recent locally saved inspection record as a migration fallback.
