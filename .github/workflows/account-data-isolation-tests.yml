@@ -7,6 +7,7 @@ on:
       - feature/account-data-isolation-tests
       - feature/confirmed-schedule-change-integrated
       - feature/personal-data-reset-release-20261128
+      - fix/daily-inspection-offline-two-year-20261206
   pull_request:
     branches:
       - feature/account-data-isolation
@@ -60,6 +61,22 @@ jobs:
 
       - name: Verify confirmed schedule change safeguards
         run: node scripts/verify-confirmed-schedule-change.js
+
+
+      - name: Run daily inspection local persistence tests
+        env:
+          CI: 'true'
+        run: npm test -- --watchAll=false --runInBand src/services/dailyInspectionService.test.js
+
+      - name: Run daily inspection device-local date tests
+        env:
+          CI: 'true'
+        run: npm test -- --watchAll=false --runInBand src/services/dailyInspectionCloudService.test.js
+
+      - name: Run daily inspection reminder tests
+        env:
+          CI: 'true'
+        run: npm test -- --watchAll=false --runInBand src/services/dailyInspectionReminderService.test.js
 
       - name: Build React production bundle
         env:

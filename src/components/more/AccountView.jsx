@@ -4,7 +4,8 @@ import { triggerHaptic } from '../../utils/haptics';
 import { ChevronLeft, ChevronDown, ChevronUp, UserX, AlertCircle, Cloud, LogOut, Eye, EyeOff, FileText, ArrowRight } from 'lucide-react';
 import LoginPage from '../auth/LoginPage';
 import GuestLedgerImportView from './GuestLedgerImportView';
-import { getDailyInspectionStoragePrefix } from '../../services/dailyInspectionService';
+import { clearDailyInspectionLocalRecords } from '../../services/dailyInspectionService';
+import { clearDailyInspectionReminder } from '../../services/dailyInspectionReminderService';
 import { getCampReturnNumberingStoragePrefix } from '../../services/campReturnNumberingService';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabaseClient';
@@ -364,12 +365,8 @@ const handleEditClick = () => {
       }
       localStorage.removeItem(`deliveryEntries:v2:user:${user.id}`);
       localStorage.removeItem(`appSettings:v2:user:${user.id}`);
-      const dailyInspectionPrefix = getDailyInspectionStoragePrefix(user.id);
-      Object.keys(localStorage).forEach((key) => {
-        if (key.startsWith(dailyInspectionPrefix)) {
-          localStorage.removeItem(key);
-        }
-      });
+      clearDailyInspectionLocalRecords(user.id);
+      await clearDailyInspectionReminder(user.id);
       const campReturnPrefix = getCampReturnNumberingStoragePrefix(user.id);
       Object.keys(localStorage).forEach((key) => {
         if (key.startsWith(campReturnPrefix)) {

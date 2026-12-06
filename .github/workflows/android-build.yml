@@ -10,6 +10,7 @@ on:
       - feature/personal-data-reset-release-20261128
       - feature/daily-inspection-mobile-pdf-share
       - feature/confirmed-schedule-change-integrated
+      - fix/daily-inspection-offline-two-year-20261206
       - release/prelaunch-hardening
   pull_request:
     branches:
