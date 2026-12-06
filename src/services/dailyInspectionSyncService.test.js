@@ -64,7 +64,8 @@ describe('dailyInspectionSyncService', () => {
             fullName: sampleRecord.driverName,
             transportCompanyName: sampleRecord.transportCompanyName,
             vehicleNumber: sampleRecord.vehicleNumber,
-            updatedAt: saved.completedAt
+            expectedUpdatedAt: null,
+            queueId: 'pending-profile-identity-1'
         });
         return saved;
     };
@@ -100,13 +101,44 @@ describe('dailyInspectionSyncService', () => {
             expect.objectContaining({ answers: sampleRecord.answers }),
             'signature-version-1'
         );
-        expect(result).toMatchObject({ syncedCount: 1, pendingCount: 0, blockedCount: 0 });
+        expect(result).toMatchObject({
+            syncedCount: 1,
+            pendingCount: 0,
+            blockedCount: 0,
+            profileIdentitySynced: true,
+            profileIdentityStale: false,
+            profileIdentityPending: false
+        });
         expect(listPendingDailyInspectionRecords(userId)).toHaveLength(0);
         expect(readDailyInspectionRecord(userId, date)).toMatchObject({
             id: 'server-record-1',
             storageMode: 'server-cache',
             syncStatus: 'synced'
         });
+    });
+
+    test('clears a stale profile queue without reporting it as a successful overwrite', async () => {
+        await savePendingRecord();
+        saveDailyInspectionSignatureToServer.mockResolvedValue({
+            signature_id: 'signature-version-1'
+        });
+        saveDailyInspectionRecordToServer.mockResolvedValue({
+            id: 'server-record-1',
+            date,
+            inspectionDate: date,
+            driverSignature: signature,
+            storageMode: 'server'
+        });
+        saveDailyInspectionProfileIdentityToServer.mockResolvedValue({ updated: false, stale: true });
+
+        const result = await syncPendingDailyInspectionRecords(userId, userId);
+
+        expect(result).toMatchObject({
+            profileIdentitySynced: false,
+            profileIdentityStale: true,
+            profileIdentityPending: false
+        });
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toBeNull();
     });
 
     test('keeps the local record pending when the server write fails', async () => {
