@@ -83,6 +83,17 @@ export const syncPendingDailyInspectionRecords = (userId, authUserId) => {
                 clearPendingDailyInspectionProfileIdentity(userId, pendingIdentity.queueId);
                 profileIdentitySynced = identitySyncResult.updated;
                 profileIdentityStale = identitySyncResult.stale;
+
+                // Keep the global AuthContext in step with the server when this
+                // queue is retried outside the daily inspection screen.
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('deliverytracker:profile-identity-sync-completed', {
+                        detail: {
+                            userId: authUserId,
+                            result: identitySyncResult.stale ? 'stale' : 'updated'
+                        }
+                    }));
+                }
             } catch (error) {
                 blockedCount += 1;
                 profileIdentityPending = true;
