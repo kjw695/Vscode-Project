@@ -16,6 +16,9 @@ function VolumeCalendarSettingsView({
 }) {
     const [localGroups, setLocalGroups] = useState(() => normalizeVolumeCalendarGroups(volumeGroups));
     const [editingGroupId, setEditingGroupId] = useState(null);
+    const [isCreatingGroup, setIsCreatingGroup] = useState(false);
+    const [newGroupName, setNewGroupName] = useState('');
+    const [newGroupItemKeys, setNewGroupItemKeys] = useState([]);
     const [newMemberKey, setNewMemberKey] = useState('');
     const [mergeTargetId, setMergeTargetId] = useState('');
     const [notice, setNotice] = useState('');
@@ -149,6 +152,66 @@ function VolumeCalendarSettingsView({
         } else {
             setNotice('새 그룹을 만들었습니다.');
         }
+    };
+
+
+    const handleOpenGroupCreator = () => {
+        if (localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS) {
+            setNotice('그룹은 최대 4개입니다. 먼저 기존 그룹을 합치거나 달력에서 제외해주세요.');
+            return;
+        }
+        setNewGroupName('');
+        setNewGroupItemKeys([]);
+        setIsCreatingGroup(true);
+        setSelectedSlot(null);
+        setNotice('');
+    };
+
+    const handleToggleNewGroupItem = (itemKey) => {
+        setNewGroupItemKeys((previous) => (
+            previous.includes(itemKey)
+                ? previous.filter((key) => key !== itemKey)
+                : [...previous, itemKey]
+        ));
+    };
+
+    const handleCreateGroup = () => {
+        const name = newGroupName.trim();
+        const availableKeys = new Set(availableItems.map((item) => String(item.key)));
+        const itemKeys = Array.from(new Set(newGroupItemKeys))
+            .filter((key) => availableKeys.has(key));
+
+        if (!name) {
+            setNotice('그룹 이름을 입력해주세요.');
+            return;
+        }
+        if (itemKeys.length === 0) {
+            setNotice('새 그룹에 넣을 항목을 하나 이상 선택해주세요.');
+            return;
+        }
+        if (localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS) {
+            setNotice('그룹은 최대 4개입니다. 먼저 기존 그룹을 합치거나 달력에서 제외해주세요.');
+            return;
+        }
+
+        const newGroup = {
+            id: 'volume-group-custom-' + Date.now(),
+            name,
+            shortLabel: name.slice(0, 1),
+            itemKeys
+        };
+
+        setLocalGroups((previous) => {
+            if (previous.length >= MAX_VOLUME_CALENDAR_GROUPS) return previous;
+            const alreadyUsed = new Set(previous.flatMap((group) => group.itemKeys));
+            const safeKeys = newGroup.itemKeys.filter((key) => !alreadyUsed.has(key));
+            if (safeKeys.length === 0) return previous;
+            return [...previous, { ...newGroup, itemKeys: safeKeys }];
+        });
+        setIsCreatingGroup(false);
+        setNewGroupName('');
+        setNewGroupItemKeys([]);
+        setNotice("'" + name + "' 그룹을 만들었습니다.");
     };
 
     const handleSplitItem = (groupId, itemKey) => {
@@ -408,27 +471,28 @@ function VolumeCalendarSettingsView({
                 <div className="flex min-w-0 items-center">
                     <button
                         type="button"
-                        onClick={editingGroup ? () => setEditingGroupId(null) : onBack}
+                        onClick={isCreatingGroup ? () => setIsCreatingGroup(false) : editingGroup ? () => setEditingGroupId(null) : onBack}
                         className={`-ml-2 rounded-full p-2 ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-600 hover:bg-gray-200'}`}
                         aria-label="뒤로 가기"
                     >
                         <ArrowLeft size={24} />
                     </button>
                     <h2 className="ml-2 truncate text-xl font-bold">
-                        {editingGroup ? '그룹 편집' : '물량 달력 설정'}
+                        {isCreatingGroup ? '새 그룹 만들기' : editingGroup ? '그룹 편집' : '물량 달력 설정'}
                     </h2>
                 </div>
                 <button
                     type="button"
-                    onClick={handleSave}
+                    onClick={isCreatingGroup ? handleCreateGroup : handleSave}
+                    disabled={isCreatingGroup && (!newGroupName.trim() || newGroupItemKeys.length === 0 || localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS)}
                     className={`flex shrink-0 items-center rounded-full px-4 py-2 font-bold shadow-md active:scale-95 ${isDarkMode ? 'bg-yellow-500 text-gray-900' : 'bg-yellow-400 text-yellow-900'}`}
                 >
-                    <Check size={18} className="mr-1" /> 저장
+                    <Check size={18} className="mr-1" /> {isCreatingGroup ? '그룹 만들기' : '저장'}
                 </button>
             </div>
 
             <div className="overflow-y-auto space-y-4 pb-10">
-                {!editingGroup ? (
+                {!editingGroup && !isCreatingGroup ? (
                     <>
                         <section className={`rounded-2xl border p-3 shadow-sm ${surfaceClass}`}>
                             <div className="mb-2 flex items-center justify-between gap-2">
@@ -540,7 +604,17 @@ function VolumeCalendarSettingsView({
                         <section className={`rounded-2xl border p-3 shadow-sm ${surfaceClass}`}>
                             <div className="mb-2 flex items-center justify-between gap-2">
                                 <h3 className="text-sm font-extrabold">배치 항목</h3>
-                                <span className={`text-[10px] font-semibold ${mutedClass}`}>{availableItems.length}개 미사용</span>
+                                <div className="flex shrink-0 items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleOpenGroupCreator}
+                                        disabled={localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS || availableItems.length === 0}
+                                        className={"flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40 " + (isDarkMode ? 'bg-emerald-900/60 text-emerald-200' : 'bg-emerald-100 text-emerald-800')}
+                                    >
+                                        <Plus size={13} /> 그룹 만들기
+                                    </button>
+                                    <span className={`text-[10px] font-semibold ${mutedClass}`}>{availableItems.length}개 미사용</span>
+                                </div>
                             </div>
                             <p className={`mb-3 text-[11px] ${mutedClass}`}>
                                 항목을 누르면 선택한 그룹에 추가됩니다. 선택한 칸이 없으면 기존 같은 이름 그룹에 합치거나 새 그룹을 만듭니다.
@@ -570,8 +644,63 @@ function VolumeCalendarSettingsView({
                             <RotateCcw size={16} /> 기본 그룹으로 초기화
                         </button>
                     </>
+                ) : isCreatingGroup ? (
+                    <>
+                        <div className={"rounded-xl border p-3 " + surfaceClass}>
+                            <label className="mb-1 block text-xs font-bold">새 그룹 이름</label>
+                            <input
+                                value={newGroupName}
+                                onChange={(event) => setNewGroupName(event.target.value)}
+                                maxLength={20}
+                                className={"w-full rounded-lg border px-3 py-2.5 text-sm font-bold outline-none focus:border-yellow-500 " + softClass}
+                                placeholder="예: 오전 배송, 신선식품"
+                            />
+                        </div>
+
+                        <div className={"rounded-xl border p-3 " + surfaceClass}>
+                            <h3 className="mb-1 text-sm font-extrabold">그룹에 묶을 항목 선택</h3>
+                            <p className={"mb-3 text-[11px] " + mutedClass}>여러 항목을 선택하면 하나의 그룹으로 묶입니다. 선택한 항목은 기존 그룹에서 빠져나오지 않습니다.</p>
+                            {availableItems.length === 0 ? (
+                                <p className={"rounded-lg p-3 text-center text-xs " + softClass}>선택할 수 있는 항목이 없습니다.</p>
+                            ) : (
+                                <div className="grid grid-cols-2 gap-2">
+                                    {availableItems.map((item) => {
+                                        const itemKey = String(item.key);
+                                        const isChecked = newGroupItemKeys.includes(itemKey);
+                                        return (
+                                            <button
+                                                key={item.key}
+                                                type="button"
+                                                aria-pressed={isChecked}
+                                                onClick={() => handleToggleNewGroupItem(itemKey)}
+                                                className={"flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors " + (
+                                                    isChecked
+                                                        ? (isDarkMode ? 'border-emerald-500 bg-emerald-900/40' : 'border-emerald-500 bg-emerald-50')
+                                                        : (isDarkMode ? 'border-gray-700 bg-gray-900' : 'border-gray-200 bg-gray-50')
+                                                )}
+                                            >
+                                                <span className="min-w-0 truncate text-xs font-bold">{getItemName(itemKey)}</span>
+                                                <span className={"flex h-5 w-5 shrink-0 items-center justify-center rounded-md border " + (
+                                                    isChecked
+                                                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                                                        : (isDarkMode ? 'border-gray-600' : 'border-gray-300')
+                                                )}>
+                                                    {isChecked && <Check size={13} />}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            <p className={"mt-3 text-right text-xs font-bold " + mutedClass}>{newGroupItemKeys.length}개 선택됨</p>
+                        </div>
+                        <p className={"px-1 text-[11px] leading-relaxed " + mutedClass}>
+                            그룹을 만들면 선택한 항목만 새 그룹으로 묶입니다. 기존 그룹의 이동·드래그 방식은 그대로 유지됩니다.
+                        </p>
+                    </>
                 ) : (
                     <>
+
                         <div className={`rounded-xl border p-3 ${surfaceClass}`}>
                             <label className="mb-1 block text-xs font-bold">그룹 이름</label>
                             <input
