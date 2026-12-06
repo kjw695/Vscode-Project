@@ -25,11 +25,6 @@ function VolumeCalendarSettingsView({
         [incomeConfig]
     );
 
-    const selectedNames = useMemo(
-        () => new Set(localGroups.map((group) => group.name)),
-        [localGroups]
-    );
-
     const selectedItems = useMemo(
         () => localGroups.map((group) => group.name),
         [localGroups]
