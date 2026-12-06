@@ -12,6 +12,7 @@ on:
       - feature/confirmed-schedule-change-integrated
       - fix/daily-inspection-offline-two-year-20261206
       - fix/daily-inspection-save-pdf-20261206
+      - fix/daily-inspection-kakao-defect-pdf-20261206
       - release/prelaunch-hardening
   pull_request:
     branches:
