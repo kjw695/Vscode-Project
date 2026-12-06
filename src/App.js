@@ -1831,7 +1831,7 @@ const handleTodayClick = () => {
             window.clearInterval(retryInterval);
             if (appStateListener) appStateListener.remove();
         };
-    }, [user?.id, activeContentTab]);
+    }, [user?.id]);
 
     const dailyInspectionScheduleStatus = useMemo(() => {
         const personalIsDayOff = (Array.isArray(entries) ? entries : []).some((entry) => {
