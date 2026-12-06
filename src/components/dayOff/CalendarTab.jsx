@@ -781,9 +781,6 @@ export default function CalendarTab({
             ? (homeDayInfo ? Boolean(homeDayInfo.isDayOff) : dayStatus === 'off')
             : isSelected;
         const unclassifiedFreshBagCount = Number(homeDayInfo?.volumeBreakdown?.freshBagCountLegacy) || 0;
-        const showFreshBagVolume = (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : [])
-            .some((group) => (Array.isArray(group.itemKeys) ? group.itemKeys : [])
-                .some((key) => String(key).startsWith('freshBagCount') && key !== 'freshBagCountLegacy'));
         const allVolumeTotal = Object.entries(homeDayInfo?.volumeBreakdown || {}).reduce(
             (total, [key, value]) => (
                 key === 'freshBagCount' ? total : total + (Number(value) || 0)
@@ -910,10 +907,12 @@ export default function CalendarTab({
                             {inPeriod && (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : []).map((group) => {
                                 const itemKeys = (Array.isArray(group.itemKeys) ? group.itemKeys : [])
                                     .filter((key) => key !== 'freshBagCountLegacy');
-                                const amount = itemKeys.reduce(
+                                const itemAmount = itemKeys.reduce(
                                     (total, key) => total + (Number(homeDayInfo?.volumeBreakdown?.[key]) || 0),
                                     0
                                 );
+                                const includesFreshBag = itemKeys.some((key) => String(key).startsWith('freshBagCount'));
+                                const amount = itemAmount + (includesFreshBag ? unclassifiedFreshBagCount : 0);
                                 if (amount <= 0) return null;
                                 const label = String(group.name || itemKeys[0] || '물량');
                                 const shortLabel = String(group.shortLabel || label.slice(0, 1));
@@ -921,17 +920,10 @@ export default function CalendarTab({
                                     <span
                                         key={group.id || itemKeys.join('-')}
                                         className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
-                                        title={label + ' ' + amount + '건'}
+                                        title={label + ' ' + amount + '건' + (includesFreshBag && unclassifiedFreshBagCount > 0 ? ' (과거 단가 미확인 포함)' : '')}
                                     >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                 );
                             })}
-                            {inPeriod && showFreshBagVolume && unclassifiedFreshBagCount > 0 && (
-                                <span
-                                    key="freshBagCountLegacy"
-                                    className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
-                                    title={'단가를 확인할 수 없는 과거 프레시백 ' + unclassifiedFreshBagCount + '건'}
-                                >{homeCalendarDesign === 'classic' ? '프미' : '프레시백(단가 미확인)'} {unclassifiedFreshBagCount}</span>
-                            )}
                         </div>
                     )}
                 </div>
