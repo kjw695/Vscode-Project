@@ -56,6 +56,7 @@ import BluecoinsDailySummaryPreview from './components/BluecoinsDailySummaryPrev
 import DailyInspectionView from './components/dailyInspection/DailyInspectionView';
 import { getDailyInspectionStoragePrefix, readDailyInspectionRecord } from './services/dailyInspectionService';
 import { readDailyInspectionRecordFromServer } from './services/dailyInspectionCloudService';
+import { syncPendingDailyInspectionRecords } from './services/dailyInspectionSyncService';
 import { getCampReturnNumberingStoragePrefix } from './services/campReturnNumberingService';
 import { fetchCloudSettings, saveCloudSettings } from './services/settingsCloudService';
 import { applyDevDemoSeed, clearDevDemoSeed } from './utils/devDemoSeed';
@@ -1797,6 +1798,38 @@ const handleTodayClick = () => {
         reminderScheduleReady,
         reminderOffDates
     ]);
+
+    // 화면을 벗어나 있더라도 온라인 복구 또는 앱 재실행 시 오프라인 점검 기록을 동기화합니다.
+    useEffect(() => {
+        if (!user?.id || activeContentTab === 'dailyInspection') return undefined;
+
+        let disposed = false;
+        let appStateListener = null;
+        const syncPendingRecords = () => {
+            if (disposed || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+            syncPendingDailyInspectionRecords(user.id, user.id).catch((error) => {
+                console.warn('[DailyInspection] 앱 전역 대기 기록 동기화 실패:', error);
+            });
+        };
+
+        syncPendingRecords();
+        window.addEventListener('online', syncPendingRecords);
+
+        CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+            if (isActive) syncPendingRecords();
+        }).then((handle) => {
+            if (disposed) handle.remove();
+            else appStateListener = handle;
+        }).catch((error) => {
+            console.warn('[DailyInspection] 앱 전역 복귀 감지 연결 실패:', error);
+        });
+
+        return () => {
+            disposed = true;
+            window.removeEventListener('online', syncPendingRecords);
+            if (appStateListener) appStateListener.remove();
+        };
+    }, [user?.id, activeContentTab]);
 
     const dailyInspectionScheduleStatus = useMemo(() => {
         const personalIsDayOff = (Array.isArray(entries) ? entries : []).some((entry) => {
