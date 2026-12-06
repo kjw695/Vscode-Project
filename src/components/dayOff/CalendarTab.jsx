@@ -784,14 +784,13 @@ export default function CalendarTab({
         const showFreshBagVolume = (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : [])
             .some((group) => (Array.isArray(group.itemKeys) ? group.itemKeys : [])
                 .some((key) => String(key).startsWith('freshBagCount') && key !== 'freshBagCountLegacy'));
-        const groupedVolumeTotal = (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : [])
-            .reduce((total, group) => total + (Array.isArray(group.itemKeys) ? group.itemKeys : [])
-                .filter((key) => key !== 'freshBagCountLegacy')
-                .reduce((sum, key) => sum + (Number(homeDayInfo?.volumeBreakdown?.[key]) || 0), 0), 0);
-        const volumeTotal = Number(
-            homeDayInfo?.homeCalendarVolumeGroupTotal ??
-            (groupedVolumeTotal + unclassifiedFreshBagCount)
-        ) || 0;
+        const allVolumeTotal = Object.entries(homeDayInfo?.volumeBreakdown || {}).reduce(
+            (total, [key, value]) => (
+                key === 'freshBagCount' ? total : total + (Number(value) || 0)
+            ),
+            0
+        );
+        const volumeTotal = Number(homeDayInfo?.homeCalendarVolumeGroupTotal ?? allVolumeTotal) || 0;
         const averageVolumeColorClass = getAverageVolumeColorClass(
             homeDayInfo?.volume,
             averageDailyVolume
