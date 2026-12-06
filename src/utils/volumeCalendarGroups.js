@@ -117,3 +117,122 @@ export function createDefaultVolumeCalendarGroups(incomeConfig = [], legacyDispl
 
     return normalizeVolumeCalendarGroups(selectedGroups, incomeConfig);
 }
+
+/**
+ * 현재 달력 정산기간에 실제 입력된 수량을 기준으로 상위 4개 물량 항목을 반환합니다.
+ * 프레시백의 가격별 키와 과거 호환 키는 하나의 항목으로 합산합니다.
+ */
+export function getTopVolumeCalendarItemGroups(
+    entries = [],
+    incomeConfig = [],
+    currentCalendarDate = new Date(),
+    monthlyStartDay = 1,
+    monthlyEndDay = 31
+) {
+    const options = createVolumeCalendarItemGroups(incomeConfig);
+    if (options.length === 0) return [];
+
+    const anchorDate = currentCalendarDate instanceof Date &&
+        !Number.isNaN(currentCalendarDate.getTime())
+        ? currentCalendarDate
+        : new Date(currentCalendarDate || Date.now());
+
+    if (Number.isNaN(anchorDate.getTime())) return [];
+
+    const year = anchorDate.getFullYear();
+    const month = anchorDate.getMonth();
+    const startDay = Math.max(1, Math.min(31, Number(monthlyStartDay) || 1));
+    const endDay = Math.max(1, Math.min(31, Number(monthlyEndDay) || 31));
+
+    const periodStart = startDay > endDay
+        ? new Date(year, month - 1, startDay)
+        : new Date(year, month, startDay);
+    const periodEnd = startDay > endDay
+        ? new Date(year, month, endDay)
+        : new Date(year, month, endDay);
+
+    const toDateKey = (date) => (
+        String(date.getFullYear()).padStart(4, '0') + '-' +
+        String(date.getMonth() + 1).padStart(2, '0') + '-' +
+        String(date.getDate()).padStart(2, '0')
+    );
+
+    const startKey = toDateKey(periodStart);
+    const endKey = toDateKey(periodEnd);
+    const groupByKey = new Map();
+    const totals = new Map();
+
+    options.forEach((group) => {
+        totals.set(group.name, 0);
+        group.itemKeys.forEach((key) => groupByKey.set(key, group));
+    });
+
+    const freshBagGroup = options.find((group) => (
+        group.itemKeys.some((key) => String(key).startsWith('freshBagCount'))
+    ));
+
+    if (freshBagGroup) {
+        groupByKey.set('freshBagCount', freshBagGroup);
+        groupByKey.set('freshBagCountLegacy', freshBagGroup);
+    }
+
+    const addCount = (key, rawCount) => {
+        const count = Number(rawCount) || 0;
+        if (count <= 0) return;
+
+        const normalizedKey = String(key || '');
+        const group = groupByKey.get(normalizedKey) || (
+            normalizedKey.startsWith('freshBagCount') ? freshBagGroup : null
+        );
+
+        if (group) {
+            totals.set(group.name, (totals.get(group.name) || 0) + count);
+        }
+    };
+
+    (Array.isArray(entries) ? entries : []).forEach((entry) => {
+        if (
+            entry?.type !== 'income' ||
+            !entry.date ||
+            String(entry.date).slice(0, 10) < startKey ||
+            String(entry.date).slice(0, 10) > endKey
+        ) {
+            return;
+        }
+
+        if (Array.isArray(entry.customItems) && entry.customItems.length > 0) {
+            entry.customItems.forEach((item) => {
+                addCount(item?.key, item?.count);
+            });
+            return;
+        }
+
+        (Array.isArray(incomeConfig) ? incomeConfig : []).forEach((item) => {
+            if (!item?.key) return;
+            addCount(item.key, entry[item.key]);
+        });
+
+        // 설정에서 제거된 기본 항목의 구형 직접 입력 필드도 호환 집계합니다.
+        const configuredKeys = new Set(
+            (Array.isArray(incomeConfig) ? incomeConfig : [])
+                .map((item) => String(item?.key || ''))
+        );
+        ['deliveryCount', 'deliveryInterruptionAmount', 'returnCount', 'freshBagCount'].forEach((key) => {
+            if (!configuredKeys.has(key)) addCount(key, entry[key]);
+        });
+    });
+
+    return options
+        .map((group, index) => ({
+            ...group,
+            count: totals.get(group.name) || 0,
+            originalIndex: index
+        }))
+        .filter((group) => group.count > 0)
+        .sort((a, b) => (
+            b.count - a.count || a.originalIndex - b.originalIndex
+        ))
+        .slice(0, MAX_VOLUME_CALENDAR_GROUPS)
+        .map(({ count, originalIndex, ...group }) => group);
+}
+
