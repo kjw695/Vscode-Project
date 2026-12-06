@@ -56,6 +56,8 @@ function VolumeCalendarSettingsView({
     );
 
     const editingGroup = localGroups.find((group) => group.id === editingGroupId) || null;
+    // 여러 항목을 실제로 묶은 그룹만 그룹 관리 목록에 표시합니다.
+    const combinedGroups = localGroups.filter((group) => group.itemKeys.length > 1);
 
     const getItemLabel = (key) => {
         const item = configByKey.get(key);
@@ -196,8 +198,8 @@ function VolumeCalendarSettingsView({
             window.alert('그룹 이름을 입력해주세요.');
             return;
         }
-        if (itemKeys.length === 0) {
-            window.alert('새 그룹에 넣을 항목을 하나 이상 선택해주세요.');
+        if (itemKeys.length < 2) {
+            window.alert('그룹으로 묶을 항목을 2개 이상 선택해주세요.');
             return;
         }
 
@@ -746,25 +748,25 @@ function VolumeCalendarSettingsView({
                             그룹을 만들면 선택한 항목만 새 그룹으로 묶입니다. 기존 그룹의 이동·드래그 방식은 그대로 유지됩니다.
                         </p>
                     </>
-                ) : isManagingGroups ? (
+                ) : isManagingGroups && !editingGroup ? (
                     <>
                         <section className={`rounded-2xl border p-3 shadow-sm ${surfaceClass}`}>
                             <div className="mb-2 flex items-center justify-between gap-2">
-                                <h3 className="text-sm font-extrabold">등록된 그룹</h3>
+                                <h3 className="text-sm font-extrabold">묶인 그룹</h3>
                                 <span className={`text-[10px] font-semibold ${mutedClass}`}>
-                                    {localGroups.length} / {MAX_VOLUME_CALENDAR_GROUPS}개
+                                    {combinedGroups.length}개
                                 </span>
                             </div>
                             <p className={`mb-3 text-[11px] ${mutedClass}`}>
-                                관리할 그룹을 선택하면 이름 변경, 항목 추가·분리, 그룹 합치기와 해제를 할 수 있습니다.
+                                두 개 이상의 항목을 묶은 그룹만 표시합니다. 그룹을 선택하면 이름과 구성 항목을 관리할 수 있습니다.
                             </p>
-                            {localGroups.length === 0 ? (
+                            {combinedGroups.length === 0 ? (
                                 <p className={`rounded-lg p-3 text-center text-xs ${softClass}`}>
-                                    등록된 그룹이 없습니다. 새 그룹을 만들어주세요.
+                                    아직 여러 항목을 묶은 그룹이 없습니다. 아래에서 새 그룹을 만들어주세요.
                                 </p>
                             ) : (
                                 <div className="space-y-2">
-                                    {localGroups.map((group) => (
+                                    {combinedGroups.map((group) => (
                                         <button
                                             key={group.id}
                                             type="button"
@@ -796,7 +798,7 @@ function VolumeCalendarSettingsView({
                             disabled={groupableItems.length === 0}
                             className={`flex w-full items-center justify-center gap-2 rounded-xl border p-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-40 ${surfaceClass}`}
                         >
-                            <Plus size={16} /> 새 그룹 만들기
+                            <Plus size={16} /> 새 그룹 만들기 (항목 2개 이상)
                         </button>
                     </>
                 ) : (
