@@ -55,7 +55,7 @@ export const syncPendingDailyInspectionRecords = (userId, authUserId) => {
                     signatureVersion?.signature_id
                 );
 
-                if (markDailyInspectionRecordSynced(userId, recordDate, serverRecord)) {
+                if (markDailyInspectionRecordSynced(userId, recordDate, serverRecord, localRecord)) {
                     syncedCount += 1;
                 } else {
                     blockedCount += 1;
