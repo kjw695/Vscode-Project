@@ -267,8 +267,7 @@ const handleEditClick = () => {
       const profileUpdate = {
           ...formData,
           full_name: fullName,
-          username,
-          daily_inspection_identity_updated_at: new Date().toISOString()
+          username
       };
 
       setIsSaving(true);
