@@ -408,9 +408,12 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
 
    // 점검 기록과 계정 프로필 변경분을 각각 기기에 먼저 보존합니다.
    saveSavedDriverIdentity(userId,{driverName:normalizedName,vehicleNumber:normalizedVehicle});
-   saveSavedTransportCompanyName(userId,normalizedCompanyName);
+   try{saveSavedTransportCompanyName(userId,normalizedCompanyName);}catch(storageError){
+    console.warn('[DailyInspection] 운송사업자명 캐시 저장 실패:',storageError);
+   }
    if(authUser?.id&&!savePendingDailyInspectionProfileIdentity(userId,profileIdentity)){
-    throw new Error('내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
+    console.warn('[DailyInspection] 내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
+    setProfileSaveError('내 정보 동기화 대기 정보를 저장하지 못했습니다. 인터넷 연결 상태를 확인해주세요.');
    }
 
    // 네트워크 대기나 이전 기록 동기화보다 현재 점검표의 기기 저장을 우선합니다.
@@ -665,7 +668,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    </div>
    {(hasMissingIdentity||identityChanged)&&<div className="mt-3">
     <p className={`mb-2 text-xs ${mutedClass}`}>점검 완료 저장 시 운전자명, 운송사업자명, 차량번호가 로그인 계정의 내 정보에 자동 반영됩니다.</p>
-    <button type="button" onClick={handleSaveIdentity} disabled={!authUser?.id||!driverName.trim()||!vehicleNumber.trim()||isSavingProfile} className="w-full rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-40">{isSavingProfile?'내정보 저장 중...':'입력한 정보를 내정보에 저장'}</button>
+    <button type="button" onClick={handleSaveIdentity} disabled={!authUser?.id||!driverName.trim()||!transportCompanyName.trim()||!vehicleNumber.trim()||isSavingProfile} className="w-full rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-40">{isSavingProfile?'내정보 저장 중...':'입력한 정보를 내정보에 저장'}</button>
     {!authUser?.id&&<p className={`mt-2 text-xs ${mutedClass}`}>로그인하면 입력한 정보를 내정보에 저장할 수 있습니다.</p>}
    </div>}
    {profileSaveMessage&&<p className="mt-2 text-xs font-semibold text-emerald-600">{profileSaveMessage}</p>}
