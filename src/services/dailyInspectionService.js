@@ -236,8 +236,16 @@ export const saveSavedDriverIdentity = (userId, identity = {}) => {
     try {
         const previous = readSavedDriverIdentity(userId);
         const next = {
-            driverName: String(identity.driverName || previous.driverName || '').trim(),
-            vehicleNumber: String(identity.vehicleNumber || previous.vehicleNumber || '').trim(),
+            driverName: String(
+                Object.prototype.hasOwnProperty.call(identity, 'driverName')
+                    ? identity.driverName || ''
+                    : previous.driverName || ''
+            ).trim(),
+            vehicleNumber: String(
+                Object.prototype.hasOwnProperty.call(identity, 'vehicleNumber')
+                    ? identity.vehicleNumber || ''
+                    : previous.vehicleNumber || ''
+            ).trim(),
             updatedAt: new Date().toISOString()
         };
         if (!next.driverName && !next.vehicleNumber) return false;
