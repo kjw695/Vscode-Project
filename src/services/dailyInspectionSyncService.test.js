@@ -1,17 +1,21 @@
 jest.mock('../lib/supabaseClient', () => ({ supabase: {} }));
 jest.mock('./dailyInspectionCloudService', () => ({
     saveDailyInspectionRecordToServer: jest.fn(),
-    saveDailyInspectionSignatureToServer: jest.fn()
+    saveDailyInspectionSignatureToServer: jest.fn(),
+    saveDailyInspectionProfileIdentityToServer: jest.fn()
 }));
 
 import {
     listPendingDailyInspectionRecords,
     readDailyInspectionRecord,
-    saveDailyInspectionRecord
+    saveDailyInspectionRecord,
+    savePendingDailyInspectionProfileIdentity,
+    readPendingDailyInspectionProfileIdentity
 } from './dailyInspectionService';
 import {
     saveDailyInspectionRecordToServer,
-    saveDailyInspectionSignatureToServer
+    saveDailyInspectionSignatureToServer,
+    saveDailyInspectionProfileIdentityToServer
 } from './dailyInspectionCloudService';
 import {
     syncPendingDailyInspectionRecords,
@@ -49,12 +53,21 @@ describe('dailyInspectionSyncService', () => {
         jest.clearAllMocks();
     });
 
-    const savePendingRecord = async () => saveDailyInspectionRecord(
-        userId,
-        date,
-        sampleRecord,
-        { storageMode: 'device-pending', syncStatus: 'pending' }
-    );
+    const savePendingRecord = async () => {
+        const saved = await saveDailyInspectionRecord(
+            userId,
+            date,
+            sampleRecord,
+            { storageMode: 'device-pending', syncStatus: 'pending' }
+        );
+        savePendingDailyInspectionProfileIdentity(userId, {
+            fullName: sampleRecord.driverName,
+            transportCompanyName: sampleRecord.transportCompanyName,
+            vehicleNumber: sampleRecord.vehicleNumber,
+            updatedAt: saved.completedAt
+        });
+        return saved;
+    };
 
     test('uploads a pending local record and marks it synced', async () => {
         await savePendingRecord();
@@ -70,9 +83,17 @@ describe('dailyInspectionSyncService', () => {
             storageMode: 'server'
         });
 
+        saveDailyInspectionProfileIdentityToServer.mockResolvedValue({ updated: true, stale: false });
+
         const result = await syncPendingDailyInspectionRecords(userId, userId);
 
         expect(saveDailyInspectionSignatureToServer).toHaveBeenCalledWith(signature);
+        expect(saveDailyInspectionProfileIdentityToServer).toHaveBeenCalledWith(expect.objectContaining({
+            fullName: sampleRecord.driverName,
+            transportCompanyName: sampleRecord.transportCompanyName,
+            vehicleNumber: sampleRecord.vehicleNumber
+        }));
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toBeNull();
         expect(saveDailyInspectionRecordToServer).toHaveBeenCalledWith(
             userId,
             date,
@@ -94,10 +115,11 @@ describe('dailyInspectionSyncService', () => {
             signature_id: 'signature-version-1'
         });
         saveDailyInspectionRecordToServer.mockRejectedValue(new Error('network unavailable'));
+        saveDailyInspectionProfileIdentityToServer.mockRejectedValue(new Error('network unavailable'));
 
         const result = await syncPendingDailyInspectionRecords(userId, userId);
 
-        expect(result).toMatchObject({ syncedCount: 0, pendingCount: 1, blockedCount: 1 });
+        expect(result).toMatchObject({ syncedCount: 0, pendingCount: 1, blockedCount: 2, profileIdentityPending: true });
         expect(listPendingDailyInspectionRecords(userId)).toHaveLength(1);
     });
 
@@ -115,6 +137,7 @@ describe('dailyInspectionSyncService', () => {
             driverSignature: signature,
             storageMode: 'server'
         });
+        saveDailyInspectionProfileIdentityToServer.mockResolvedValue({ updated: true, stale: false });
 
         const firstSync = syncPendingDailyInspectionRecords(userId, userId);
         const secondSync = syncPendingDailyInspectionRecords(userId, userId);
