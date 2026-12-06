@@ -35,14 +35,15 @@ describe('dailyInspectionCloudService profile identity sync', () => {
     fullName: '테스트 운전자',
     transportCompanyName: '테스트 운송사',
     vehicleNumber: '12가3456',
-    updatedAt: '2026-12-07T00:30:00.000Z'
+    expectedUpdatedAt: '2026-12-06T23:30:00.000Z',
+    queueId: 'profile-queue-test'
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  test('sends all three identity fields and the local update timestamp to the authenticated RPC', async () => {
+  test('sends the last-read server version, not a device timestamp, to the authenticated RPC', async () => {
     supabase.rpc.mockResolvedValue({ data: 'updated', error: null });
 
     await expect(saveDailyInspectionProfileIdentityToServer(identity)).resolves.toEqual({
@@ -54,8 +55,21 @@ describe('dailyInspectionCloudService profile identity sync', () => {
       p_full_name: identity.fullName,
       p_transport_company_name: identity.transportCompanyName,
       p_vehicle_number: identity.vehicleNumber,
-      p_identity_updated_at: identity.updatedAt
+      p_expected_identity_updated_at: identity.expectedUpdatedAt
     });
+  });
+
+  test('allows a null baseline for a profile that has not been versioned yet', async () => {
+    supabase.rpc.mockResolvedValue({ data: 'updated', error: null });
+
+    await expect(saveDailyInspectionProfileIdentityToServer({
+      ...identity,
+      expectedUpdatedAt: null
+    })).resolves.toMatchObject({ updated: true });
+
+    expect(supabase.rpc).toHaveBeenCalledWith('sync_my_daily_inspection_identity', expect.objectContaining({
+      p_expected_identity_updated_at: null
+    }));
   });
 
   test('reports when another device already saved a newer profile identity', async () => {
