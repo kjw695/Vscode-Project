@@ -1421,6 +1421,7 @@ const handleTodayClick = () => {
                 dailyEntries.forEach(entry => {
                     if (entry.customItems && entry.customItems.length > 0) {
                         entry.customItems.forEach(item => {
+                            if (item?.type === 'expense') return;
                             const count = Number(item.count || 0);
                             const label = itemLabels[item.key] || item.key;
                             const isFreshBagItem = String(item.key || '').startsWith('freshBagCount');
