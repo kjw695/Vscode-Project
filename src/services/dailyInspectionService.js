@@ -290,16 +290,31 @@ export const saveSavedTransportCompanyName = (userId, companyName) => {
 
 const getPendingProfileIdentityKey = (userId) => `${getDailyInspectionStoragePrefix(userId)}profile-identity-pending`;
 
+const createPendingProfileIdentityQueueId = () =>
+    `profile-identity-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
 export const readPendingDailyInspectionProfileIdentity = (userId) => {
     if (!userId) return null;
     try {
         const parsed = JSON.parse(localStorage.getItem(getPendingProfileIdentityKey(userId)) || 'null');
-        if (!parsed || typeof parsed !== 'object' || !parsed.updatedAt) return null;
+        if (!parsed || typeof parsed !== 'object') return null;
+
+        // updatedAt is accepted only as a queue identifier for data written by
+        // the first unreleased implementation. It is never used for server ordering.
+        const queueId = String(parsed.queueId || parsed.updatedAt || '');
+        if (!queueId) return null;
+
+        const expectedUpdatedAt = parsed.expectedUpdatedAt == null
+            ? null
+            : String(parsed.expectedUpdatedAt);
+        if (expectedUpdatedAt !== null && Number.isNaN(Date.parse(expectedUpdatedAt))) return null;
+
         return {
             fullName: String(parsed.fullName || '').trim(),
             transportCompanyName: String(parsed.transportCompanyName || '').trim(),
             vehicleNumber: String(parsed.vehicleNumber || '').trim(),
-            updatedAt: String(parsed.updatedAt)
+            expectedUpdatedAt,
+            queueId
         };
     } catch (error) {
         console.warn('[DailyInspection] 프로필 동기화 대기 정보를 읽지 못했습니다.', error);
@@ -309,16 +324,28 @@ export const readPendingDailyInspectionProfileIdentity = (userId) => {
 
 export const savePendingDailyInspectionProfileIdentity = (userId, identity = {}) => {
     if (!userId) return false;
+
     const next = {
         fullName: String(identity.fullName || '').trim(),
         transportCompanyName: String(identity.transportCompanyName || '').trim(),
         vehicleNumber: String(identity.vehicleNumber || '').trim(),
-        updatedAt: String(identity.updatedAt || new Date().toISOString())
+        expectedUpdatedAt: identity.expectedUpdatedAt == null
+            ? null
+            : String(identity.expectedUpdatedAt),
+        queueId: String(identity.queueId || createPendingProfileIdentityQueueId())
     };
-    if (!next.fullName || !next.updatedAt || Number.isNaN(Date.parse(next.updatedAt))) return false;
+
+    if (
+        !next.fullName
+        || !next.queueId
+        || (next.expectedUpdatedAt !== null && Number.isNaN(Date.parse(next.expectedUpdatedAt)))
+    ) {
+        return false;
+    }
+
     try {
-        const current = readPendingDailyInspectionProfileIdentity(userId);
-        if (current && Date.parse(current.updatedAt) > Date.parse(next.updatedAt)) return true;
+        // This is a single per-account "latest local edit" queue. Do not compare
+        // device timestamps: device clocks can be wrong or changed while offline.
         localStorage.setItem(getPendingProfileIdentityKey(userId), JSON.stringify(next));
         return true;
     } catch (error) {
@@ -327,12 +354,12 @@ export const savePendingDailyInspectionProfileIdentity = (userId, identity = {})
     }
 };
 
-export const clearPendingDailyInspectionProfileIdentity = (userId, expectedUpdatedAt = null) => {
+export const clearPendingDailyInspectionProfileIdentity = (userId, expectedQueueId = null) => {
     if (!userId) return false;
     try {
         const current = readPendingDailyInspectionProfileIdentity(userId);
         if (!current) return true;
-        if (expectedUpdatedAt && current.updatedAt !== String(expectedUpdatedAt)) return false;
+        if (expectedQueueId && current.queueId !== String(expectedQueueId)) return false;
         localStorage.removeItem(getPendingProfileIdentityKey(userId));
         return true;
     } catch (error) {
