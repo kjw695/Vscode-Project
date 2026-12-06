@@ -52,14 +52,25 @@ export const saveDailyInspectionSignatureToServer = async (signatureDataUrl) => 
 };
 
 export const saveDailyInspectionProfileIdentityToServer = async (identity) => {
-  if (!identity?.fullName || !identity?.updatedAt) {
-    throw new Error('내 정보에 반영할 운전자 정보가 올바르지 않습니다.');
+  if (
+    !identity?.fullName
+    || !Object.prototype.hasOwnProperty.call(identity, 'expectedUpdatedAt')
+  ) {
+    throw new Error('내 정보에 반영할 운전자 정보 또는 서버 기준 버전이 올바르지 않습니다.');
   }
+
+  const expectedUpdatedAt = identity.expectedUpdatedAt == null
+    ? null
+    : String(identity.expectedUpdatedAt);
+  if (expectedUpdatedAt !== null && Number.isNaN(Date.parse(expectedUpdatedAt))) {
+    throw new Error('내 정보의 서버 기준 버전이 올바르지 않습니다.');
+  }
+
   const { data, error } = await supabase.rpc('sync_my_daily_inspection_identity', {
     p_full_name: String(identity.fullName).trim(),
     p_transport_company_name: String(identity.transportCompanyName || '').trim(),
     p_vehicle_number: String(identity.vehicleNumber || '').trim(),
-    p_identity_updated_at: identity.updatedAt
+    p_expected_identity_updated_at: expectedUpdatedAt
   });
   if (error) throw error;
   if (data !== 'updated' && data !== 'stale') {
