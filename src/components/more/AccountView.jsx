@@ -267,22 +267,33 @@ const handleEditClick = () => {
       const profileUpdate = {
           ...formData,
           full_name: fullName,
-          username,
-          daily_inspection_identity_updated_at: new Date().toISOString()
+          username
       };
 
       setIsSaving(true);
       try {
-          const { data: updatedProfile, error } = await supabase
+          let profileUpdateQuery = supabase
               .from('profiles')
               .update(profileUpdate)
-              .eq('id', user.id)
+              .eq('id', user.id);
+
+          // 내 정보 화면을 연 뒤 다른 기기에서 운전자 정보가 바뀌었다면
+          // 오래된 입력값으로 최신 프로필을 덮어쓰지 않도록 서버 버전을 비교합니다.
+          const expectedIdentityUpdatedAt = profile?.daily_inspection_identity_updated_at ?? null;
+          profileUpdateQuery = expectedIdentityUpdatedAt === null
+              ? profileUpdateQuery.is('daily_inspection_identity_updated_at', null)
+              : profileUpdateQuery.eq('daily_inspection_identity_updated_at', expectedIdentityUpdatedAt);
+
+          const { data: updatedProfile, error } = await profileUpdateQuery
               .select('*')
-              .single();
+              .maybeSingle();
 
           if (error) throw error;
           if (!updatedProfile) {
-              throw new Error('저장된 프로필을 확인할 수 없습니다. 다시 시도해주세요.');
+              await refreshProfile().catch((refreshError) => {
+                  console.warn('[Account] 충돌 후 최신 프로필을 다시 읽지 못했습니다.', refreshError);
+              });
+              throw new Error('다른 기기에서 내 정보가 먼저 변경되어 저장하지 않았습니다. 최신 정보를 불러왔으니 내용을 확인한 뒤 다시 저장해주세요.');
           }
 
           // 저장 직후 전역 AuthContext 프로필도 갱신해 화면을 다시 열어도 최신 값이 보이게 합니다.
