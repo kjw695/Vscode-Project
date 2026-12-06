@@ -24,6 +24,9 @@ import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import androidx.core.content.FileProvider;
 
@@ -158,7 +161,7 @@ public class DailyInspectionPrintPlugin extends Plugin {
                     result.put("uri", savedUri.toString());
                     result.put("fileName", jobName + ".pdf");
                     call.resolve(result);
-                } else if ("kakao".equals(action) || "sms".equals(action)) {
+                } else if ("kakao".equals(action) || "share".equals(action) || "sms".equals(action)) {
                     sharePdf(pdfFile, jobName + ".pdf", action);
                     call.resolve();
                 } else {
@@ -192,11 +195,31 @@ public class DailyInspectionPrintPlugin extends Plugin {
     private void renderPdf(String html, String jobName, PluginCall call, PdfReadyCallback callback) {
         getActivity().runOnUiThread(() -> {
             final WebView webView = createPrintWebView(true);
+            // Android WebView를 분리된 상태에서 draw(Canvas)하면 빈 PDF가 생성될 수 있어
+            // Activity의 View 계층에 붙인 뒤 렌더링합니다. 기존 앱 WebView 뒤쪽에 배치합니다.
+            final ViewGroup contentRoot = getActivity().findViewById(android.R.id.content);
+            if (contentRoot == null) {
+                releasePrintView(webView);
+                call.reject("PDF 렌더링 화면을 준비하지 못했습니다.");
+                return;
+            }
+            contentRoot.addView(webView, 0, new FrameLayout.LayoutParams(1123, 794));
+            webView.setFocusable(false);
+            webView.setFocusableInTouchMode(false);
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            webView.setHorizontalScrollBarEnabled(false);
+            webView.setVerticalScrollBarEnabled(false);
+
             webView.addJavascriptInterface(new Object() {
                 @JavascriptInterface
                 public void onReady(String metrics) {
                     getActivity().runOnUiThread(() -> {
                         try {
+                            if ("timeout".equals(metrics)) {
+                                releasePrintView(webView);
+                                call.reject("서명 이미지 준비가 완료되지 않아 PDF를 만들지 못했습니다. 다시 시도해주세요.");
+                                return;
+                            }
                             String[] parts = metrics.split("\\|", 2);
                             int contentHeight = Integer.parseInt(parts[0]);
                             List<Integer> pageBreaks = new ArrayList<>();
@@ -226,7 +249,7 @@ public class DailyInspectionPrintPlugin extends Plugin {
                         "(function(){" +
                         "var attempts=0;" +
                         "function waitForReady(){" +
-                        "if(!window.__dailyInspectionPrintReady&&attempts++<200){setTimeout(waitForReady,50);return;}" +
+                        "if(!window.__dailyInspectionPrintReady){if(attempts++<200){setTimeout(waitForReady,50);return;}window.PdfBridge.onReady('timeout');return;}" +
                         "var images=Array.prototype.slice.call(document.images||[]);" +
                         "Promise.all(images.map(function(img){return img.complete?Promise.resolve():new Promise(function(resolve){img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});});}))" +
                         ".then(function(){" +
@@ -243,10 +266,12 @@ public class DailyInspectionPrintPlugin extends Plugin {
                 }
             });
 
-            String pdfHtml = html.replace("</style>",
-                ".toolbar{display:none!important}#preview-content{zoom:1!important}" +
-                "html,body{overflow:visible!important;margin:0!important}" +
-                "</style>");
+            // 인쇄 WebView의 폭과 CSS viewport를 A4 가로 기준(1123px)으로 일치시킵니다.
+            String pdfHtml = html.replace("width=device-width", "width=1123")
+                .replace("</style>",
+                    ".toolbar{display:none!important}#preview-content{zoom:1!important;height:auto!important}" +
+                    "html,body{height:auto!important;overflow:visible!important;margin:0!important}" +
+                    "</style>");
             webView.loadDataWithBaseURL("https://localhost/", pdfHtml, "text/html", "UTF-8", null);
         });
     }
@@ -436,7 +461,8 @@ public class DailyInspectionPrintPlugin extends Plugin {
             return;
         }
 
-        getActivity().startActivity(Intent.createChooser(intent, "PDF를 첨부할 문자 앱 선택"));
+        String chooserTitle = "sms".equals(action) ? "PDF를 첨부할 문자 앱 선택" : "PDF 공유";
+        getActivity().startActivity(Intent.createChooser(intent, chooserTitle));
     }
 
     private String safeName(String requestedName) {
@@ -463,6 +489,9 @@ public class DailyInspectionPrintPlugin extends Plugin {
         activePrintViews.remove(view);
         view.post(() -> {
             try {
+                if (view.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) view.getParent()).removeView(view);
+                }
                 view.stopLoading();
                 view.destroy();
             } catch (Exception ignored) {
