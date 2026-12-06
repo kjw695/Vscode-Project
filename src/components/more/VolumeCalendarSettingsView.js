@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Combine, Move, Pencil, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, Combine, Layers, Move, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import {
     createDefaultVolumeCalendarGroups,
@@ -16,6 +16,7 @@ function VolumeCalendarSettingsView({
 }) {
     const [localGroups, setLocalGroups] = useState(() => normalizeVolumeCalendarGroups(volumeGroups));
     const [editingGroupId, setEditingGroupId] = useState(null);
+    const [isManagingGroups, setIsManagingGroups] = useState(false);
     const [isCreatingGroup, setIsCreatingGroup] = useState(false);
     const [newGroupName, setNewGroupName] = useState('');
     const [newGroupItemKeys, setNewGroupItemKeys] = useState([]);
@@ -158,6 +159,12 @@ function VolumeCalendarSettingsView({
         }
     };
 
+
+    const handleOpenGroupManager = () => {
+        setIsManagingGroups(true);
+        setSelectedSlot(null);
+        setNotice('');
+    };
 
     const handleOpenGroupCreator = () => {
         if (groupableItems.length === 0) {
@@ -496,14 +503,28 @@ function VolumeCalendarSettingsView({
                 <div className="flex min-w-0 items-center">
                     <button
                         type="button"
-                        onClick={isCreatingGroup ? () => setIsCreatingGroup(false) : editingGroup ? () => setEditingGroupId(null) : onBack}
+                        onClick={
+                            isCreatingGroup
+                                ? () => setIsCreatingGroup(false)
+                                : editingGroup
+                                    ? () => setEditingGroupId(null)
+                                    : isManagingGroups
+                                        ? () => setIsManagingGroups(false)
+                                        : onBack
+                        }
                         className={`-ml-2 rounded-full p-2 ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-600 hover:bg-gray-200'}`}
                         aria-label="뒤로 가기"
                     >
                         <ArrowLeft size={24} />
                     </button>
                     <h2 className="ml-2 truncate text-xl font-bold">
-                        {isCreatingGroup ? '새 그룹 만들기' : editingGroup ? '그룹 편집' : '물량 달력 설정'}
+                        {isCreatingGroup
+                            ? '새 그룹 만들기'
+                            : editingGroup
+                                ? '그룹 편집'
+                                : isManagingGroups
+                                    ? '그룹 관리'
+                                    : '물량 달력 설정'}
                     </h2>
                 </div>
                 <button
@@ -516,7 +537,7 @@ function VolumeCalendarSettingsView({
             </div>
 
             <div className="overflow-y-auto space-y-4 pb-10">
-                {!editingGroup && !isCreatingGroup ? (
+                {!editingGroup && !isCreatingGroup && !isManagingGroups ? (
                     <>
                         <section className={`rounded-2xl border p-3 shadow-sm ${surfaceClass}`}>
                             <div className="mb-2 flex items-center justify-between gap-2">
@@ -539,7 +560,7 @@ function VolumeCalendarSettingsView({
                             <div className={`mb-3 rounded-xl px-3 py-2 text-xs font-medium ${selectedSlot !== null ? (isDarkMode ? 'bg-amber-900/30 text-amber-200' : 'bg-amber-50 text-amber-900') : (isDarkMode ? 'bg-gray-900 text-gray-300' : 'bg-gray-100 text-gray-600')}`}>
                                 {selectedSlot !== null
                                     ? `${selectedSlot + 1}번 그룹을 이동할 위치를 선택하세요.`
-                                    : '그룹 이름을 누르면 편집하고, 이동 버튼을 누른 뒤 원하는 칸을 선택하면 위치가 바뀝니다. 카드를 끌어서 옮길 수도 있어요.'}
+                                    : '그룹 관리에서 그룹 이름과 포함 항목을 수정할 수 있습니다. 이동 버튼을 누른 뒤 원하는 칸을 선택하거나 카드를 끌어서 위치를 바꿀 수 있어요.'}
                             </div>
                             <div className="grid grid-cols-4 gap-1.5">
                                 {Array.from({ length: MAX_VOLUME_CALENDAR_GROUPS }, (_, index) => {
@@ -596,45 +617,25 @@ function VolumeCalendarSettingsView({
                                                             {group.itemKeys.map(getItemName).join(' · ')}
                                                         </span>
                                                     </button>
-                                                    <div className="mt-auto flex w-full gap-1">
-                                                        <button
-                                                            type="button"
-                                                            onPointerDown={(event) => event.stopPropagation()}
-                                                            onClick={(event) => {
-                                                                event.stopPropagation();
-                                                                setSelectedSlot(null);
-                                                                setEditingGroupId(group.id);
-                                                                setNotice('');
-                                                            }}
-                                                            aria-label={`${group.name} 수정`}
-                                                            className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 py-1 text-[10px] font-bold ${
-                                                                isDarkMode
-                                                                    ? 'bg-blue-900/60 text-blue-200'
-                                                                    : 'bg-blue-100 text-blue-800'
-                                                            }`}
-                                                        >
-                                                            <Pencil size={11} /> 수정
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onPointerDown={(event) => event.stopPropagation()}
-                                                            onClick={(event) => { event.stopPropagation(); handleMoveButtonClick(index); }}
-                                                            aria-label={`${group.name} 이동`}
-                                                            className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 py-1 text-[10px] font-bold transition-colors ${
-                                                                isSelected
-                                                                    ? (isDarkMode ? 'bg-amber-400 text-gray-900' : 'bg-amber-500 text-white')
-                                                                    : (isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-700')
-                                                            }`}
-                                                        >
-                                                            <Move size={11} /> {
-                                                                selectedSlot === null
-                                                                    ? '이동'
-                                                                    : isSelected
-                                                                        ? '취소'
-                                                                        : '놓기'
-                                                            }
-                                                        </button>
-                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onPointerDown={(event) => event.stopPropagation()}
+                                                        onClick={(event) => { event.stopPropagation(); handleMoveButtonClick(index); }}
+                                                        aria-label={`${group.name} 이동`}
+                                                        className={`mt-auto flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+                                                            isSelected
+                                                                ? (isDarkMode ? 'bg-amber-400 text-gray-900' : 'bg-amber-500 text-white')
+                                                                : (isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-700')
+                                                        }`}
+                                                    >
+                                                        <Move size={11} /> {
+                                                            selectedSlot === null
+                                                                ? '이동'
+                                                                : isSelected
+                                                                    ? '취소'
+                                                                    : '여기에 놓기'
+                                                        }
+                                                    </button>
                                                 </>
                                             ) : (
                                                 <span className={`text-[10px] font-bold ${mutedClass}`}>빈 칸</span>
@@ -651,11 +652,10 @@ function VolumeCalendarSettingsView({
                                 <div className="flex shrink-0 items-center gap-2">
                                     <button
                                         type="button"
-                                        onClick={handleOpenGroupCreator}
-                                        disabled={groupableItems.length === 0}
-                                        className={"flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40 " + (isDarkMode ? 'bg-emerald-900/60 text-emerald-200' : 'bg-emerald-100 text-emerald-800')}
+                                        onClick={handleOpenGroupManager}
+                                        className={"flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold " + (isDarkMode ? 'bg-emerald-900/60 text-emerald-200' : 'bg-emerald-100 text-emerald-800')}
                                     >
-                                        <Plus size={13} /> 그룹 만들기
+                                        <Layers size={13} /> 그룹 관리
                                     </button>
                                     <span className={`text-[10px] font-semibold ${mutedClass}`}>{availableItems.length}개 미사용</span>
                                 </div>
@@ -745,6 +745,59 @@ function VolumeCalendarSettingsView({
                         <p className={"px-1 text-[11px] leading-relaxed " + mutedClass}>
                             그룹을 만들면 선택한 항목만 새 그룹으로 묶입니다. 기존 그룹의 이동·드래그 방식은 그대로 유지됩니다.
                         </p>
+                    </>
+                ) : isManagingGroups ? (
+                    <>
+                        <section className={`rounded-2xl border p-3 shadow-sm ${surfaceClass}`}>
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                                <h3 className="text-sm font-extrabold">등록된 그룹</h3>
+                                <span className={`text-[10px] font-semibold ${mutedClass}`}>
+                                    {localGroups.length} / {MAX_VOLUME_CALENDAR_GROUPS}개
+                                </span>
+                            </div>
+                            <p className={`mb-3 text-[11px] ${mutedClass}`}>
+                                관리할 그룹을 선택하면 이름 변경, 항목 추가·분리, 그룹 합치기와 해제를 할 수 있습니다.
+                            </p>
+                            {localGroups.length === 0 ? (
+                                <p className={`rounded-lg p-3 text-center text-xs ${softClass}`}>
+                                    등록된 그룹이 없습니다. 새 그룹을 만들어주세요.
+                                </p>
+                            ) : (
+                                <div className="space-y-2">
+                                    {localGroups.map((group) => (
+                                        <button
+                                            key={group.id}
+                                            type="button"
+                                            onClick={() => {
+                                                setEditingGroupId(group.id);
+                                                setMergeTargetId('');
+                                                setNewMemberKey('');
+                                            }}
+                                            className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left ${softClass}`}
+                                        >
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block truncate text-sm font-extrabold">{group.name}</span>
+                                                <span className={`mt-1 block truncate text-[11px] ${mutedClass}`}>
+                                                    {group.itemKeys.map(getItemName).join(' · ')}
+                                                </span>
+                                            </span>
+                                            <span className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white">
+                                                관리
+                                            </span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+
+                        <button
+                            type="button"
+                            onClick={handleOpenGroupCreator}
+                            disabled={groupableItems.length === 0}
+                            className={`flex w-full items-center justify-center gap-2 rounded-xl border p-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-40 ${surfaceClass}`}
+                        >
+                            <Plus size={16} /> 새 그룹 만들기
+                        </button>
                     </>
                 ) : (
                     <>
