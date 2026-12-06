@@ -1801,7 +1801,7 @@ const handleTodayClick = () => {
 
     // 화면을 벗어나 있더라도 온라인 복구 또는 앱 재실행 시 오프라인 점검 기록을 동기화합니다.
     useEffect(() => {
-        if (!user?.id || activeContentTab === 'dailyInspection') return undefined;
+        if (!user?.id) return undefined;
 
         let disposed = false;
         let appStateListener = null;
@@ -1814,6 +1814,7 @@ const handleTodayClick = () => {
 
         syncPendingRecords();
         window.addEventListener('online', syncPendingRecords);
+        const retryInterval = window.setInterval(syncPendingRecords, 15 * 60 * 1000);
 
         CapacitorApp.addListener('appStateChange', ({ isActive }) => {
             if (isActive) syncPendingRecords();
@@ -1827,6 +1828,7 @@ const handleTodayClick = () => {
         return () => {
             disposed = true;
             window.removeEventListener('online', syncPendingRecords);
+            window.clearInterval(retryInterval);
             if (appStateListener) appStateListener.remove();
         };
     }, [user?.id, activeContentTab]);
