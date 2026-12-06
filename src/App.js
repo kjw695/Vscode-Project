@@ -2215,6 +2215,10 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         onBack={() => setMoreSubView('main')}
         volumeGroups={homeCalendarVolumeGroups}
         incomeConfig={incomeConfig}
+        entries={entries}
+        currentCalendarDate={currentCalendarDate}
+        monthlyStartDay={monthlyStartDay}
+        monthlyEndDay={monthlyEndDay}
         onSave={(newVolumeGroups) => {
             const nextVolumeGroups = normalizeVolumeCalendarGroups(newVolumeGroups, incomeConfig);
             setHomeCalendarVolumeGroups(nextVolumeGroups);
