@@ -2054,11 +2054,15 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             style={{ 
                 position: 'fixed',
                 top: 0, left: 0, right: 0, bottom: 0,
-                paddingTop: selectedMainTab === 'more' || activeContentTab === 'dailyInspection'
-                    ? (isIOS ? 'calc(env(safe-area-inset-top) + 60px)' : '70px')
-                    : selectedMainTab === 'search'
-                        ? (isIOS ? 'calc(env(safe-area-inset-top) + 30px)' : '40px') /* 👈 검색 탭 높이 (필요하면 30px을 더 줄이거나 늘리세요!) */
-                        : (isIOS ? 'calc(env(safe-area-inset-top) + 10px)' : '25.5px'),
+                paddingTop: isIOS
+                    ? (selectedMainTab === 'more' || activeContentTab === 'dailyInspection'
+                        ? 'calc(env(safe-area-inset-top) + 60px)'
+                        : selectedMainTab === 'search'
+                            ? 'calc(env(safe-area-inset-top) + 30px)'
+                            : 'calc(env(safe-area-inset-top) + 10px)')
+                    : (selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'
+                        ? 'var(--deliverytracker-top-banner-inset, 70px)'
+                        : '25.5px'),
                 paddingBottom: isIOS ? 'env(safe-area-inset-bottom)' : '0px',
                 
                 marginTop: '0px !important', 
