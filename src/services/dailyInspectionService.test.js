@@ -85,6 +85,37 @@ describe('dailyInspectionService offline persistence', () => {
         expect(readDailyInspectionRecord(userId, date).driverSignature).toBe(sampleRecord.driverSignature);
     });
 
+    test('does not let an older upload response overwrite a newer same-day local revision', async () => {
+        const olderRecord = await saveDailyInspectionRecord(userId, date, sampleRecord, {
+            storageMode: 'device-pending',
+            syncStatus: 'pending'
+        });
+        const newerRecord = await saveDailyInspectionRecord(userId, date, {
+            ...sampleRecord,
+            actionNotes: '새 정정 내용'
+        }, {
+            storageMode: 'device-pending',
+            syncStatus: 'pending'
+        });
+
+        expect(newerRecord.id).not.toBe(olderRecord.id);
+        expect(newerRecord.revision).toBe(olderRecord.revision + 1);
+
+        const marked = markDailyInspectionRecordSynced(userId, date, {
+            id: 'older-server-record',
+            date,
+            inspectionDate: date,
+            storageMode: 'server'
+        }, olderRecord);
+
+        expect(marked).toBe(false);
+        expect(readDailyInspectionRecord(userId, date)).toMatchObject({
+            id: newerRecord.id,
+            actionNotes: '새 정정 내용',
+            syncStatus: 'pending'
+        });
+    });
+
     test('marks a pending record as synced and excludes it from future migration', async () => {
         await saveDailyInspectionRecord(userId, date, sampleRecord, {
             storageMode: 'device-pending',
