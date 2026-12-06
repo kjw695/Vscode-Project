@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Combine, GripVertical, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, Combine, Move, Plus, RotateCcw, Split, Trash2, X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import {
     createDefaultVolumeCalendarGroups,
@@ -246,19 +246,28 @@ function VolumeCalendarSettingsView({
         });
     };
 
-    const handleSlotClick = (index) => {
+    const handleMoveButtonClick = (index) => {
         if (suppressNextClickRef.current) return;
         triggerHaptic('light');
-        if (selectedSlot === null) {
-            setSelectedSlot(index);
+        if (selectedSlot === index) {
+            setSelectedSlot(null);
+            setNotice('그룹 이동을 취소했습니다.');
             return;
         }
+        setSelectedSlot(index);
+        setNotice('');
+    };
+
+    const handleSlotClick = (index) => {
+        if (suppressNextClickRef.current || selectedSlot === null) return;
+        triggerHaptic('light');
         if (selectedSlot === index) {
             setSelectedSlot(null);
             return;
         }
         swapGroupSlots(selectedSlot, index);
         setSelectedSlot(null);
+        setNotice('그룹 위치를 변경했습니다.');
     };
 
     const handlePaletteItemClick = (item) => {
@@ -435,8 +444,8 @@ function VolumeCalendarSettingsView({
                             </div>
                             <div className={`mb-3 rounded-xl px-3 py-2 text-xs font-medium ${selectedSlot !== null ? (isDarkMode ? 'bg-amber-900/30 text-amber-200' : 'bg-amber-50 text-amber-900') : (isDarkMode ? 'bg-gray-900 text-gray-300' : 'bg-gray-100 text-gray-600')}`}>
                                 {selectedSlot !== null
-                                    ? `${selectedSlot + 1}번 칸을 선택했습니다. 바꿀 칸이나 아래 항목을 누르세요.`
-                                    : '칸을 끌어(드래그) 놓거나, 칸을 한 번 누른 뒤 바꿀 칸·아래 항목을 눌러 배치할 수 있어요.'}
+                                    ? `${selectedSlot + 1}번 그룹을 이동할 위치를 선택하세요.`
+                                    : '그룹 이름을 누르면 편집하고, 이동 버튼을 누른 뒤 원하는 칸을 선택하면 위치가 바뀝니다. 카드를 끌어서 옮길 수도 있어요.'}
                             </div>
                             <div className="grid grid-cols-4 gap-1.5">
                                 {Array.from({ length: MAX_VOLUME_CALENDAR_GROUPS }, (_, index) => {
@@ -482,7 +491,6 @@ function VolumeCalendarSettingsView({
                                                     >
                                                         <X size={10} />
                                                     </button>
-                                                    <GripVertical size={12} className={`mb-0.5 opacity-45 ${mutedClass}`} />
                                                     <button
                                                         type="button"
                                                         onPointerDown={(event) => event.stopPropagation()}
@@ -493,6 +501,19 @@ function VolumeCalendarSettingsView({
                                                         <span className={`mt-1 block max-w-full break-keep text-[9px] font-semibold leading-tight ${mutedClass}`}>
                                                             {group.itemKeys.map(getItemName).join(' · ')}
                                                         </span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onPointerDown={(event) => event.stopPropagation()}
+                                                        onClick={(event) => { event.stopPropagation(); handleMoveButtonClick(index); }}
+                                                        aria-label={`${group.name} 이동`}
+                                                        className={`mt-2 flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+                                                            isSelected
+                                                                ? (isDarkMode ? 'bg-amber-400 text-gray-900' : 'bg-amber-500 text-white')
+                                                                : (isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-700')
+                                                        }`}
+                                                    >
+                                                        <Move size={11} /> {isSelected ? '이동 중' : '이동'}
                                                     </button>
                                                 </>
                                             ) : (
