@@ -131,6 +131,9 @@ describe('dailyInspectionSyncService', () => {
         });
         saveDailyInspectionProfileIdentityToServer.mockResolvedValue({ updated: false, stale: true });
 
+        const profileSyncEvent = jest.fn();
+        window.addEventListener('deliverytracker:profile-identity-sync-completed', profileSyncEvent);
+
         const result = await syncPendingDailyInspectionRecords(userId, userId);
 
         expect(result).toMatchObject({
@@ -139,6 +142,13 @@ describe('dailyInspectionSyncService', () => {
             profileIdentityPending: false
         });
         expect(readPendingDailyInspectionProfileIdentity(userId)).toBeNull();
+        expect(profileSyncEvent).toHaveBeenCalledTimes(1);
+        expect(profileSyncEvent.mock.calls[0][0].detail).toEqual({
+            userId,
+            result: 'stale'
+        });
+
+        window.removeEventListener('deliverytracker:profile-identity-sync-completed', profileSyncEvent);
     });
 
     test('keeps the local record pending when the server write fails', async () => {
