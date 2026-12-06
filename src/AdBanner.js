@@ -9,6 +9,27 @@ import {
 } from '@capacitor-community/admob';
 import { initializeAdMobWithConsent } from './services/adMobConsentService';
 
+const TOP_BANNER_INSET_CSS_VARIABLE = '--deliverytracker-top-banner-inset';
+
+const setTopBannerInset = (value) => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.setProperty(TOP_BANNER_INSET_CSS_VARIABLE, value);
+};
+
+const setFallbackTopBannerInset = () => {
+    // The HTML fallback is positioned below the safe area and is 50px tall.
+    setTopBannerInset('calc(max(env(safe-area-inset-top, 0px), 28px) + 50px)');
+};
+
+const setMeasuredTopBannerInset = (height) => {
+    const measuredHeight = Number(height);
+    if (!Number.isFinite(measuredHeight) || measuredHeight <= 0) return;
+
+    // Android reports dp and iOS reports points; both match CSS logical pixels.
+    // The native TOP_CENTER banner itself is placed below the Android status-bar inset.
+    setTopBannerInset(`calc(env(safe-area-inset-top, 0px) + ${Math.ceil(measuredHeight)}px)`);
+};
+
 const AdBanner = ({ isVisible, activeTab }) => {
     const isInitialized = useRef(false);
     const isInitializing = useRef(false);
@@ -17,6 +38,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
     const isMountedRef = useRef(true);
     const loadedListenerRef = useRef(null);
     const failedListenerRef = useRef(null);
+    const sizeChangedListenerRef = useRef(null);
     const [showContactFallback, setShowContactFallback] = useState(false);
 
     useEffect(() => {
@@ -27,6 +49,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
     // 더보기·검색·일상점검표처럼 광고가 허용된 화면에 처음 진입할 때만 초기화합니다.
     useEffect(() => {
         if (Capacitor.getPlatform() === 'web') {
+            setFallbackTopBannerInset();
             setShowContactFallback(true);
             return undefined;
         }
@@ -52,11 +75,28 @@ const AdBanner = ({ isVisible, activeTab }) => {
                 if (!isMountedRef.current) return;
 
                 if (!canRequestAds) {
+                    setFallbackTopBannerInset();
                     setShowContactFallback(true);
                     return;
                 }
 
-                // Register both events before requesting the banner so the
+                // Measure the native banner before showing it. Its adaptive height
+                // can differ between devices and screen configurations.
+                if (!sizeChangedListenerRef.current) {
+                    sizeChangedListenerRef.current = await AdMob.addListener(
+                        BannerAdPluginEvents.SizeChanged,
+                        ({ height }) => {
+                            const measuredHeight = Number(height);
+                            if (Number.isFinite(measuredHeight) && measuredHeight > 0) {
+                                setMeasuredTopBannerInset(measuredHeight);
+                            } else if (isVisibleRef.current) {
+                                setFallbackTopBannerInset();
+                            }
+                        }
+                    );
+                }
+
+                // Register load events before requesting the banner so the
                 // first load result is not missed.
                 if (!loadedListenerRef.current) {
                     loadedListenerRef.current = await AdMob.addListener(
@@ -78,6 +118,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
                         BannerAdPluginEvents.FailedToLoad,
                         (error) => {
                             clearFallbackTimer();
+                            setFallbackTopBannerInset();
                             setShowContactFallback(true);
                             console.warn(
                                 '[AdMob] 배너 로드 실패 상세:',
@@ -96,6 +137,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
                 // A late successful load event automatically hides it.
                 fallbackTimer = window.setTimeout(() => {
                     if (isMountedRef.current && !bannerLoaded) {
+                        setFallbackTopBannerInset();
                         setShowContactFallback(true);
                     }
                 }, 10000);
@@ -121,7 +163,10 @@ const AdBanner = ({ isVisible, activeTab }) => {
                 }
             } catch (error) {
                 clearFallbackTimer();
-                if (isMountedRef.current) setShowContactFallback(true);
+                if (isMountedRef.current) {
+                    setFallbackTopBannerInset();
+                    setShowContactFallback(true);
+                }
                 console.error('AdMob 동의 확인 또는 배너 초기화 실패:', error);
             } finally {
                 isInitializing.current = false;
@@ -160,6 +205,8 @@ const AdBanner = ({ isVisible, activeTab }) => {
             isMountedRef.current = false;
             loadedListenerRef.current?.remove?.();
             failedListenerRef.current?.remove?.();
+            sizeChangedListenerRef.current?.remove?.();
+            setTopBannerInset('0px');
             if (Capacitor.getPlatform() !== 'web') {
                 AdMob.removeBanner().catch(() => {});
             }
