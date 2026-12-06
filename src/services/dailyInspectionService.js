@@ -248,7 +248,8 @@ export const saveSavedDriverIdentity = (userId, identity = {}) => {
             ).trim(),
             updatedAt: new Date().toISOString()
         };
-        if (!next.driverName && !next.vehicleNumber) return false;
+        // Persist even an empty identity so an intentional clear is not
+        // repopulated from an older inspection record on the next read.
         localStorage.setItem(getSavedDriverIdentityKey(userId), JSON.stringify(next));
         return true;
     } catch (error) {
