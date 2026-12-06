@@ -48,15 +48,16 @@ public class MainActivity extends BridgeActivity {
         View webView = getBridge().getWebView();
         if (webView != null) {
             ViewCompat.setOnApplyWindowInsetsListener(webView, (v, windowInsets) -> {
-                Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+                Insets systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
                 ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
 
                 // 상단: 0으로 붙여서 흰색 배경을 가립니다.
                 params.topMargin = 0;
-                
-                // 하단: 시스템이 알려주는 높이만큼 자동으로 들어올립니다. (겹침 완벽 해결)
-                params.bottomMargin = insets.bottom; 
-                
+
+                // 하단: 키보드가 올라오면 IME 높이, 닫혀 있으면 시스템 내비게이션 바 높이를 적용합니다.
+                params.bottomMargin = Math.max(systemBars.bottom, imeInsets.bottom);
+
                 v.setLayoutParams(params);
                 return windowInsets;
             });
