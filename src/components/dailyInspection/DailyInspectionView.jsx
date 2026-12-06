@@ -145,6 +145,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   const cachedCompanyName=readSavedTransportCompanyName(userId);
   let savedSignature=readSavedDriverSignature(userId);
   const localIdentity=readSavedDriverIdentity(userId);
+  let currentProfile=profile;
   if(!formTouchedRef.current){
    setCurrentRecord(localLatest);
    setAnswers(localLatest?.answers&&typeof localLatest.answers==='object'?localLatest.answers:{});
@@ -164,6 +165,12 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   if(authUser?.id){
    try{
     await syncPendingLocalRecords();
+    // 다른 기기에서 변경한 계정 기본 정보도 화면 복귀 시 서버에서 다시 읽습니다.
+    try{
+     currentProfile=await refreshProfile()||currentProfile;
+    }catch(profileError){
+     console.warn('[DailyInspection] 계정 기본 정보 조회 실패. 기존 프로필 정보를 유지합니다.',profileError);
+    }
     // 기존 기기 기록을 로그인 계정의 서버로 한 번 이전합니다(최근 2년만).
     if(!legacySyncDoneRef.current){
      const localRecords=listAllLocalDailyInspectionRecords(userId);
@@ -203,8 +210,8 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   if(!latest)latest=readDailyInspectionRecord(userId,date);
   setCurrentRecord(latest);
   const cachedIdentity=readSavedDriverIdentity(userId);
-  const resolvedDriverName=latest?.driverName||profile?.full_name||profile?.display_name||cachedIdentity.driverName||'';
-  const resolvedVehicleNumber=latest?.vehicleNumber||profile?.vehicle_number||cachedIdentity.vehicleNumber||'';
+  const resolvedDriverName=latest?.driverName||currentProfile?.full_name||currentProfile?.display_name||cachedIdentity.driverName||'';
+  const resolvedVehicleNumber=latest?.vehicleNumber||currentProfile?.vehicle_number||cachedIdentity.vehicleNumber||'';
   setDriverName(resolvedDriverName);
   setVehicleNumber(resolvedVehicleNumber);
   if(resolvedDriverName||resolvedVehicleNumber){
@@ -214,7 +221,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   setActionNotes(latest?.actionNotes||'');
   const resolvedCompanyName=latest
    ? (latest.transportCompanyName||'')
-   : (profile?.transport_company_name??localLatest?.transportCompanyName??cachedCompanyName??'');
+   : (currentProfile?.transport_company_name??localLatest?.transportCompanyName??cachedCompanyName??'');
   setTransportCompanyName(resolvedCompanyName);
   if(resolvedCompanyName){
    try{saveSavedTransportCompanyName(userId,resolvedCompanyName);}catch(storageError){console.warn('[DailyInspection] 운송사업자명 캐시 저장 실패:',storageError);}
