@@ -202,6 +202,7 @@ export function getTopVolumeCalendarItemGroups(
 
         if (Array.isArray(entry.customItems) && entry.customItems.length > 0) {
             entry.customItems.forEach((item) => {
+                if (item?.type === 'expense') return;
                 addCount(item?.key, item?.count);
             });
             return;
