@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ClipboardCheck, Printer, History, CalendarDays, ChevronLeft, ChevronRight, Bell, X } from 'lucide-react';
 import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, savePendingDailyInspectionProfileIdentity, clearPendingDailyInspectionProfileIdentity, listAllLocalDailyInspectionRecords, markDailyInspectionRecordSynced } from '../../services/dailyInspectionService';
-import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionRecordsFromServer, saveDailyInspectionRecordToServer, saveDailyInspectionProfileIdentityToServer, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
+import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionRecordsFromServer, saveDailyInspectionRecordToServer, saveDailyInspectionProfileIdentityToServer, getDeviceDateKey, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
 import { syncPendingDailyInspectionRecords, waitForDailyInspectionSync } from '../../services/dailyInspectionSyncService';
 import { App as CapacitorApp } from '@capacitor/app';
 import { printDailyInspectionMonth } from './dailyInspectionPrint';
@@ -110,6 +110,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  const formTouchedRef=useRef(false);
  const markFormTouched=()=>{formTouchedRef.current=true;};
  const {user:authUser,refreshProfile}=useAuth();
+ const isCurrentInspectionDate=String(date||'').slice(0,10)===getDeviceDateKey();
 
  useEffect(()=>{
   if(!formTouchedRef.current){
@@ -150,11 +151,15 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    setCurrentRecord(localLatest);
    setAnswers(localLatest?.answers&&typeof localLatest.answers==='object'?localLatest.answers:{});
    setActionNotes(localLatest?.actionNotes||'');
-   setTransportCompanyName(localLatest
-    ? (localLatest.transportCompanyName||'')
-    : (profile?.transport_company_name??cachedCompanyName??''));
-   setDriverName(localLatest?.driverName||profile?.full_name||profile?.display_name||localIdentity.driverName||'');
-   setVehicleNumber(localLatest?.vehicleNumber||profile?.vehicle_number||localIdentity.vehicleNumber||'');
+   setTransportCompanyName(isCurrentInspectionDate
+    ? (profile?.transport_company_name??localLatest?.transportCompanyName??cachedCompanyName??'')
+    : (localLatest?.transportCompanyName??profile?.transport_company_name??cachedCompanyName??''));
+   setDriverName(isCurrentInspectionDate
+    ? (profile?.full_name||profile?.display_name||localLatest?.driverName||localIdentity.driverName||'')
+    : (localLatest?.driverName||profile?.full_name||profile?.display_name||localIdentity.driverName||''));
+   setVehicleNumber(isCurrentInspectionDate
+    ? (profile?.vehicle_number||localLatest?.vehicleNumber||localIdentity.vehicleNumber||'')
+    : (localLatest?.vehicleNumber||profile?.vehicle_number||localIdentity.vehicleNumber||''));
    setSavedDriverSignature(savedSignature);
    setDriverSignature(localLatest?.driverSignature||savedSignature||'');
    setSignatureMessage('');
@@ -210,8 +215,12 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   if(!latest)latest=readDailyInspectionRecord(userId,date);
   setCurrentRecord(latest);
   const cachedIdentity=readSavedDriverIdentity(userId);
-  const resolvedDriverName=latest?.driverName||currentProfile?.full_name||currentProfile?.display_name||cachedIdentity.driverName||'';
-  const resolvedVehicleNumber=latest?.vehicleNumber||currentProfile?.vehicle_number||cachedIdentity.vehicleNumber||'';
+  const resolvedDriverName=isCurrentInspectionDate
+   ? (currentProfile?.full_name||currentProfile?.display_name||latest?.driverName||cachedIdentity.driverName||'')
+   : (latest?.driverName||currentProfile?.full_name||currentProfile?.display_name||cachedIdentity.driverName||'');
+  const resolvedVehicleNumber=isCurrentInspectionDate
+   ? (currentProfile?.vehicle_number||latest?.vehicleNumber||cachedIdentity.vehicleNumber||'')
+   : (latest?.vehicleNumber||currentProfile?.vehicle_number||cachedIdentity.vehicleNumber||'');
   setDriverName(resolvedDriverName);
   setVehicleNumber(resolvedVehicleNumber);
   if(resolvedDriverName||resolvedVehicleNumber){
@@ -219,9 +228,9 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   }
   setAnswers(latest?.answers&&typeof latest.answers==='object'?latest.answers:{});
   setActionNotes(latest?.actionNotes||'');
-  const resolvedCompanyName=latest
-   ? (latest.transportCompanyName||'')
-   : (currentProfile?.transport_company_name??localLatest?.transportCompanyName??cachedCompanyName??'');
+  const resolvedCompanyName=isCurrentInspectionDate
+   ? (currentProfile?.transport_company_name??latest?.transportCompanyName??localLatest?.transportCompanyName??cachedCompanyName??'')
+   : (latest?.transportCompanyName??currentProfile?.transport_company_name??localLatest?.transportCompanyName??cachedCompanyName??'');
   setTransportCompanyName(resolvedCompanyName);
   if(resolvedCompanyName){
    try{saveSavedTransportCompanyName(userId,resolvedCompanyName);}catch(storageError){console.warn('[DailyInspection] 운송사업자명 캐시 저장 실패:',storageError);}
@@ -418,7 +427,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    try{saveSavedTransportCompanyName(userId,normalizedCompanyName);}catch(storageError){
     console.warn('[DailyInspection] 운송사업자명 캐시 저장 실패:',storageError);
    }
-   if(authUser?.id&&!savePendingDailyInspectionProfileIdentity(userId,profileIdentity)){
+   if(authUser?.id&&isCurrentInspectionDate&&!savePendingDailyInspectionProfileIdentity(userId,profileIdentity)){
     console.warn('[DailyInspection] 내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
     setProfileSaveError('내 정보 동기화 대기 정보를 저장하지 못했습니다. 인터넷 연결 상태를 확인해주세요.');
    }
@@ -499,7 +508,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    }
 
    // 프로필 반영은 점검 기록과 별도 재시도 큐로 관리합니다.
-   if(authUser?.id){
+   if(authUser?.id&&isCurrentInspectionDate){
     setIsSavingProfile(true);
     try{
      const profileSyncResult=await saveDailyInspectionProfileIdentityToServer(profileIdentity);
@@ -673,7 +682,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
      <input value={vehicleNumber} onChange={e=>{markFormTouched();setVehicleNumber(e.target.value);}} maxLength={30} placeholder="차량번호" className={`${fieldClass} block w-full !mt-1 !px-1.5 text-center text-xs`} style={{textAlign:"center"}}/>
     </label>
    </div>
-   {(hasMissingIdentity||identityChanged)&&<div className="mt-3">
+   {isCurrentInspectionDate&&(hasMissingIdentity||identityChanged)&&<div className="mt-3">
     <p className={`mb-2 text-xs ${mutedClass}`}>점검 완료 저장 시 운전자명, 운송사업자명, 차량번호가 로그인 계정의 내 정보에 자동 반영됩니다.</p>
     <button type="button" onClick={handleSaveIdentity} disabled={!authUser?.id||!driverName.trim()||!transportCompanyName.trim()||!vehicleNumber.trim()||isSavingProfile} className="w-full rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-40">{isSavingProfile?'내정보 저장 중...':'입력한 정보를 내정보에 저장'}</button>
     {!authUser?.id&&<p className={`mt-2 text-xs ${mutedClass}`}>로그인하면 입력한 정보를 내정보에 저장할 수 있습니다.</p>}
