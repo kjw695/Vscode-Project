@@ -10,6 +10,7 @@ on:
       - fix/daily-inspection-offline-two-year-20261206
       - fix/daily-inspection-save-pdf-20261206
       - fix/daily-inspection-kakao-defect-pdf-20261206
+      - fix/daily-inspection-profile-link-20261207
   pull_request:
     branches:
       - feature/account-data-isolation
