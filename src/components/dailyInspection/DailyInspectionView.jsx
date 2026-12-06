@@ -151,7 +151,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    setDriverName(resolvedName);
    setVehicleNumber(resolvedVehicle);
    setTransportCompanyName(resolvedCompanyName||'');
-   if(profile){
+   if(profile?.id){
     saveSavedDriverIdentity(userId,{
      driverName:profile?.full_name||profile?.display_name||'',
      vehicleNumber:profile?.vehicle_number||''
@@ -162,7 +162,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    }
   }
   setProfileSaveMessage('');setProfileSaveError('');
- },[userId,date,profile?.full_name,profile?.display_name,profile?.vehicle_number,profile?.transport_company_name,profile?.daily_inspection_identity_updated_at]);
+ },[userId,date,profile?.id,profile?.full_name,profile?.display_name,profile?.vehicle_number,profile?.transport_company_name,profile?.daily_inspection_identity_updated_at]);
 
  const syncPendingLocalRecords = () => {
   if (!authUser?.id || savingRecordRef.current) return Promise.resolve();
