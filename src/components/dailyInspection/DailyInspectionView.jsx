@@ -444,38 +444,35 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    if(!record)throw new Error('점검 기록을 저장하지 못했습니다.');
    try{saveSavedTransportCompanyName(userId,normalizedCompanyName);}catch(storageError){console.warn('[DailyInspection] 운송사업자명 자동 저장 실패:',storageError);}
 
-   // 점검 기록 저장과 프로필 자동 갱신을 분리해, 프로필 요청이 기록 저장을 지연시키지 않게 합니다.
-   if(authUser?.id&&(hasMissingIdentity||identityChanged)){
-    setIsSavingProfile(true);
-    try{
-     const {error}=await supabase.from('profiles').update({full_name:normalizedName,vehicle_number:normalizedVehicle}).eq('id',authUser.id);
-     if(error)throw error;
-     await refreshProfile();
-     setProfileSaveMessage('이름과 차량번호가 내정보에 자동 저장되었습니다.');
-     setProfileSaveError('');
-    }catch(profileError){
-     console.warn('[DailyInspection] 내정보 자동 저장 실패. 점검 기록은 별도로 저장되었습니다.',profileError);
-     setProfileSaveError('내정보는 인터넷 연결 후 다시 저장해주세요. 점검 기록은 저장되었습니다.');
-    }finally{
-     setIsSavingProfile(false);
-    }
+   // 기록 저장 완료를 기다리는 추가 조회 대신 기기 이력을 먼저 반영합니다.
+   const [selectedYear,selectedMonthNumber]=selectedMonth.split('-');
+   setMonthRecords(listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber));
+   if(authUser?.id&&record.storageMode==='server'){
+    listDailyInspectionRecordsFromServer(selectedYear,selectedMonthNumber)
+     .then(cloudRecords=>setMonthRecords(cloudRecords))
+     .catch(listError=>{
+      console.warn('[DailyInspection] 저장 후 월별 서버 기록 조회 실패:',listError);
+      setMonthRecords(listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber));
+     });
    }
 
-   setCurrentRecord(record);
-   setIsSaved(true);
-   setCorrectionReason('');
-   setActionNotes(payload.actionNotes);
-   const [selectedYear,selectedMonthNumber]=selectedMonth.split('-');
-   if(authUser?.id&&record.storageMode==='server'){
-    try{
-     const cloudRecords=await listDailyInspectionRecordsFromServer(selectedYear,selectedMonthNumber);
-     setMonthRecords(cloudRecords);
-    }catch(listError){
-     console.warn('[DailyInspection] 저장 후 월별 서버 기록 조회 실패:',listError);
-     setMonthRecords(listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber));
-    }
-   }else{
-    setMonthRecords(listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber));
+   // 프로필 갱신은 점검 기록 저장 완료 후 별도로 진행합니다.
+   if(authUser?.id&&(hasMissingIdentity||identityChanged)){
+    setIsSavingProfile(true);
+    (async()=>{
+     try{
+      const {error}=await supabase.from('profiles').update({full_name:normalizedName,vehicle_number:normalizedVehicle}).eq('id',authUser.id);
+      if(error)throw error;
+      await refreshProfile();
+      setProfileSaveMessage('이름과 차량번호가 내정보에 자동 저장되었습니다.');
+      setProfileSaveError('');
+     }catch(profileError){
+      console.warn('[DailyInspection] 내정보 자동 저장 실패. 점검 기록은 별도로 저장되었습니다.',profileError);
+      setProfileSaveError('내정보는 인터넷 연결 후 다시 저장해주세요. 점검 기록은 저장되었습니다.');
+     }finally{
+      setIsSavingProfile(false);
+     }
+    })();
    }
    onSaved?.(record);
    formTouchedRef.current=false;
@@ -486,7 +483,6 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   }finally{
    savingRecordRef.current=false;
    setIsSavingRecord(false);
-   setIsSavingProfile(false);
   }
  };
  const openReminderSettings=()=>{
@@ -673,7 +669,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   {saveNotice&&<p className="mb-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 p-3 text-sm text-amber-700 dark:text-amber-300">{saveNotice}</p>}
   {saveError&&<p className="mb-3 rounded-lg bg-red-50 dark:bg-red-950/30 p-3 text-sm text-red-600">{saveError}</p>}
   {isSaved&&<p className="mb-3 flex items-center gap-2 text-sm font-semibold text-emerald-600"><CheckCircle2 size={17}/> {currentRecord?.syncStatus==='pending'?'점검 기록이 휴대폰에 저장되었으며 서버 동기화를 기다리고 있습니다.':(['server','server-cache'].includes(currentRecord?.storageMode)?'점검 기록이 서버에 저장되어 있습니다.':'점검 기록이 이 기기에 저장되어 있습니다.')}</p>}
-  <button type="button" onClick={handleSave} disabled={!canSave||isSavingProfile||isSavingRecord} className="w-full rounded-xl bg-blue-600 py-3.5 text-sm font-black text-white disabled:opacity-40">{isSavingRecord?'저장 중...':isSavingProfile?'내정보 저장 중...':currentRecord?'기존 기록 덮어쓰기':'점검 완료 저장'}</button>
+  <button type="button" onClick={handleSave} disabled={!canSave||isSavingRecord} className="w-full rounded-xl bg-blue-600 py-3.5 text-sm font-black text-white disabled:opacity-40">{isSavingRecord?'저장 중...':currentRecord?'기존 기록 덮어쓰기':'점검 완료 저장'}</button>
   {!canSave&&<p className={`mt-2 text-center text-xs ${mutedClass}`}>운송사업자명, 모든 점검 항목, 운전자 서명 및 필수 조치·정정 내용을 입력해야 저장됩니다.</p>}
   {currentRecord&&<p className={`mt-2 text-center text-xs ${mutedClass}`}>최근 저장 시각: {formatTimestamp(currentRecord.completedAt||currentRecord.updatedAt)} · 같은 날짜 기록은 최신본 1건만 보관</p>}
 
