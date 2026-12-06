@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ClipboardCheck, Printer, History, CalendarDays, ChevronLeft, ChevronRight, Bell, X } from 'lucide-react';
-import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, listAllLocalDailyInspectionRecords, listPendingDailyInspectionRecords, markDailyInspectionRecordSynced } from '../../services/dailyInspectionService';
+import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, listAllLocalDailyInspectionRecords } from '../../services/dailyInspectionService';
 import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionRecordsFromServer, saveDailyInspectionRecordToServer, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
+import { syncPendingDailyInspectionRecords, waitForDailyInspectionSync } from '../../services/dailyInspectionSyncService';
+import { App as CapacitorApp } from '@capacitor/app';
 import { printDailyInspectionMonth } from './dailyInspectionPrint';
 import SignaturePad from './DailyInspectionSignaturePad';
 import { supabase } from '../../lib/supabaseClient';
@@ -103,7 +105,6 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  const [profileSaveMessage,setProfileSaveMessage]=useState('');
  const [profileSaveError,setProfileSaveError]=useState('');
  const legacySyncDoneRef=useRef(false);
- const pendingSyncPromiseRef=useRef(null);
  const savingRecordRef=useRef(false);
  const refreshRecordsRef=useRef(null);
  const refreshRequestIdRef=useRef(0);
@@ -129,29 +130,8 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  },[userId,profile?.full_name,profile?.display_name,profile?.vehicle_number]);
 
  const syncPendingLocalRecords = () => {
-  if (!authUser?.id || savingRecordRef.current || formTouchedRef.current) return Promise.resolve();
-  if (pendingSyncPromiseRef.current) return pendingSyncPromiseRef.current;
-  const syncPromise = (async () => {
-   const pendingRecords = listPendingDailyInspectionRecords(userId);
-   for (const localRecord of pendingRecords) {
-    if (savingRecordRef.current || formTouchedRef.current) break;
-    const recordDate = String(localRecord.inspectionDate || localRecord.date || '').slice(0, 10);
-    const signature = localRecord.driverSignature || readSavedDriverSignature(userId);
-    if (!recordDate || !signature) continue;
-    try {
-     const signatureVersion = await saveDailyInspectionSignatureToServer(signature);
-     const serverRecord = await saveDailyInspectionRecordToServer(authUser.id, recordDate, localRecord, signatureVersion.signature_id);
-     markDailyInspectionRecordSynced(userId, recordDate, serverRecord);
-    } catch (error) {
-     console.warn('[DailyInspection] 오프라인 점검 기록 동기화를 다음 연결 시 재시도합니다.', error);
-     break;
-    }
-   }
-  })();
-  pendingSyncPromiseRef.current = syncPromise;
-  return syncPromise.finally(() => {
-   if (pendingSyncPromiseRef.current === syncPromise) pendingSyncPromiseRef.current = null;
-  });
+  if (!authUser?.id || savingRecordRef.current) return Promise.resolve();
+  return syncPendingDailyInspectionRecords(userId, authUser.id);
  };
 
  const refreshRecords=async()=>{
@@ -249,6 +229,20 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   const handleOnline=()=>{refreshRecordsRef.current?.();};
   window.addEventListener('online',handleOnline);
   return()=>window.removeEventListener('online',handleOnline);
+ },[]);
+  useEffect(()=>{
+  let disposed=false;
+  let appStateListener=null;
+  CapacitorApp.addListener('appStateChange',({isActive})=>{
+   if(isActive)refreshRecordsRef.current?.();
+  }).then(handle=>{
+   if(disposed)handle.remove();
+   else appStateListener=handle;
+  }).catch(error=>console.warn('[DailyInspection] 앱 복귀 후 동기화 감지 연결 실패:',error));
+  return()=>{
+   disposed=true;
+   if(appStateListener)appStateListener.remove();
+  };
  },[]);
  useEffect(()=>{setSelectedMonth(String(date||'').slice(0,7));},[date]);
  useEffect(()=>{
@@ -418,7 +412,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    if(authUser?.id){
     try{
      // 이미 진행 중인 이전 기록 동기화만 기다립니다. 현재 기록은 기기에 먼저 저장된 상태입니다.
-     if(pendingSyncPromiseRef.current)await pendingSyncPromiseRef.current;
+     await waitForDailyInspectionSync(userId, authUser.id);
 
      const signatureVersion=await saveDailyInspectionSignatureToServer(driverSignature);
      const serverRecord=await saveDailyInspectionRecordToServer(authUser.id,date,payload,signatureVersion.signature_id);
