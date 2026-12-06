@@ -115,9 +115,14 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  useEffect(()=>{
   if(!formTouchedRef.current){
    const cachedIdentity=readSavedDriverIdentity(userId);
-   const resolvedName=profile?.full_name||profile?.display_name||cachedIdentity.driverName||'';
-   const resolvedVehicle=profile?.vehicle_number||cachedIdentity.vehicleNumber||'';
-   const resolvedCompanyName=profile?.transport_company_name??readSavedTransportCompanyName(userId);
+   const historicalRecord=String(date||'').slice(0,10)!==getDeviceDateKey()
+    ? readDailyInspectionRecord(userId,date)
+    : null;
+   const resolvedName=historicalRecord?.driverName||profile?.full_name||profile?.display_name||cachedIdentity.driverName||'';
+   const resolvedVehicle=historicalRecord?.vehicleNumber||profile?.vehicle_number||cachedIdentity.vehicleNumber||'';
+   const resolvedCompanyName=historicalRecord
+    ? (historicalRecord.transportCompanyName??'')
+    : (profile?.transport_company_name??readSavedTransportCompanyName(userId));
    setDriverName(resolvedName);
    setVehicleNumber(resolvedVehicle);
    setTransportCompanyName(resolvedCompanyName||'');
@@ -132,7 +137,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    }
   }
   setProfileSaveMessage('');setProfileSaveError('');
- },[userId,profile?.full_name,profile?.display_name,profile?.vehicle_number,profile?.transport_company_name]);
+ },[userId,date,profile?.full_name,profile?.display_name,profile?.vehicle_number,profile?.transport_company_name]);
 
  const syncPendingLocalRecords = () => {
   if (!authUser?.id || savingRecordRef.current) return Promise.resolve();
