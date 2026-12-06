@@ -6,6 +6,9 @@ import {
     saveSavedDriverIdentity,
     readSavedTransportCompanyName,
     saveSavedTransportCompanyName,
+    readPendingDailyInspectionProfileIdentity,
+    savePendingDailyInspectionProfileIdentity,
+    clearPendingDailyInspectionProfileIdentity,
     readDailyInspectionRecord,
     saveDailyInspectionRecord,
     clearDailyInspectionLocalRecords
@@ -71,6 +74,31 @@ describe('dailyInspectionService offline persistence', () => {
 
         saveSavedTransportCompanyName(userId, '');
         expect(readSavedTransportCompanyName(userId)).toBe('');
+    });
+
+    test('keeps only the newest account profile identity in the offline retry queue', () => {
+        const older = {
+            fullName: '이전 운전자',
+            transportCompanyName: '이전 운송사',
+            vehicleNumber: '11가1111',
+            updatedAt: '2026-12-05T01:00:00.000Z'
+        };
+        const newer = {
+            fullName: '최신 운전자',
+            transportCompanyName: '최신 운송사',
+            vehicleNumber: '22나2222',
+            updatedAt: '2026-12-05T02:00:00.000Z'
+        };
+
+        expect(savePendingDailyInspectionProfileIdentity(userId, newer)).toBe(true);
+        expect(savePendingDailyInspectionProfileIdentity(userId, older)).toBe(true);
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual(newer);
+        expect(readPendingDailyInspectionProfileIdentity('another-user')).toBeNull();
+
+        expect(clearPendingDailyInspectionProfileIdentity(userId, older.updatedAt)).toBe(false);
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual(newer);
+        expect(clearPendingDailyInspectionProfileIdentity(userId, newer.updatedAt)).toBe(true);
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toBeNull();
     });
 
     test('keeps an authenticated offline record in the pending queue', async () => {
