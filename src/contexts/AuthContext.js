@@ -202,7 +202,20 @@ setupDeepLink().catch((error) => {
             if (isMounted) setProfile(null);
         });
 
-        return () => { isMounted = false; };
+        const handleProfileIdentitySync = (event) => {
+            const syncedUserId = event?.detail?.userId;
+            if (syncedUserId && syncedUserId !== user.id) return;
+            refreshProfile().catch((error) => {
+                console.warn('[Auth] 오프라인 내 정보 동기화 후 프로필 갱신 실패:', error);
+            });
+        };
+
+        window.addEventListener('deliverytracker:profile-identity-sync-completed', handleProfileIdentitySync);
+
+        return () => {
+            isMounted = false;
+            window.removeEventListener('deliverytracker:profile-identity-sync-completed', handleProfileIdentitySync);
+        };
     }, [user?.id, refreshProfile]);
 
     // 구글 로그인
