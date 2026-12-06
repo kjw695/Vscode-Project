@@ -222,7 +222,7 @@ public class DailyInspectionPrintPlugin extends Plugin {
                                 return;
                             }
 
-                            String[] parts = metrics.split("\\\\|", 3);
+                            String[] parts = metrics.split("\\|", 3);
                             if (parts.length < 2) {
                                 releasePrintView(webView);
                                 call.reject("PDF 페이지 정보를 읽지 못했습니다.");
