@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ClipboardCheck, Printer, History, CalendarDays, ChevronLeft, ChevronRight, Bell, X } from 'lucide-react';
-import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, listAllLocalDailyInspectionRecords, markDailyInspectionRecordSynced } from '../../services/dailyInspectionService';
-import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionRecordsFromServer, saveDailyInspectionRecordToServer, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
+import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, savePendingDailyInspectionProfileIdentity, clearPendingDailyInspectionProfileIdentity, listAllLocalDailyInspectionRecords, markDailyInspectionRecordSynced } from '../../services/dailyInspectionService';
+import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionRecordsFromServer, saveDailyInspectionRecordToServer, saveDailyInspectionProfileIdentityToServer, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
 import { syncPendingDailyInspectionRecords, waitForDailyInspectionSync } from '../../services/dailyInspectionSyncService';
 import { App as CapacitorApp } from '@capacitor/app';
 import { printDailyInspectionMonth } from './dailyInspectionPrint';
 import SignaturePad from './DailyInspectionSignaturePad';
-import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../contexts/AuthContext';
 import { enableDailyInspectionReminder, disableDailyInspectionReminder, readDailyInspectionReminder } from '../../services/dailyInspectionReminderService';
 
@@ -76,7 +75,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  const [saveNotice,setSaveNotice]=useState('');
  const [isSaved,setIsSaved]=useState(false);
  const [isSavingRecord,setIsSavingRecord]=useState(false);
- const [transportCompanyName,setTransportCompanyName]=useState(()=>readSavedTransportCompanyName(userId));
+ const [transportCompanyName,setTransportCompanyName]=useState(()=>profile?.transport_company_name??readSavedTransportCompanyName(userId));
  const [driverName,setDriverName]=useState(()=>profile?.full_name||profile?.display_name||readSavedDriverIdentity(userId).driverName||'');
  const [vehicleNumber,setVehicleNumber]=useState(()=>profile?.vehicle_number||readSavedDriverIdentity(userId).vehicleNumber||'');
  const [driverSignature,setDriverSignature]=useState('');
@@ -117,17 +116,22 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    const cachedIdentity=readSavedDriverIdentity(userId);
    const resolvedName=profile?.full_name||profile?.display_name||cachedIdentity.driverName||'';
    const resolvedVehicle=profile?.vehicle_number||cachedIdentity.vehicleNumber||'';
+   const resolvedCompanyName=profile?.transport_company_name??readSavedTransportCompanyName(userId);
    setDriverName(resolvedName);
    setVehicleNumber(resolvedVehicle);
+   setTransportCompanyName(resolvedCompanyName||'');
    if(profile?.full_name||profile?.display_name||profile?.vehicle_number){
     saveSavedDriverIdentity(userId,{
      driverName:profile?.full_name||profile?.display_name||'',
      vehicleNumber:profile?.vehicle_number||''
     });
    }
+   if(profile?.transport_company_name!=null){
+    saveSavedTransportCompanyName(userId,profile.transport_company_name);
+   }
   }
   setProfileSaveMessage('');setProfileSaveError('');
- },[userId,profile?.full_name,profile?.display_name,profile?.vehicle_number]);
+ },[userId,profile?.full_name,profile?.display_name,profile?.vehicle_number,profile?.transport_company_name]);
 
  const syncPendingLocalRecords = () => {
   if (!authUser?.id || savingRecordRef.current) return Promise.resolve();
@@ -145,7 +149,9 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    setCurrentRecord(localLatest);
    setAnswers(localLatest?.answers&&typeof localLatest.answers==='object'?localLatest.answers:{});
    setActionNotes(localLatest?.actionNotes||'');
-   setTransportCompanyName(localLatest?.transportCompanyName||cachedCompanyName||'');
+   setTransportCompanyName(localLatest
+    ? (localLatest.transportCompanyName||'')
+    : (profile?.transport_company_name??cachedCompanyName??''));
    setDriverName(localLatest?.driverName||profile?.full_name||profile?.display_name||localIdentity.driverName||'');
    setVehicleNumber(localLatest?.vehicleNumber||profile?.vehicle_number||localIdentity.vehicleNumber||'');
    setSavedDriverSignature(savedSignature);
@@ -206,7 +212,9 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   }
   setAnswers(latest?.answers&&typeof latest.answers==='object'?latest.answers:{});
   setActionNotes(latest?.actionNotes||'');
-  const resolvedCompanyName=latest?.transportCompanyName||localLatest?.transportCompanyName||cachedCompanyName||'';
+  const resolvedCompanyName=latest
+   ? (latest.transportCompanyName||'')
+   : (profile?.transport_company_name??localLatest?.transportCompanyName??cachedCompanyName??'');
   setTransportCompanyName(resolvedCompanyName);
   if(resolvedCompanyName){
    try{saveSavedTransportCompanyName(userId,resolvedCompanyName);}catch(storageError){console.warn('[DailyInspection] 운송사업자명 캐시 저장 실패:',storageError);}
@@ -296,8 +304,11 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  const selectedMonthRecordCount=monthRecords.length+(currentRecordMatchesSelectedMonth&&!currentRecordAlreadyInMonthList?1:0);
  const profileName=profile?.full_name||profile?.display_name||'';
  const profileVehicleNumber=profile?.vehicle_number||'';
- const hasMissingIdentity=!profileName.trim()||!profileVehicleNumber.trim();
- const identityChanged=driverName.trim()!==profileName.trim()||vehicleNumber.trim()!==profileVehicleNumber.trim();
+ const profileCompanyName=profile?.transport_company_name||'';
+ const hasMissingIdentity=!profileName.trim()||!profileVehicleNumber.trim()||!profileCompanyName.trim();
+ const identityChanged=driverName.trim()!==profileName.trim()
+  ||vehicleNumber.trim()!==profileVehicleNumber.trim()
+  ||transportCompanyName.trim()!==profileCompanyName.trim();
  const canSave=allAnswered&&(badItems.length===0||actionNotes.trim().length>0)&&Boolean(transportCompanyName.trim())&&Boolean(driverName.trim())&&Boolean(vehicleNumber.trim())&&Boolean(driverSignature)&&(!currentRecord||Boolean(correctionReason.trim()));
 
  const handleTransportCompanyNameChange=(value)=>{
@@ -345,16 +356,33 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  };
  const handleSaveIdentity=async()=>{
   if(!authUser?.id){setProfileSaveError('내정보에 저장하려면 먼저 로그인해주세요.');return;}
-  const name=driverName.trim(),vehicle=vehicleNumber.trim();
-  if(!name||!vehicle){setProfileSaveError('이름과 차량번호를 모두 입력해주세요.');return;}
+  const identity={
+   fullName:driverName.trim(),
+   transportCompanyName:transportCompanyName.trim(),
+   vehicleNumber:vehicleNumber.trim(),
+   updatedAt:new Date().toISOString()
+  };
+  if(!identity.fullName||!identity.transportCompanyName||!identity.vehicleNumber){
+   setProfileSaveError('운전자명, 운송사업자명, 차량번호를 모두 입력해주세요.');
+   return;
+  }
   setIsSavingProfile(true);setProfileSaveError('');setProfileSaveMessage('');
   try{
-   saveSavedDriverIdentity(userId,{driverName:name,vehicleNumber:vehicle});
-   const {error}=await supabase.from('profiles').update({full_name:name,vehicle_number:vehicle}).eq('id',authUser.id);
-   if(error)throw error;
-   await refreshProfile();setProfileSaveMessage('이름과 차량번호가 내정보에 저장되었습니다.');
-  }catch(error){console.error('[DailyInspection] 내정보 저장 실패:',error);setProfileSaveError(error.message||'내정보 저장에 실패했습니다.');}
-  finally{setIsSavingProfile(false);}
+   saveSavedDriverIdentity(userId,{driverName:identity.fullName,vehicleNumber:identity.vehicleNumber});
+   saveSavedTransportCompanyName(userId,identity.transportCompanyName);
+   if(!savePendingDailyInspectionProfileIdentity(userId,identity)){
+    throw new Error('내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
+   }
+   const result=await saveDailyInspectionProfileIdentityToServer(identity);
+   clearPendingDailyInspectionProfileIdentity(userId,identity.updatedAt);
+   await refreshProfile();
+   setProfileSaveMessage(result.stale
+    ? '다른 기기에서 더 최근에 저장한 내 정보가 유지되었습니다.'
+    : '운전자명, 운송사업자명, 차량번호가 내 정보에 저장되었습니다.');
+  }catch(error){
+   console.error('[DailyInspection] 내정보 저장 실패:',error);
+   setProfileSaveError('내 정보 서버 반영을 대기 중입니다. 인터넷 연결 후 자동으로 다시 시도합니다.');
+  }finally{setIsSavingProfile(false);}
  };
 
  const handleSave=async()=>{
@@ -365,6 +393,12 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   setSaveNotice('');
   const normalizedCompanyName=transportCompanyName.trim();
   const normalizedName=driverName.trim(),normalizedVehicle=vehicleNumber.trim();
+  const profileIdentity={
+   fullName:normalizedName,
+   transportCompanyName:normalizedCompanyName,
+   vehicleNumber:normalizedVehicle,
+   updatedAt:new Date().toISOString()
+  };
   try{
    const payload={
     answers:Object.fromEntries(ALL_ITEMS.map(item=>[item.id,answers[item.id]])),actionNotes:badItems.length>0?actionNotes.trim():'',transportCompanyName:normalizedCompanyName,driverName:normalizedName,vehicleNumber:normalizedVehicle,
@@ -372,8 +406,12 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
     isNotOperated:false,completed:true
    };
 
-   // 운전자명과 차량번호는 서버 작업 전에 기기에 먼저 보존합니다.
+   // 점검 기록과 계정 프로필 변경분을 각각 기기에 먼저 보존합니다.
    saveSavedDriverIdentity(userId,{driverName:normalizedName,vehicleNumber:normalizedVehicle});
+   saveSavedTransportCompanyName(userId,normalizedCompanyName);
+   if(authUser?.id&&!savePendingDailyInspectionProfileIdentity(userId,profileIdentity)){
+    throw new Error('내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
+   }
 
    // 네트워크 대기나 이전 기록 동기화보다 현재 점검표의 기기 저장을 우선합니다.
    let localRecord=null;
@@ -450,23 +488,23 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
      });
    }
 
-   // 프로필 갱신은 점검 기록 저장 완료 후 별도로 진행합니다.
-   if(authUser?.id&&(hasMissingIdentity||identityChanged)){
+   // 프로필 반영은 점검 기록과 별도 재시도 큐로 관리합니다.
+   if(authUser?.id){
     setIsSavingProfile(true);
-    (async()=>{
-     try{
-      const {error}=await supabase.from('profiles').update({full_name:normalizedName,vehicle_number:normalizedVehicle}).eq('id',authUser.id);
-      if(error)throw error;
-      await refreshProfile();
-      setProfileSaveMessage('이름과 차량번호가 내정보에 자동 저장되었습니다.');
-      setProfileSaveError('');
-     }catch(profileError){
-      console.warn('[DailyInspection] 내정보 자동 저장 실패. 점검 기록은 별도로 저장되었습니다.',profileError);
-      setProfileSaveError('내정보는 인터넷 연결 후 다시 저장해주세요. 점검 기록은 저장되었습니다.');
-     }finally{
-      setIsSavingProfile(false);
-     }
-    })();
+    try{
+     const profileSyncResult=await saveDailyInspectionProfileIdentityToServer(profileIdentity);
+     clearPendingDailyInspectionProfileIdentity(userId,profileIdentity.updatedAt);
+     await refreshProfile();
+     setProfileSaveMessage(profileSyncResult.stale
+      ? '다른 기기에서 더 최근에 저장한 내 정보가 유지되었습니다.'
+      : '운전자명, 운송사업자명, 차량번호가 내 정보에 자동 반영되었습니다.');
+     setProfileSaveError('');
+    }catch(profileError){
+     console.warn('[DailyInspection] 내정보 자동 동기화를 대기열에 보관합니다.',profileError);
+     setProfileSaveError('내 정보는 인터넷 연결 후 자동으로 다시 동기화됩니다. 점검 기록은 별도로 저장되었습니다.');
+    }finally{
+     setIsSavingProfile(false);
+    }
    }
    onSaved?.(record);
    formTouchedRef.current=false;
@@ -626,7 +664,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
     </label>
    </div>
    {(hasMissingIdentity||identityChanged)&&<div className="mt-3">
-    <p className={`mb-2 text-xs ${mutedClass}`}>점검 완료 저장 시 로그인 계정의 내정보에도 이름과 차량번호가 반영됩니다.</p>
+    <p className={`mb-2 text-xs ${mutedClass}`}>점검 완료 저장 시 운전자명, 운송사업자명, 차량번호가 로그인 계정의 내 정보에 자동 반영됩니다.</p>
     <button type="button" onClick={handleSaveIdentity} disabled={!authUser?.id||!driverName.trim()||!vehicleNumber.trim()||isSavingProfile} className="w-full rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-40">{isSavingProfile?'내정보 저장 중...':'입력한 정보를 내정보에 저장'}</button>
     {!authUser?.id&&<p className={`mt-2 text-xs ${mutedClass}`}>로그인하면 입력한 정보를 내정보에 저장할 수 있습니다.</p>}
    </div>}
