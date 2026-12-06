@@ -40,14 +40,18 @@ function VolumeCalendarSettingsView({
         [localGroups]
     );
 
-    const availableItems = useMemo(
+    const groupableItems = useMemo(
         () => (Array.isArray(incomeConfig) ? incomeConfig : []).filter((item) => (
             item?.key &&
             item.isVisible !== false &&
-            item.isLegacyCompatibilityOnly !== true &&
-            !usedItemKeys.has(String(item.key))
+            item.isLegacyCompatibilityOnly !== true
         )),
-        [incomeConfig, usedItemKeys]
+        [incomeConfig]
+    );
+
+    const availableItems = useMemo(
+        () => groupableItems.filter((item) => !usedItemKeys.has(String(item.key))),
+        [groupableItems, usedItemKeys]
     );
 
     const editingGroup = localGroups.find((group) => group.id === editingGroupId) || null;
@@ -156,8 +160,8 @@ function VolumeCalendarSettingsView({
 
 
     const handleOpenGroupCreator = () => {
-        if (localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS) {
-            setNotice('그룹은 최대 4개입니다. 먼저 기존 그룹을 합치거나 달력에서 제외해주세요.');
+        if (groupableItems.length === 0) {
+            setNotice('그룹으로 만들 수 있는 항목이 없습니다.');
             return;
         }
         setNewGroupName('');
@@ -177,9 +181,9 @@ function VolumeCalendarSettingsView({
 
     const handleCreateGroup = () => {
         const name = newGroupName.trim();
-        const availableKeys = new Set(availableItems.map((item) => String(item.key)));
-        const itemKeys = Array.from(new Set(newGroupItemKeys))
-            .filter((key) => availableKeys.has(key));
+        const groupableKeys = new Set(groupableItems.map((item) => String(item.key)));
+        const itemKeys = Array.from(new Set(newGroupItemKeys.map(String)))
+            .filter((key) => groupableKeys.has(key));
 
         if (!name) {
             setNotice('그룹 이름을 입력해주세요.');
@@ -189,59 +193,62 @@ function VolumeCalendarSettingsView({
             setNotice('새 그룹에 넣을 항목을 하나 이상 선택해주세요.');
             return;
         }
-        if (localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS) {
-            setNotice('그룹은 최대 4개입니다. 먼저 기존 그룹을 합치거나 달력에서 제외해주세요.');
+
+        // 선택한 항목은 기존 그룹에서 빼서 새 그룹으로 옮깁니다.
+        const selectedKeys = new Set(itemKeys);
+        const remainingGroups = localGroups
+            .map((group) => ({
+                ...group,
+                itemKeys: group.itemKeys.filter((key) => !selectedKeys.has(key))
+            }))
+            .filter((group) => group.itemKeys.length > 0);
+
+        if (remainingGroups.length + 1 > MAX_VOLUME_CALENDAR_GROUPS) {
+            setNotice('새 그룹을 만들면 달력의 4칸을 초과합니다. 기존 그룹의 항목을 더 선택해 함께 옮기거나 먼저 그룹을 합쳐주세요.');
             return;
         }
 
+        const existingIds = new Set(localGroups.map((group) => group.id));
+        let newGroupId = 'volume-group-custom-' + Date.now();
+        let suffix = 1;
+        while (existingIds.has(newGroupId)) {
+            newGroupId = 'volume-group-custom-' + Date.now() + '-' + suffix;
+            suffix += 1;
+        }
+
         const newGroup = {
-            id: 'volume-group-custom-' + Date.now(),
+            id: newGroupId,
             name,
             shortLabel: name.slice(0, 1),
             itemKeys
         };
 
-        setLocalGroups((previous) => {
-            if (previous.length >= MAX_VOLUME_CALENDAR_GROUPS) return previous;
-            const alreadyUsed = new Set(previous.flatMap((group) => group.itemKeys));
-            const safeKeys = newGroup.itemKeys.filter((key) => !alreadyUsed.has(key));
-            if (safeKeys.length === 0) return previous;
-            return [...previous, { ...newGroup, itemKeys: safeKeys }];
-        });
+        setLocalGroups([...remainingGroups, newGroup]);
         setIsCreatingGroup(false);
         setNewGroupName('');
         setNewGroupItemKeys([]);
-        setNotice("'" + name + "' 그룹을 만들었습니다.");
+        setNotice("'" + name + "' 그룹을 만들고 선택한 항목을 옮겼습니다.");
     };
 
     const handleSplitItem = (groupId, itemKey) => {
         const group = localGroups.find((item) => item.id === groupId);
         if (!group || !group.itemKeys.includes(itemKey)) return;
 
-        if (localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS) {
-            setNotice('그룹은 최대 4개입니다. 먼저 다른 그룹을 합치거나 해제한 뒤 분리해주세요.');
-            return;
-        }
-
+        // 분리는 새 그룹을 추가하지 않고, 현재 그룹에서 항목을 빼 미사용 목록으로 돌립니다.
+        // 따라서 이미 4개 그룹이 표시 중이어도 분리할 수 있습니다.
         const nextKeys = group.itemKeys.filter((key) => key !== itemKey);
-        const separateName = getItemLabel(itemKey);
 
-        setLocalGroups((previous) => {
-            const withoutItem = previous.map((item) => (
+        setLocalGroups((previous) => previous
+            .map((item) => (
                 item.id === groupId ? { ...item, itemKeys: nextKeys } : item
-            )).filter((item) => item.itemKeys.length > 0);
+            ))
+            .filter((item) => item.itemKeys.length > 0));
 
-            return [
-                ...withoutItem,
-                {
-                    id: 'volume-group-' + itemKey,
-                    name: separateName,
-                    shortLabel: separateName.slice(0, 1),
-                    itemKeys: [itemKey]
-                }
-            ];
-        });
-        setNotice('선택한 항목을 별도 그룹으로 분리했습니다.');
+        if (nextKeys.length === 0) {
+            setEditingGroupId(null);
+        }
+        setNewMemberKey('');
+        setNotice("'" + getItemLabel(itemKey) + "' 항목을 그룹에서 분리했습니다. 배치 항목에서 다시 추가할 수 있습니다.");
     };
 
     const handleUngroupAll = (group) => {
@@ -484,7 +491,7 @@ function VolumeCalendarSettingsView({
                 <button
                     type="button"
                     onClick={isCreatingGroup ? handleCreateGroup : handleSave}
-                    disabled={isCreatingGroup && (!newGroupName.trim() || newGroupItemKeys.length === 0 || localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS)}
+                    disabled={isCreatingGroup && (!newGroupName.trim() || newGroupItemKeys.length === 0)}
                     className={`flex shrink-0 items-center rounded-full px-4 py-2 font-bold shadow-md active:scale-95 ${isDarkMode ? 'bg-yellow-500 text-gray-900' : 'bg-yellow-400 text-yellow-900'}`}
                 >
                     <Check size={18} className="mr-1" /> {isCreatingGroup ? '그룹 만들기' : '저장'}
@@ -538,7 +545,7 @@ function VolumeCalendarSettingsView({
                                                 }
                                             }}
                                             style={{ touchAction: group ? 'none' : 'manipulation' }}
-                                            className={`relative flex min-h-[88px] select-none flex-col items-center justify-center rounded-xl border p-1.5 text-center transition-all ${
+                                            className={`relative flex h-full min-h-[116px] select-none flex-col items-center rounded-xl border p-1.5 pt-5 pb-2 text-center transition-all ${
                                                 isDropTarget
                                                     ? 'border-blue-500 bg-blue-500/15 ring-2 ring-blue-500'
                                                     : isSelected
@@ -577,7 +584,7 @@ function VolumeCalendarSettingsView({
                                                         onPointerDown={(event) => event.stopPropagation()}
                                                         onClick={(event) => { event.stopPropagation(); handleMoveButtonClick(index); }}
                                                         aria-label={`${group.name} 이동`}
-                                                        className={`mt-2 flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+                                                        className={`mt-auto flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
                                                             isSelected
                                                                 ? (isDarkMode ? 'bg-amber-400 text-gray-900' : 'bg-amber-500 text-white')
                                                                 : (isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-700')
@@ -608,7 +615,7 @@ function VolumeCalendarSettingsView({
                                     <button
                                         type="button"
                                         onClick={handleOpenGroupCreator}
-                                        disabled={localGroups.length >= MAX_VOLUME_CALENDAR_GROUPS || availableItems.length === 0}
+                                        disabled={groupableItems.length === 0}
                                         className={"flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40 " + (isDarkMode ? 'bg-emerald-900/60 text-emerald-200' : 'bg-emerald-100 text-emerald-800')}
                                     >
                                         <Plus size={13} /> 그룹 만들기
@@ -659,14 +666,15 @@ function VolumeCalendarSettingsView({
 
                         <div className={"rounded-xl border p-3 " + surfaceClass}>
                             <h3 className="mb-1 text-sm font-extrabold">그룹에 묶을 항목 선택</h3>
-                            <p className={"mb-3 text-[11px] " + mutedClass}>여러 항목을 선택하면 하나의 그룹으로 묶입니다. 선택한 항목은 기존 그룹에서 빠져나오지 않습니다.</p>
-                            {availableItems.length === 0 ? (
+                            <p className={"mb-3 text-[11px] " + mutedClass}>기존 그룹에 들어간 항목도 선택할 수 있습니다. 선택한 항목은 기존 그룹에서 빠지고 새 그룹으로 이동합니다.</p>
+                            {groupableItems.length === 0 ? (
                                 <p className={"rounded-lg p-3 text-center text-xs " + softClass}>선택할 수 있는 항목이 없습니다.</p>
                             ) : (
                                 <div className="grid grid-cols-2 gap-2">
-                                    {availableItems.map((item) => {
+                                    {groupableItems.map((item) => {
                                         const itemKey = String(item.key);
                                         const isChecked = newGroupItemKeys.includes(itemKey);
+                                        const currentGroup = localGroups.find((group) => group.itemKeys.includes(itemKey));
                                         return (
                                             <button
                                                 key={item.key}
@@ -679,7 +687,10 @@ function VolumeCalendarSettingsView({
                                                         : (isDarkMode ? 'border-gray-700 bg-gray-900' : 'border-gray-200 bg-gray-50')
                                                 )}
                                             >
-                                                <span className="min-w-0 truncate text-xs font-bold">{getItemName(itemKey)}</span>
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="block truncate text-xs font-bold">{getItemName(itemKey)}</span>
+                                                    <span className={"mt-0.5 block truncate text-[10px] " + mutedClass}>{currentGroup ? "현재 그룹: " + currentGroup.name : "미사용 항목"}</span>
+                                                </span>
                                                 <span className={"flex h-5 w-5 shrink-0 items-center justify-center rounded-md border " + (
                                                     isChecked
                                                         ? 'border-emerald-600 bg-emerald-600 text-white'
