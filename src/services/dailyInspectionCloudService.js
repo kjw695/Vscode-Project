@@ -51,6 +51,23 @@ export const saveDailyInspectionSignatureToServer = async (signatureDataUrl) => 
   return data;
 };
 
+export const saveDailyInspectionProfileIdentityToServer = async (identity) => {
+  if (!identity?.fullName || !identity?.updatedAt) {
+    throw new Error('내 정보에 반영할 운전자 정보가 올바르지 않습니다.');
+  }
+  const { data, error } = await supabase.rpc('sync_my_daily_inspection_identity', {
+    p_full_name: String(identity.fullName).trim(),
+    p_transport_company_name: String(identity.transportCompanyName || '').trim(),
+    p_vehicle_number: String(identity.vehicleNumber || '').trim(),
+    p_identity_updated_at: identity.updatedAt
+  });
+  if (error) throw error;
+  if (data !== 'updated' && data !== 'stale') {
+    throw new Error('내 정보의 서버 반영 결과를 확인하지 못했습니다.');
+  }
+  return { updated: data === 'updated', stale: data === 'stale' };
+};
+
 const attachSignatures = async (rows) => {
   if (!rows.length) return [];
   const ids = [...new Set(rows.map(row => row.signature_version_id).filter(Boolean))];
