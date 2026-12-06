@@ -449,15 +449,11 @@ public class DailyInspectionPrintPlugin extends Plugin {
         if ("kakao".equals(action)) {
             try {
                 getContext().getPackageManager().getPackageInfo("com.kakao.talk", PackageManager.GET_ACTIVITIES);
-                intent.setPackage("com.kakao.talk");
-                getActivity().startActivity(intent);
-                return;
             } catch (PackageManager.NameNotFoundException notInstalled) {
-                intent.setPackage(null);
-            } catch (Exception launchError) {
-                intent.setPackage(null);
+                throw new Exception("카카오톡이 설치되어 있지 않거나 앱 정보를 확인할 수 없습니다. 카카오톡 설치 후 다시 시도해주세요.");
             }
-            getActivity().startActivity(Intent.createChooser(intent, "카카오톡 또는 다른 앱으로 PDF 공유"));
+            intent.setPackage("com.kakao.talk");
+            getActivity().startActivity(intent);
             return;
         }
 
