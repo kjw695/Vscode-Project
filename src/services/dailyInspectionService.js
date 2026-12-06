@@ -288,6 +288,59 @@ export const saveSavedTransportCompanyName = (userId, companyName) => {
     }
 };
 
+const getPendingProfileIdentityKey = (userId) => `${getDailyInspectionStoragePrefix(userId)}profile-identity-pending`;
+
+export const readPendingDailyInspectionProfileIdentity = (userId) => {
+    if (!userId) return null;
+    try {
+        const parsed = JSON.parse(localStorage.getItem(getPendingProfileIdentityKey(userId)) || 'null');
+        if (!parsed || typeof parsed !== 'object' || !parsed.updatedAt) return null;
+        return {
+            fullName: String(parsed.fullName || '').trim(),
+            transportCompanyName: String(parsed.transportCompanyName || '').trim(),
+            vehicleNumber: String(parsed.vehicleNumber || '').trim(),
+            updatedAt: String(parsed.updatedAt)
+        };
+    } catch (error) {
+        console.warn('[DailyInspection] 프로필 동기화 대기 정보를 읽지 못했습니다.', error);
+        return null;
+    }
+};
+
+export const savePendingDailyInspectionProfileIdentity = (userId, identity = {}) => {
+    if (!userId) return false;
+    const next = {
+        fullName: String(identity.fullName || '').trim(),
+        transportCompanyName: String(identity.transportCompanyName || '').trim(),
+        vehicleNumber: String(identity.vehicleNumber || '').trim(),
+        updatedAt: String(identity.updatedAt || new Date().toISOString())
+    };
+    if (!next.fullName || !next.updatedAt || Number.isNaN(Date.parse(next.updatedAt))) return false;
+    try {
+        const current = readPendingDailyInspectionProfileIdentity(userId);
+        if (current && Date.parse(current.updatedAt) > Date.parse(next.updatedAt)) return true;
+        localStorage.setItem(getPendingProfileIdentityKey(userId), JSON.stringify(next));
+        return true;
+    } catch (error) {
+        console.warn('[DailyInspection] 프로필 동기화 대기 정보를 저장하지 못했습니다.', error);
+        return false;
+    }
+};
+
+export const clearPendingDailyInspectionProfileIdentity = (userId, expectedUpdatedAt = null) => {
+    if (!userId) return false;
+    try {
+        const current = readPendingDailyInspectionProfileIdentity(userId);
+        if (!current) return true;
+        if (expectedUpdatedAt && current.updatedAt !== String(expectedUpdatedAt)) return false;
+        localStorage.removeItem(getPendingProfileIdentityKey(userId));
+        return true;
+    } catch (error) {
+        console.warn('[DailyInspection] 프로필 동기화 대기 정보를 정리하지 못했습니다.', error);
+        return false;
+    }
+};
+
 const getSavedDriverSignatureKey = (userId) => `${getDailyInspectionStoragePrefix(userId)}saved-driver-signature`;
 
 export const readSavedDriverSignature = (userId) => {
