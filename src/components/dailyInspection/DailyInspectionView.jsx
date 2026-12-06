@@ -3,6 +3,7 @@ import { ArrowLeft, CheckCircle2, ClipboardCheck, Printer, History, CalendarDays
 import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, listAllLocalDailyInspectionRecords, markDailyInspectionRecordSynced } from '../../services/dailyInspectionService';
 import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionRecordsFromServer, saveDailyInspectionRecordToServer, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
 import { syncPendingDailyInspectionRecords, waitForDailyInspectionSync } from '../../services/dailyInspectionSyncService';
+import { App as CapacitorApp } from '@capacitor/app';
 import { printDailyInspectionMonth } from './dailyInspectionPrint';
 import SignaturePad from './DailyInspectionSignaturePad';
 import { supabase } from '../../lib/supabaseClient';
@@ -229,7 +230,21 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   window.addEventListener('online',handleOnline);
   return()=>window.removeEventListener('online',handleOnline);
  },[]);
-  useEffect(()=>{setSelectedMonth(String(date||'').slice(0,7));},[date]);
+   useEffect(()=>{
+  let disposed=false;
+  let appStateListener=null;
+  CapacitorApp.addListener('appStateChange',({isActive})=>{
+   if(isActive&&!savingRecordRef.current)refreshRecordsRef.current?.();
+  }).then(handle=>{
+   if(disposed)handle.remove();
+   else appStateListener=handle;
+  }).catch(error=>console.warn('[DailyInspection] 화면 복귀 후 점검 기록 동기화 감지 연결 실패:',error));
+  return()=>{
+   disposed=true;
+   if(appStateListener)appStateListener.remove();
+  };
+ },[]);
+ useEffect(()=>{setSelectedMonth(String(date||'').slice(0,7));},[date]);
  useEffect(()=>{
   const setting=readDailyInspectionReminder(userId);
   setReminderTime(setting.time);
