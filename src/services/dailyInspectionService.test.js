@@ -56,6 +56,23 @@ describe('dailyInspectionService offline persistence', () => {
         });
     });
 
+    test('allows an explicit empty profile value to clear an older local identity cache', () => {
+        saveSavedDriverIdentity(userId, {
+            driverName: '이전 운전자',
+            vehicleNumber: '12가3456'
+        });
+
+        saveSavedDriverIdentity(userId, {
+            driverName: '',
+            vehicleNumber: ''
+        });
+
+        expect(readSavedDriverIdentity(userId)).toEqual({
+            driverName: '',
+            vehicleNumber: ''
+        });
+    });
+
     test('recovers the transport company name instantly from older local inspection history', async () => {
         await saveDailyInspectionRecord(userId, '2026-11-20', {
             ...sampleRecord,
