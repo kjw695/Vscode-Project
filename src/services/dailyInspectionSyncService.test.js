@@ -1,0 +1,132 @@
+jest.mock('../lib/supabaseClient', () => ({ supabase: {} }));
+jest.mock('./dailyInspectionCloudService', () => ({
+    saveDailyInspectionRecordToServer: jest.fn(),
+    saveDailyInspectionSignatureToServer: jest.fn()
+}));
+
+import {
+    listPendingDailyInspectionRecords,
+    readDailyInspectionRecord,
+    saveDailyInspectionRecord
+} from './dailyInspectionService';
+import {
+    saveDailyInspectionRecordToServer,
+    saveDailyInspectionSignatureToServer
+} from './dailyInspectionCloudService';
+import {
+    syncPendingDailyInspectionRecords,
+    waitForDailyInspectionSync
+} from './dailyInspectionSyncService';
+
+describe('dailyInspectionSyncService', () => {
+    const userId = 'inspection-sync-test-user';
+    const date = '2026-12-05';
+    const signature = 'data:image/png;base64,dGVzdA==';
+    const sampleRecord = {
+        answers: {
+            cleanliness: 'good',
+            lighting: 'good',
+            wipers: 'good',
+            cargoBody: 'good',
+            tires: 'good',
+            cargoFixing: 'good',
+            wheelNuts: 'good',
+            fluidsAndWarning: 'good',
+            seatBelt: 'good',
+            fireExtinguisher: 'good',
+            warningTriangle: 'good'
+        },
+        actionNotes: '',
+        transportCompanyName: '테스트 운송사',
+        driverName: '테스트 운전자',
+        vehicleNumber: '12가3456',
+        driverSignature: signature,
+        completed: true
+    };
+
+    beforeEach(() => {
+        localStorage.clear();
+        jest.clearAllMocks();
+    });
+
+    const savePendingRecord = async () => saveDailyInspectionRecord(
+        userId,
+        date,
+        sampleRecord,
+        { storageMode: 'device-pending', syncStatus: 'pending' }
+    );
+
+    test('uploads a pending local record and marks it synced', async () => {
+        await savePendingRecord();
+        saveDailyInspectionSignatureToServer.mockResolvedValue({
+            signature_id: 'signature-version-1'
+        });
+        saveDailyInspectionRecordToServer.mockResolvedValue({
+            id: 'server-record-1',
+            date,
+            inspectionDate: date,
+            driverSignature: signature,
+            completedAt: '2026-12-05T01:00:00.000Z',
+            storageMode: 'server'
+        });
+
+        const result = await syncPendingDailyInspectionRecords(userId, userId);
+
+        expect(saveDailyInspectionSignatureToServer).toHaveBeenCalledWith(signature);
+        expect(saveDailyInspectionRecordToServer).toHaveBeenCalledWith(
+            userId,
+            date,
+            expect.objectContaining({ answers: sampleRecord.answers }),
+            'signature-version-1'
+        );
+        expect(result).toMatchObject({ syncedCount: 1, pendingCount: 0, blockedCount: 0 });
+        expect(listPendingDailyInspectionRecords(userId)).toHaveLength(0);
+        expect(readDailyInspectionRecord(userId, date)).toMatchObject({
+            id: 'server-record-1',
+            storageMode: 'server-cache',
+            syncStatus: 'synced'
+        });
+    });
+
+    test('keeps the local record pending when the server write fails', async () => {
+        await savePendingRecord();
+        saveDailyInspectionSignatureToServer.mockResolvedValue({
+            signature_id: 'signature-version-1'
+        });
+        saveDailyInspectionRecordToServer.mockRejectedValue(new Error('network unavailable'));
+
+        const result = await syncPendingDailyInspectionRecords(userId, userId);
+
+        expect(result).toMatchObject({ syncedCount: 0, pendingCount: 1, blockedCount: 1 });
+        expect(listPendingDailyInspectionRecords(userId)).toHaveLength(1);
+    });
+
+    test('coalesces repeated reconnect events into one upload and exposes the active sync to saves', async () => {
+        await savePendingRecord();
+
+        let resolveSignature;
+        saveDailyInspectionSignatureToServer.mockReturnValue(
+            new Promise((resolve) => { resolveSignature = resolve; })
+        );
+        saveDailyInspectionRecordToServer.mockResolvedValue({
+            id: 'server-record-1',
+            date,
+            inspectionDate: date,
+            driverSignature: signature,
+            storageMode: 'server'
+        });
+
+        const firstSync = syncPendingDailyInspectionRecords(userId, userId);
+        const secondSync = syncPendingDailyInspectionRecords(userId, userId);
+
+        expect(secondSync).toBe(firstSync);
+        expect(waitForDailyInspectionSync(userId, userId)).toBe(firstSync);
+
+        resolveSignature({ signature_id: 'signature-version-1' });
+        await firstSync;
+
+        expect(saveDailyInspectionSignatureToServer).toHaveBeenCalledTimes(1);
+        expect(saveDailyInspectionRecordToServer).toHaveBeenCalledTimes(1);
+        expect(waitForDailyInspectionSync(userId, userId)).resolves.toBeUndefined();
+    });
+});
