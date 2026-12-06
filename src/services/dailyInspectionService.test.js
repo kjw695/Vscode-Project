@@ -76,29 +76,44 @@ describe('dailyInspectionService offline persistence', () => {
         expect(readSavedTransportCompanyName(userId)).toBe('');
     });
 
-    test('keeps only the newest account profile identity in the offline retry queue', () => {
-        const older = {
-            fullName: '이전 운전자',
-            transportCompanyName: '이전 운송사',
+    test('replaces the pending profile identity by local save order, not device clock time', () => {
+        const firstLocalEdit = {
+            fullName: '첫 번째 입력',
+            transportCompanyName: '첫 번째 운송사',
             vehicleNumber: '11가1111',
-            updatedAt: '2026-12-05T01:00:00.000Z'
+            expectedUpdatedAt: '2026-12-05T00:00:00.000Z',
+            queueId: 'queue-first'
         };
-        const newer = {
-            fullName: '최신 운전자',
-            transportCompanyName: '최신 운송사',
+        const secondLocalEdit = {
+            fullName: '두 번째 입력',
+            transportCompanyName: '두 번째 운송사',
             vehicleNumber: '22나2222',
-            updatedAt: '2026-12-05T02:00:00.000Z'
+            expectedUpdatedAt: '2026-12-05T00:00:00.000Z',
+            queueId: 'queue-second'
         };
 
-        expect(savePendingDailyInspectionProfileIdentity(userId, newer)).toBe(true);
-        expect(savePendingDailyInspectionProfileIdentity(userId, older)).toBe(true);
-        expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual(newer);
+        expect(savePendingDailyInspectionProfileIdentity(userId, secondLocalEdit)).toBe(true);
+        expect(savePendingDailyInspectionProfileIdentity(userId, firstLocalEdit)).toBe(true);
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual(firstLocalEdit);
         expect(readPendingDailyInspectionProfileIdentity('another-user')).toBeNull();
 
-        expect(clearPendingDailyInspectionProfileIdentity(userId, older.updatedAt)).toBe(false);
-        expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual(newer);
-        expect(clearPendingDailyInspectionProfileIdentity(userId, newer.updatedAt)).toBe(true);
+        expect(clearPendingDailyInspectionProfileIdentity(userId, secondLocalEdit.queueId)).toBe(false);
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual(firstLocalEdit);
+        expect(clearPendingDailyInspectionProfileIdentity(userId, firstLocalEdit.queueId)).toBe(true);
         expect(readPendingDailyInspectionProfileIdentity(userId)).toBeNull();
+    });
+
+    test('stores a null server baseline for profiles that have never had an identity version', () => {
+        const identity = {
+            fullName: '신규 운전자',
+            transportCompanyName: '신규 운송사',
+            vehicleNumber: '33다3333',
+            expectedUpdatedAt: null,
+            queueId: 'queue-null-baseline'
+        };
+
+        expect(savePendingDailyInspectionProfileIdentity(userId, identity)).toBe(true);
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual(identity);
     });
 
     test('keeps an authenticated offline record in the pending queue', async () => {
