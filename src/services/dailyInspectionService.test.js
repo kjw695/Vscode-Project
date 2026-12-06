@@ -133,6 +133,27 @@ describe('dailyInspectionService offline persistence', () => {
         expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual(identity);
     });
 
+    test('reads a pending queue created by the previous unreleased device-timestamp format', () => {
+        const legacyQueue = {
+            fullName: '기존 대기 운전자',
+            transportCompanyName: '기존 대기 운송사',
+            vehicleNumber: '44라4444',
+            updatedAt: '2026-12-06T08:30:00.000Z'
+        };
+        localStorage.setItem(
+            'dailyInspection:v2:user:daily-inspection-test-user:profile-identity-pending',
+            JSON.stringify(legacyQueue)
+        );
+
+        expect(readPendingDailyInspectionProfileIdentity(userId)).toEqual({
+            fullName: legacyQueue.fullName,
+            transportCompanyName: legacyQueue.transportCompanyName,
+            vehicleNumber: legacyQueue.vehicleNumber,
+            expectedUpdatedAt: null,
+            queueId: legacyQueue.updatedAt
+        });
+    });
+
     test('keeps an authenticated offline record in the pending queue', async () => {
         const saved = await saveDailyInspectionRecord(userId, date, sampleRecord, {
             storageMode: 'device-pending',
