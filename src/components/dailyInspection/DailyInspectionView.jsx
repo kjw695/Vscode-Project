@@ -554,18 +554,44 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
   const next=new Date(year,month-1+delta,1);
   setSelectedMonth(`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,'0')}`);
  };
- const handlePrint=()=>{
+ const handlePrint=async()=>{
   try{
    const [year,month]=selectedMonth.split('-');
-   // 로그인 사용자는 서버에서 조회한 월별 기록을 PDF 원본으로 사용합니다.
-   // 비로그인 사용자는 기존 기기 저장 기록을 사용합니다.
-   const records=authUser?.id ? [...monthRecords] : listDailyInspectionRecords(userId,year,month);
-   const currentDate=String(currentRecord?.inspectionDate||currentRecord?.date||'').slice(0,10);
-   if(currentRecord&&currentDate.slice(0,7)===selectedMonth&&!records.some(item=>String(item.inspectionDate||item.date||'').slice(0,10)===currentDate)){
-    records.push(currentRecord);
+   // PDF 생성 직전에 서버를 다시 조회해 저장 직후의 최신 불량·조치 내용을 반영합니다.
+   let records=[];
+   if(authUser?.id){
+    try{
+     records=await listDailyInspectionRecordsFromServer(year,month);
+     setMonthRecords(records);
+    }catch(serverError){
+     console.warn('[DailyInspection] PDF 생성 전 서버 월별 기록 조회 실패. 기기 기록을 사용합니다.',serverError);
+     records=listDailyInspectionRecords(userId,year,month);
+    }
+   }else{
+    records=listDailyInspectionRecords(userId,year,month);
    }
-   const uniqueRecords=[...new Map(records.map(item=>[String(item.inspectionDate||item.date||'').slice(0,10),item])).values()]
-    .filter(item=>String(item.inspectionDate||item.date||'').slice(0,7)===selectedMonth)
+
+   // 서버 응답이 저장 직전 상태였거나 오프라인 대기 중이면 기기 최신본으로 보완합니다.
+   const localRecords=listDailyInspectionRecords(userId,year,month);
+   const recordsByDate=new Map();
+   [...records,...localRecords].forEach(item=>{
+    const itemDate=String(item.inspectionDate||item.date||'').slice(0,10);
+    if(!itemDate||itemDate.slice(0,7)!==selectedMonth)return;
+    const previous=recordsByDate.get(itemDate);
+    const itemTime=new Date(item.updatedAt||item.completedAt||0).getTime()||0;
+    const previousTime=previous?new Date(previous.updatedAt||previous.completedAt||0).getTime()||0:0;
+    if(!previous||itemTime>=previousTime)recordsByDate.set(itemDate,item);
+   });
+
+   const currentDate=String(currentRecord?.inspectionDate||currentRecord?.date||'').slice(0,10);
+   if(currentRecord&&currentDate.slice(0,7)===selectedMonth){
+    const previous=recordsByDate.get(currentDate);
+    const currentTime=new Date(currentRecord.updatedAt||currentRecord.completedAt||0).getTime()||0;
+    const previousTime=previous?new Date(previous.updatedAt||previous.completedAt||0).getTime()||0:0;
+    if(!previous||currentTime>=previousTime)recordsByDate.set(currentDate,currentRecord);
+   }
+
+   const uniqueRecords=[...recordsByDate.values()]
     .sort((a,b)=>String(a.inspectionDate||a.date||'').localeCompare(String(b.inspectionDate||b.date||'')));
    if(!uniqueRecords.length){setSaveError('선택한 달에 저장된 점검 기록이 없습니다.');return;}
    printDailyInspectionMonth(uniqueRecords,year,Number(month));
