@@ -781,6 +781,9 @@ export default function CalendarTab({
             ? (homeDayInfo ? Boolean(homeDayInfo.isDayOff) : dayStatus === 'off')
             : isSelected;
         const unclassifiedFreshBagCount = Number(homeDayInfo?.volumeBreakdown?.freshBagCountLegacy) || 0;
+        const showFreshBagVolume = (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : [])
+            .some((group) => (Array.isArray(group.itemKeys) ? group.itemKeys : [])
+                .some((key) => String(key).startsWith('freshBagCount') && key !== 'freshBagCountLegacy'));
         const groupedVolumeTotal = (Array.isArray(homeCalendarVolumeGroups) ? homeCalendarVolumeGroups : [])
             .reduce((total, group) => total + (Array.isArray(group.itemKeys) ? group.itemKeys : [])
                 .filter((key) => key !== 'freshBagCountLegacy')
@@ -923,7 +926,7 @@ export default function CalendarTab({
                                     >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                 );
                             })}
-                            {inPeriod && unclassifiedFreshBagCount > 0 && (
+                            {inPeriod && showFreshBagVolume && unclassifiedFreshBagCount > 0 && (
                                 <span
                                     key="freshBagCountLegacy"
                                     className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
