@@ -86,7 +86,8 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
       birth_date: '',
       gender: '',
       region: '',
-      vehicle_number: ''
+      vehicle_number: '',
+      transport_company_name: ''
   });
   const [isRegionModalOpen, setIsRegionModalOpen] = useState(false);
 
@@ -99,7 +100,8 @@ function AccountView({ onBack, isDarkMode, autoEdit = false }) {
               birth_date: profile.birth_date || '',
               gender: profile.gender || '',
               region: profile.region || '',
-              vehicle_number: profile.vehicle_number || ''
+              vehicle_number: profile.vehicle_number || '',
+              transport_company_name: profile.transport_company_name || ''
           });
       }
   }, [profile, user]);
@@ -265,7 +267,8 @@ const handleEditClick = () => {
       const profileUpdate = {
           ...formData,
           full_name: fullName,
-          username
+          username,
+          daily_inspection_identity_updated_at: new Date().toISOString()
       };
 
       setIsSaving(true);
@@ -828,6 +831,8 @@ const handleEditClick = () => {
                     <span className="font-medium">{formData.birth_date || '-'}</span></div>
                 <div className="flex"><span className="w-24 text-gray-500">지역</span> 
                     <span className="font-medium">{formData.region || '-'}</span></div>
+                <div className="flex"><span className="w-24 text-gray-500">운송사업자명</span>
+                    <span className="font-medium">{formData.transport_company_name || '-'}</span></div>
                 <div className="flex"><span className="w-24 text-gray-500">차량번호</span> 
                     <span className="font-medium">{showUnmasked ? (formData.vehicle_number || '-') : maskVehicle(formData.vehicle_number)}</span></div>
             </div>
@@ -870,6 +875,19 @@ const handleEditClick = () => {
                     <p className="mt-1 text-xs leading-5 text-gray-500">
                         근무 및 휴무 교환 때 사용됩니다.
                     </p>
+                </div>
+                <div>
+                    <label className="text-sm text-gray-500">운송사업자명</label>
+                    <input
+                        type="text"
+                        name="transport_company_name"
+                        value={formData.transport_company_name}
+                        onChange={handleChange}
+                        onFocus={handleFocus}
+                        maxLength={100}
+                        className={inputClass}
+                        placeholder="예: OO운수"
+                    />
                 </div>
                 <div>
                     <label className="text-sm text-gray-500">차량번호</label>
