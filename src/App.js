@@ -2219,7 +2219,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             const nextVolumeGroups = normalizeVolumeCalendarGroups(newVolumeGroups, incomeConfig);
             setHomeCalendarVolumeGroups(nextVolumeGroups);
             saveSettingsToLocal({ homeCalendarVolumeGroups: nextVolumeGroups });
-            showToast("물량 달력 그룹 설정이 저장되었습니다."); triggerHaptic('light');
+            showToast("달력 물량 표시 설정이 저장되었습니다."); triggerHaptic('light');
         }}
     />
 )}
