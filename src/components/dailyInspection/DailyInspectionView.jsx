@@ -151,7 +151,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    setDriverName(resolvedName);
    setVehicleNumber(resolvedVehicle);
    setTransportCompanyName(resolvedCompanyName||'');
-   if(profile?.full_name||profile?.display_name||profile?.vehicle_number){
+   if(profile){
     saveSavedDriverIdentity(userId,{
      driverName:profile?.full_name||profile?.display_name||'',
      vehicleNumber:profile?.vehicle_number||''
@@ -417,12 +417,14 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    return;
   }
   setIsSavingProfile(true);setProfileSaveError('');setProfileSaveMessage('');
+  let profileIdentityQueued=false;
   try{
    saveSavedDriverIdentity(userId,{driverName:identity.fullName,vehicleNumber:identity.vehicleNumber});
    saveSavedTransportCompanyName(userId,identity.transportCompanyName);
    if(!savePendingDailyInspectionProfileIdentity(userId,identity)){
     throw new Error('내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다.');
    }
+   profileIdentityQueued=true;
    const result=await saveDailyInspectionProfileIdentityToServer(identity);
    clearPendingDailyInspectionProfileIdentity(userId,identity.queueId);
    let freshProfile=null;
@@ -441,7 +443,9 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
    }
   }catch(error){
    console.error('[DailyInspection] 내정보 저장 실패:',error);
-   setProfileSaveError('내 정보 서버 반영을 대기 중입니다. 인터넷 연결 후 자동으로 다시 시도합니다.');
+   setProfileSaveError(profileIdentityQueued
+    ? '내 정보 서버 반영을 대기 중입니다. 인터넷 연결 후 자동으로 다시 시도합니다.'
+    : (error.message||'내 정보 동기화 대기 정보를 기기에 저장하지 못했습니다. 다시 저장해주세요.'));
   }finally{setIsSavingProfile(false);}
  };
 
