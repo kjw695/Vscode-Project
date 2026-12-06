@@ -264,7 +264,7 @@ export const printDailyInspectionMonth = (records, year, month) => {
         <div class="toolbar-controls">
             <button id="daily-inspection-save-button" type="button" onclick="window.exportDailyInspectionPdf('save')" disabled>휴대폰 저장</button>
             <button id="daily-inspection-kakao-button" class="kakao" type="button" onclick="window.exportDailyInspectionPdf('kakao')" disabled>카카오톡</button>
-            <button id="daily-inspection-sms-button" class="secondary" type="button" onclick="window.exportDailyInspectionPdf('sms')" disabled>문자 보내기</button>
+            <button id="daily-inspection-share-button" class="secondary" type="button" onclick="window.exportDailyInspectionPdf('share')" disabled>기타 앱 공유</button>
             <button type="button" class="secondary" onclick="window.adjustDailyInspectionZoom(-0.1)">축소</button>
             <button type="button" class="secondary" onclick="window.adjustDailyInspectionZoom(0.1)">확대</button>
             <button type="button" class="secondary" onclick="window.parent.__closeDailyInspectionPreview?.()">닫기</button>
@@ -328,7 +328,7 @@ export const printDailyInspectionMonth = (records, year, month) => {
             const content = () => document.getElementById('preview-content');
             const label = () => document.getElementById('preview-zoom-label');
             const printButton = () => document.getElementById('daily-inspection-print-button');
-            const exportButtons = () => Array.from(document.querySelectorAll('#daily-inspection-save-button, #daily-inspection-kakao-button, #daily-inspection-sms-button'));
+            const exportButtons = () => Array.from(document.querySelectorAll('#daily-inspection-save-button, #daily-inspection-kakao-button, #daily-inspection-share-button'));
             const printStatus = () => document.getElementById('daily-inspection-print-status');
             const getTouchDistance = (touches) => {
                 const dx = touches[0].clientX - touches[1].clientX;
@@ -459,7 +459,7 @@ export const printDailyInspectionMonth = (records, year, month) => {
                     } else if (action === 'kakao') {
                         if (printStatus()) printStatus().textContent = '카카오톡 공유 화면을 열었습니다.';
                     } else if (printStatus()) {
-                        printStatus().textContent = 'PDF를 첨부할 문자 앱 선택 화면을 열었습니다.';
+                        printStatus().textContent = 'PDF 공유 앱 선택 화면을 열었습니다.';
                     }
                 } catch (error) {
                     console.error('[DailyInspection] PDF 저장/공유 실패:', error);
