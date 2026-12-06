@@ -74,13 +74,15 @@ export const syncPendingDailyInspectionRecords = (userId, authUserId) => {
         }
 
         let profileIdentitySynced = false;
+        let profileIdentityStale = false;
         let profileIdentityPending = false;
         const pendingIdentity = readPendingDailyInspectionProfileIdentity(userId);
         if (pendingIdentity) {
             try {
-                await saveDailyInspectionProfileIdentityToServer(pendingIdentity);
-                clearPendingDailyInspectionProfileIdentity(userId, pendingIdentity.updatedAt);
-                profileIdentitySynced = true;
+                const identitySyncResult = await saveDailyInspectionProfileIdentityToServer(pendingIdentity);
+                clearPendingDailyInspectionProfileIdentity(userId, pendingIdentity.queueId);
+                profileIdentitySynced = identitySyncResult.updated;
+                profileIdentityStale = identitySyncResult.stale;
             } catch (error) {
                 blockedCount += 1;
                 profileIdentityPending = true;
@@ -93,6 +95,7 @@ export const syncPendingDailyInspectionRecords = (userId, authUserId) => {
             pendingCount: listPendingDailyInspectionRecords(userId).length,
             blockedCount,
             profileIdentitySynced,
+            profileIdentityStale,
             profileIdentityPending: profileIdentityPending || Boolean(readPendingDailyInspectionProfileIdentity(userId))
         };
     })();
