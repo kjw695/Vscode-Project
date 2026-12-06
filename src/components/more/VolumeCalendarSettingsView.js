@@ -254,6 +254,12 @@ function VolumeCalendarSettingsView({
             setNotice('그룹 이동을 취소했습니다.');
             return;
         }
+        if (selectedSlot !== null) {
+            swapGroupSlots(selectedSlot, index);
+            setSelectedSlot(null);
+            setNotice('그룹 위치를 변경했습니다.');
+            return;
+        }
         setSelectedSlot(index);
         setNotice('');
     };
@@ -513,7 +519,13 @@ function VolumeCalendarSettingsView({
                                                                 : (isDarkMode ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-700')
                                                         }`}
                                                     >
-                                                        <Move size={11} /> {isSelected ? '이동 중' : '이동'}
+                                                        <Move size={11} /> {
+                                                            selectedSlot === null
+                                                                ? '이동'
+                                                                : isSelected
+                                                                    ? '취소'
+                                                                    : '여기에 놓기'
+                                                        }
                                                     </button>
                                                 </>
                                             ) : (
