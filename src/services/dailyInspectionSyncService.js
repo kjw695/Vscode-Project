@@ -1,11 +1,14 @@
 import {
     listPendingDailyInspectionRecords,
     markDailyInspectionRecordSynced,
-    readSavedDriverSignature
+    readSavedDriverSignature,
+    readPendingDailyInspectionProfileIdentity,
+    clearPendingDailyInspectionProfileIdentity
 } from './dailyInspectionService';
 import {
     saveDailyInspectionRecordToServer,
-    saveDailyInspectionSignatureToServer
+    saveDailyInspectionSignatureToServer,
+    saveDailyInspectionProfileIdentityToServer
 } from './dailyInspectionCloudService';
 
 const syncPromisesByAccount = new Map();
@@ -70,10 +73,27 @@ export const syncPendingDailyInspectionRecords = (userId, authUserId) => {
             }
         }
 
+        let profileIdentitySynced = false;
+        let profileIdentityPending = false;
+        const pendingIdentity = readPendingDailyInspectionProfileIdentity(userId);
+        if (pendingIdentity) {
+            try {
+                await saveDailyInspectionProfileIdentityToServer(pendingIdentity);
+                clearPendingDailyInspectionProfileIdentity(userId, pendingIdentity.updatedAt);
+                profileIdentitySynced = true;
+            } catch (error) {
+                blockedCount += 1;
+                profileIdentityPending = true;
+                console.warn('[DailyInspection] 내 정보 동기화를 다음 연결 시 재시도합니다.', error);
+            }
+        }
+
         return {
             syncedCount,
             pendingCount: listPendingDailyInspectionRecords(userId).length,
-            blockedCount
+            blockedCount,
+            profileIdentitySynced,
+            profileIdentityPending: profileIdentityPending || Boolean(readPendingDailyInspectionProfileIdentity(userId))
         };
     })();
 
