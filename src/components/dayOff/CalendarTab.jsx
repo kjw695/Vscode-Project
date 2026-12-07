@@ -24,6 +24,11 @@ import {
 import Holidays from 'date-holidays';
 import { getAverageVolumeColorClass } from '../../utils/volumeAverage';
 import { getDailyTopVolumeCalendarGroups, getVolumeCalendarGroupCount } from '../../utils/volumeCalendarGroups';
+import {
+    getPersonalDayOffEntryMap,
+    isStandaloneDayOffEntry,
+    normalizeDayOffDate,
+} from '../../utils/dayOffDetection';
 
 const getUserCountryCode = () => {
     try {
@@ -47,36 +52,6 @@ const formatLocalDate = (date) => {
     const m = String(date.getMonth() + 1).padStart(2, '0');
     const d = String(date.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
-};
-
-const isDayOffCustomItem = (item) => {
-    const key = String(item?.key ?? '').trim().toLowerCase();
-    const label = String(item?.name ?? item?.label ?? '').trim();
-    return ['dayoff', 'day_off', '휴무'].includes(key) ||
-        ['휴무', '휴무일'].includes(label);
-};
-
-const isStandaloneDayOffEntry = (entry) => {
-    if (!entry || typeof entry !== 'object') return false;
-
-    const items = Array.isArray(entry.customItems)
-        ? entry.customItems
-        : Array.isArray(entry.custom_items)
-            ? entry.custom_items
-            : [];
-    const memo = String(entry.memo ?? '').trim();
-    const hasDayOffMarker = memo === '[휴무]' || memo === '휴무' ||
-        items.some(isDayOffCustomItem);
-    const hasOnlyDayOffItems = items.every(isDayOffCustomItem);
-
-    const unitPrice = Number(String(entry.unitPrice ?? entry.unit_price ?? 0).replace(/[\s,원]/g, ''));
-    const round = Number(String(entry.round ?? 0).replace(/[^0-9.-]/g, ''));
-
-    return entry.type === 'income' &&
-        Number.isFinite(unitPrice) && unitPrice === 0 &&
-        Number.isFinite(round) && round === 0 &&
-        hasDayOffMarker &&
-        hasOnlyDayOffItems;
 };
 
 export default function CalendarTab({ 
@@ -260,28 +235,7 @@ export default function CalendarTab({
         return `${y}-${m}-${d}`;
     }, []);
 
-    const existingDayOffs = useMemo(() => {
-        const map = {};
-        if (Array.isArray(entries)) {
-            entries.forEach((entry) => {
-                const dateKey = String(entry?.date || '').slice(0, 10);
-                if (!dateKey) return;
-
-                const hasDayOffMemo = String(entry?.memo || '').includes('휴무');
-                const items = Array.isArray(entry?.customItems)
-                    ? entry.customItems
-                    : Array.isArray(entry?.custom_items)
-                        ? entry.custom_items
-                        : [];
-                const hasDayOffItem = items.some(isDayOffCustomItem);
-
-                if (hasDayOffMemo || hasDayOffItem) {
-                    map[dateKey] = entry.id;
-                }
-            });
-        }
-        return map;
-    }, [entries]);
+    const existingDayOffs = useMemo(() => getPersonalDayOffEntryMap(entries), [entries]);
 
     // 저장된 휴무 목록이 서버 동기화로 갱신되어도 사용자가 방금 선택한 해제 상태는 유지합니다.
     const selectedDates = useMemo(() => {
@@ -432,10 +386,12 @@ export default function CalendarTab({
     useEffect(() => {
         if (!teamId || !scheduleSyncFrom || !Array.isArray(entries)) return;
 
-        const syncFromDate = String(scheduleSyncFrom).slice(0, 10);
+        const syncFromDate = normalizeDayOffDate(scheduleSyncFrom);
+        if (!syncFromDate) return;
+
         const cleanupFrom = syncFromDate > todayStr ? syncFromDate : todayStr;
         const staleDayOffEntries = entries.filter((entry) =>
-            String(entry?.date || '').slice(0, 10) >= cleanupFrom &&
+            normalizeDayOffDate(entry?.date) >= cleanupFrom &&
             isStandaloneDayOffEntry(entry)
         );
 
