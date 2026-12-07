@@ -61,7 +61,7 @@ export const REGION_DETAILS = {
                 { name: '수원 캠프 1호 (권선)', address: '경기도 수원시 권선구 산업로 155' },
                 { name: '수원 영통 캠프', address: '경기도 수원시 영통구 덕영대로 1556' }
             ],
-            '화성시(동탄)': [
+            '화성시': [
                 { name: '동탄 캠프 1호', address: '경기도 화성시 동탄기흥로 594' },
                 { name: '동탄 2캠프', address: '경기도 화성시 동탄첨단산업1로 27' }
             ],
@@ -87,7 +87,7 @@ export const REGION_DETAILS = {
                 { name: '인천 캠프 2호 (남동구)', address: '인천광역시 남동구 남동서로 236' }
             ],
             '부평구': [{ name: '부평 캠프 1호', address: '인천광역시 부평구 장제로 55' }],
-            '중구(영종)': [{ name: '영종도 캠프 1호', address: '인천광역시 중구 공항로 424' }]
+            '중구': [{ name: '영종도 캠프 1호', address: '인천광역시 중구 공항로 424' }]
         }
     },
     chungbuk: {
@@ -224,7 +224,7 @@ export const REGION_DETAILS = {
     sejong: {
         districts: ["세종시"],
         camps: {
-            '세종시전체': [
+            '세종시': [
                 { name: '세종 1캠프(부강면)', address: '세종특별자치시 부강면 부강로 155' }
             ]
         }
