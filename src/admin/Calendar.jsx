@@ -34,6 +34,8 @@ import {
 import { fetchMyVendorInfo } from '../services/teamService';
 import RegionTeamDropdown from './RegionTeamDropdown';
 import ExtraDayOffRequestsPanel from './ExtraDayOffRequestsPanel';
+import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes } from './utils/weeklyScheduleExcel';
+import { fetchMyOrganizationExcelSettings, fetchMyOrganizationExportMembers } from '../services/organizationExcelSettingsService';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const MONTH_WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
@@ -1068,6 +1070,95 @@ export default function Calendar({ onBack }) {
         }
     };
 
+    const handleDownloadWeeklyExcel = async function () {
+        if (!isScheduleGenerated) {
+            window.alert('먼저 자동 생성으로 주간 근무표를 만들어주세요.');
+            return;
+        }
+        if (!selectedTeamRecord) {
+            window.alert('엑셀로 내보낼 팀을 선택해주세요.');
+            return;
+        }
+
+        try {
+            const [settings, exportMembers] = await Promise.all([
+                fetchMyOrganizationExcelSettings(),
+                fetchMyOrganizationExportMembers()
+            ]);
+            const businessRegistrationNumber = String(settings?.business_registration_number || '');
+            const exportMembersById = new Map(
+                exportMembers.map((member) => [String(member.member_id), member])
+            );
+            const exportEmployees = activeTeamEmployees.map((employee) => {
+                const linkedUserId = employee.linkedUserId ||
+                    (employee.accountMember ? employee.id : null);
+                const profile = linkedUserId
+                    ? exportMembersById.get(String(linkedUserId))
+                    : null;
+                return {
+                    ...employee,
+                    accountUsername: employee.accountUsername || profile?.member_username || '',
+                    accountVehicleNumber: employee.accountVehicleNumber || profile?.member_vehicle_number || ''
+                };
+            });
+            const campName = String(
+                selectedTeamRecord.excelCampName ??
+                selectedTeamRecord.campName ??
+                selectedTeamRecord.region ??
+                selectedTeamRecord.name ??
+                ''
+            ).trim();
+            const rows = buildWeeklyScheduleExportRows({
+                employees: exportEmployees,
+                routes: teamRoutes,
+                schedule: generatedSchedule,
+                weekDates,
+                team: selectedTeamRecord,
+                businessRegistrationNumber,
+                campName
+            });
+            const bytes = createWeeklyScheduleXlsxBytes(rows, '근무표');
+            const safeTeamName = String(campName || selectedTeamRecord.name || '팀').replace(/[^가-힣a-zA-Z0-9_-]/g, '_');
+            const wave = getTeamShift(selectedTeamRecord) === 'night' ? 'WAVE1' : 'WAVE2';
+            const fileName = '근무표-' + formatDate(weekDates[0]) + '-' + wave + '-' + safeTeamName + '.xlsx';
+
+            if (Capacitor.isNativePlatform()) {
+                const binary = Array.from(bytes).map(function (value) {
+                    return String.fromCharCode(value);
+                }).join('');
+                const base64 = window.btoa(binary);
+                const saved = await Filesystem.writeFile({
+                    path: fileName,
+                    data: base64,
+                    directory: Directory.Documents,
+                    recursive: true
+                });
+                await Share.share({
+                    title: '엑셀 근무표',
+                    text: fileName,
+                    url: saved.uri,
+                    dialogTitle: '엑셀 근무표 저장 또는 공유'
+                });
+            } else {
+                const blob = new Blob([bytes], {
+                    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = fileName;
+                link.style.display = 'none';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                window.setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+            }
+        } catch (error) {
+            console.error('엑셀 근무표 생성에 실패했습니다.', error);
+            window.alert(error?.message || '엑셀 근무표를 만들지 못했습니다. 사업자번호, 캠프명, 직원 아이디·차량번호, 직원별 회전 설정을 확인해주세요.');
+        }
+    };
+
     const renderStatusCell = function (employee, date) {
         const info = getCellStatus(employee, date, generatedSchedule, year, month);
         if (info.status === 'outside') {
@@ -1294,7 +1385,7 @@ export default function Calendar({ onBack }) {
                                         </div>
                                         <button onClick={function () { handleWeekChange(1); }} className="rounded-lg border border-slate-200 p-2 hover:bg-slate-50" aria-label="다음 주"><ChevronRight size={18} /></button>
                                     </div>
-                                    <button type="button" className="absolute right-0 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50" aria-label="추가 기능 영역" title="추가 기능 예정"><Download size={18} /></button>
+                                    <button type="button" onClick={handleDownloadWeeklyExcel} className="absolute right-0 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50" aria-label="엑셀 근무표 다운로드" title="엑셀 근무표 다운로드"><Download size={18} /></button>
                                 </div>
                                 <div className="mt-3 flex w-full min-w-0 flex-wrap items-center justify-center gap-2">
                                     <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 sm:max-w-sm">
