@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import HomeLayoutSettingsView from './HomeLayoutSettingsView';
-import { DEFAULT_HOME_SUMMARY_LAYOUT, NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT } from '../../utils/homeSummaryLayout';
+import { DEFAULT_HOME_SUMMARY_LAYOUT } from '../../utils/homeSummaryLayout';
 
 describe('HomeLayoutSettingsView', () => {
     test('칸 맞바꾸기·비우기·빈칸 방식 선택 후 저장하면 정규화된 배치를 전달한다', () => {
@@ -46,14 +46,16 @@ describe('HomeLayoutSettingsView', () => {
         });
     });
 
-    test('초기화는 전달된 회원별 기본 배치로 돌아간다', () => {
+    test('초기화는 회원 구분 없이 최신 기본 배치로 돌아간다', () => {
         const handleSave = jest.fn();
         render(
             <HomeLayoutSettingsView
                 isDarkMode={false}
                 onBack={jest.fn()}
-                layout={DEFAULT_HOME_SUMMARY_LAYOUT}
-                defaultLayout={NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT}
+                layout={{
+                    ...DEFAULT_HOME_SUMMARY_LAYOUT,
+                    bottomRow: { slots: ['dailyAvgIncome', 'avgVolume', null, null], emptyMode: 'fill' }
+                }}
                 onSave={handleSave}
             />
         );
@@ -61,7 +63,7 @@ describe('HomeLayoutSettingsView', () => {
         fireEvent.click(screen.getByRole('button', { name: '기본 배치로 초기화' }));
         fireEvent.click(screen.getByRole('button', { name: /저장/ }));
 
-        expect(handleSave).toHaveBeenCalledWith(NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT);
+        expect(handleSave).toHaveBeenCalledWith(DEFAULT_HOME_SUMMARY_LAYOUT);
     });
 
     test('당겨서 보기 패널의 사용 여부를 변경해 저장할 수 있다', () => {
@@ -87,7 +89,7 @@ describe('HomeLayoutSettingsView', () => {
         });
     });
 
-    test('초기화 버튼을 누르면 기본 배치로 되돌릴 수 있다', () => {
+    test('초기화 버튼은 최신 기본 배치로 되돌린다', () => {
         const handleSave = jest.fn();
         render(
             <HomeLayoutSettingsView
