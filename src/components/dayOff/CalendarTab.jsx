@@ -709,8 +709,10 @@ export default function CalendarTab({
             : dayIterator >= periodStartDate && dayIterator <= periodEndDate;
         
         const isBeforeScheduleSync = Boolean(teamId && scheduleSyncFrom && dateStr < scheduleSyncFrom);
-        // 회사 연동 시작일 이후에는 기존 개인 휴무 기록을 선택 상태로도 표시하지 않습니다.
-        const isSelected = selectedDates.includes(dateStr) && (!teamId || isBeforeScheduleSync);
+        // 회사 연동 이후라도 이미 지난 날짜의 개인 휴무 기록은 과거 이력으로 표시합니다.
+        // 오늘 및 미래의 팀 일정은 관리자 확정 근무표를 기준으로 유지합니다.
+        const isSelected = selectedDates.includes(dateStr) &&
+            (!teamId || isBeforeScheduleSync || dateStr < todayStr);
         const isMyOffDate = dateStr === myOffDate;
         const isTargetDate = dateStr === targetDate;
         const isExtraDayOffDate = dateStr === extraDayOffDate;
@@ -747,7 +749,11 @@ export default function CalendarTab({
         let dayStatus = managerDay?.status || null;
         let dayDescription = routeName;
 
-        if (teamId && isBeforeScheduleSync) {
+        if (teamId && dateStr < todayStr && personalIsOff) {
+            // 연동 시작일 이후에 등록된 개인 휴무라도 이미 지난 날짜는 과거 이력으로 표시합니다.
+            dayStatus = 'off';
+            dayDescription = '휴무';
+        } else if (teamId && isBeforeScheduleSync) {
             // 연동 기준일 전에는 과거 기록을 변경하지 않고 종전 달력 표시를 유지합니다.
             dayStatus = personalIsOff ? 'off' : 'legacy';
             dayDescription = personalIsOff ? '휴무' : '라우트';
@@ -780,7 +786,8 @@ export default function CalendarTab({
         const isHoliday = checkIsHoliday(dateStr);
         const useCurrentHomeDesign = homeCalendarDesign !== 'classic';
         const isDisplayedDayOff = teamId
-            ? (homeDayInfo ? Boolean(homeDayInfo.isDayOff) : dayStatus === 'off')
+            ? Boolean(homeDayInfo?.isDayOff || dayStatus === 'off' ||
+                (dateStr < todayStr && personalIsOff))
             : isSelected;
         const allVolumeTotal = Object.entries(homeDayInfo?.volumeBreakdown || {}).reduce(
             (total, [key, value]) => (
