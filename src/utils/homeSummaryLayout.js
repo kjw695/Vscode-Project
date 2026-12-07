@@ -88,7 +88,7 @@ export const DEFAULT_HOME_SUMMARY_LAYOUT = {
 
 // 신규 회원에게만 적용할 기본 배치입니다.
 // 적용 기준 시각 이전에 가입한 회원은 기존 기본 배치를 그대로 사용합니다.
-export const NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM = '2026-12-07T18:07:20.239Z';
+export const NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM = '2026-12-07T18:09:38.813Z';
 export const NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT = {
     topRow: {
         slots: ['workingDays', 'dayOff', 'remainingWork', 'inspection'],
