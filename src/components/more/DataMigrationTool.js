@@ -1,7 +1,50 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 
+const LEGACY_INCOME_KEYS = [
+    'deliveryCount',
+    'returnCount',
+    'deliveryInterruptionAmount',
+    'freshBagCount'
+];
+
+const LEGACY_EXPENSE_KEYS = [
+    'penaltyAmount',
+    'industrialAccidentCost',
+    'fuelCost',
+    'maintenanceCost',
+    'vatAmount',
+    'incomeTaxAmount',
+    'taxAccountantFee'
+];
+
+// 기존 변환 버튼이 실제로 처리하는 구버전 필드가 남아 있는지 확인합니다.
+// 값이 0이어도 변환 도구가 오래된 필드 자체를 제거하므로 표시 대상입니다.
+export function hasLegacyDataToMigrate() {
+    try {
+        const saved = localStorage.getItem('deliveryEntries');
+        if (!saved) return false;
+
+        const entries = JSON.parse(saved);
+        if (!Array.isArray(entries)) return false;
+
+        const legacyKeys = [...LEGACY_INCOME_KEYS, ...LEGACY_EXPENSE_KEYS];
+        return entries.some((entry) => (
+            entry &&
+            typeof entry === 'object' &&
+            !Array.isArray(entry) &&
+            legacyKeys.some((key) => entry[key] !== undefined && entry[key] !== null)
+        ));
+    } catch (error) {
+        console.warn('[DataMigration] 구버전 데이터 확인 실패:', error);
+        return false;
+    }
+}
+
 const DataMigrationTool = ({ isDarkMode }) => {
+    const [hasPendingMigration] = useState(hasLegacyDataToMigrate);
+
+    if (!hasPendingMigration) return null;
     const handleManualMigration = () => {
         const saved = localStorage.getItem('deliveryEntries');
         if (!saved) {
