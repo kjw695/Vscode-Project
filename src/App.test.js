@@ -116,14 +116,14 @@ jest.mock('@capacitor/core', () => ({
 
 jest.mock('@capacitor/toast', () => ({
     Toast: {
-        show: jest.fn().mockResolvedValue({})
+        show: () => Promise.resolve({})
     }
 }));
 
 jest.mock('@capacitor/haptics', () => ({
     Haptics: {
-        impact: jest.fn().mockResolvedValue({}),
-        notification: jest.fn().mockResolvedValue({})
+        impact: () => Promise.resolve({}),
+        notification: () => Promise.resolve({})
     },
     ImpactStyle: {
         Light: 'LIGHT',
@@ -136,16 +136,17 @@ jest.mock('@capacitor/haptics', () => ({
 
 jest.mock('@capacitor/preferences', () => ({
     Preferences: {
-        get: jest.fn().mockResolvedValue({ value: null }),
-        set: jest.fn().mockResolvedValue({}),
-        remove: jest.fn().mockResolvedValue({})
+        get: () => Promise.resolve({ value: null }),
+        set: () => Promise.resolve({}),
+        remove: () => Promise.resolve({})
     }
 }));
 
 jest.mock('@capacitor/app', () => ({
     App: {
-        addListener: jest.fn().mockResolvedValue({ remove: jest.fn() }),
-        getInfo: jest.fn().mockResolvedValue({ build: '1' })
+        addListener: () => Promise.resolve({ remove: () => {} }),
+        getInfo: () => Promise.resolve({ build: '1' }),
+        exitApp: () => Promise.resolve({})
     }
 }));
 
@@ -162,21 +163,21 @@ jest.mock('@capacitor/local-notifications', () => ({
 
 jest.mock('@capacitor-community/admob', () => ({
     AdMob: {
-        hideBanner: jest.fn().mockResolvedValue({}),
-        showBanner: jest.fn().mockResolvedValue({})
+        hideBanner: () => Promise.resolve({}),
+        showBanner: () => Promise.resolve({})
     }
 }));
 
 jest.mock('@capawesome/capacitor-app-update', () => ({
     AppUpdate: {
-        getAppUpdateInfo: jest.fn().mockResolvedValue({ updateAvailability: 0 }),
-        startFlexibleUpdate: jest.fn().mockResolvedValue({}),
-        performImmediateUpdate: jest.fn().mockResolvedValue({})
+        getAppUpdateInfo: () => Promise.resolve({ updateAvailability: 0 }),
+        startFlexibleUpdate: () => Promise.resolve({}),
+        performImmediateUpdate: () => Promise.resolve({})
     }
 }));
 
 jest.mock('./services/dailyInspectionReminderService', () => ({
-    refreshDailyInspectionReminder: jest.fn().mockResolvedValue({})
+    refreshDailyInspectionReminder: () => Promise.resolve({})
 }));
 
 describe('App main navigation smoke tests', () => {
