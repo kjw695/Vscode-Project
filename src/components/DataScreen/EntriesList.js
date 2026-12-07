@@ -323,6 +323,23 @@ const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, o
                                             }
                                         });
 
+                                        // 같은 날짜의 수익 기록은 회차 숫자순으로 표시하고,
+                                        // 같은 회차는 입력 시간순으로 정렬합니다. 원본 데이터는 변경하지 않습니다.
+                                        incomeList.sort((a, b) => {
+                                            const roundDifference =
+                                                (Number(a.entry.round) || 0) - (Number(b.entry.round) || 0);
+                                            if (roundDifference !== 0) return roundDifference;
+
+                                            const aTimestamp = Date.parse(a.entry.timestamp || '');
+                                            const bTimestamp = Date.parse(b.entry.timestamp || '');
+                                            if (Number.isFinite(aTimestamp) && Number.isFinite(bTimestamp) &&
+                                                aTimestamp !== bTimestamp) {
+                                                return aTimestamp - bTimestamp;
+                                            }
+
+                                            return a.index - b.index;
+                                        });
+
                                       return (
                                             <div key={date} className="rounded-xl overflow-hidden shadow-sm">
                                                 <div 
