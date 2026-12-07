@@ -223,8 +223,9 @@ const BluecoinsDailySummaryPreview = ({
     const currentRevenue = Number(monthlyProfit?.totalRevenue) || 0;
     const workingDays = Number(monthlyProfit?.totalWorkingDays) || 0;
     const dailyAverageIncome = workingDays > 0 ? Math.round(currentRevenue / workingDays) : 0;
+    const averageDailyVolumeExact = workingDays > 0 ? currentVolume / workingDays : 0;
     const averageDailyRevenueExact = workingDays > 0 ? currentRevenue / workingDays : 0;
-    const dailyAverageVolume = Math.round(averageDailyRevenueExact);
+    const dailyAverageVolume = Math.round(averageDailyVolumeExact);
     const todayDateKey = toDateKey(new Date());
     const todayHasRevenue = (Number(dailyMap[todayDateKey]?.totalRevenue) || 0) > 0;
 
