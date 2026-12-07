@@ -832,7 +832,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
   </section>
 
   <section className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950">
-   <p className="text-xs font-bold">현장 보관 안내</p>
+   <p className="text-xs font-bold">점검기록 보관 안내</p>
    <p className="mt-1 text-xs leading-5">국토교통부 회신에 따르면, 「화물자동차 운수사업법 시행규칙」 제22조제3호에 따른 별지 제14호의5 서식으로 점검한 후 그 내용을 담은 전자문서 등을 활용하는 것은 위법하지 않습니다. 점검 기록은 유실되지 않도록 안전하게 보관·관리해 주세요. 필요할 때는 월별 점검표를 PDF로 저장하거나 공유해 별도로 보관할 수 있습니다.</p>
   </section>
   <p className={`mt-3 text-center text-[11px] leading-5 ${mutedClass}`}>로그인 상태에서는 점검 기록이 서버에 저장됩니다. 인터넷이 끊기면 휴대폰에 먼저 보관하고 연결이 복구되면 동기화합니다. 비로그인 상태의 기록은 이 기기에 저장됩니다.</p>
