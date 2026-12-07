@@ -14,12 +14,13 @@ export const getSelectedVolume = (profit, selectedItems) => {
     }, 0);
 };
 
-export const getAverageVolumeColorClass = (dailyVolume, averageDailyVolume) => {
-    const volume = Number(dailyVolume) || 0;
-    const average = Number(averageDailyVolume) || 0;
+export const getAverageRevenueColorClass = (dailyRevenue, averageDailyRevenue, isDarkMode = false) => {
+    const revenue = Number(dailyRevenue) || 0;
+    const average = Number(averageDailyRevenue) || 0;
+    const normalTextColor = isDarkMode ? 'text-white' : 'text-black';
 
-    if (average <= 0) return 'text-orange-500';
-    if (volume > average * 1.1) return 'text-red-500';
-    if (volume < average * 0.9) return 'text-blue-500';
-    return 'text-orange-500';
+    if (average <= 0) return normalTextColor;
+    if (revenue > average * 1.1) return 'text-red-500';
+    if (revenue < average * 0.9) return 'text-blue-500';
+    return normalTextColor;
 };
