@@ -742,7 +742,7 @@ export default function CalendarTab({
 
         // 회사 소속 직원은 관리자 확정 근무표의 본인 일정이 최우선입니다.
         const managerDay = teamId ? myPublishedScheduleByDate[dateStr] : null;
-        // 개인 휴무 기록은 개인 모드와 회사 연동 기준일 이전에만 유효합니다.
+        // 개인 휴무는 개인 모드, 연동 기준일 이전, 또는 이미 지난 날짜의 보존 이력에서 표시합니다.
         const personalIsOff = isSelected;
         const shiftType = managerDay?.details?.shift || '주간';
         const routeName = managerDay?.details?.route || (teamId ? '라우트' : '배송');
