@@ -50,7 +50,7 @@ import InsuranceView from './components/more/InsuranceView';
 // ✨ 앱 업데이트 자동 확인을 위한 플러그인 3개 추가!
 import { AppUpdate } from '@capawesome/capacitor-app-update';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import BluecoinsDailySummaryPreview from './components/BluecoinsDailySummaryPreview';
 import DailyInspectionView from './components/dailyInspection/DailyInspectionView';
@@ -94,6 +94,8 @@ import Main from './admin/Main';
 console.log("▶️ DayOffModal의 타입:", typeof DayOffModal);
 console.log("▶️ DayOffModal의 실제 값:", DayOffModal);
 console.log("🚨 용의자 명단 확인:", { SearchView, AverageItemsView });
+const NativeWindowInsets = registerPlugin('WindowInsets');
+
 const getTodayLocal = () => {
     const now = new Date();
     const year = now.getFullYear();
@@ -178,6 +180,48 @@ useEffect(() => {
 
     // ✨ [추가] 현재 폰이 아이폰(iOS)인지 안드로이드인지 확인하는 마법!
     const isIOS = Capacitor.getPlatform() === 'ios';
+    const isAndroid = Capacitor.getPlatform() === 'android';
+    const [androidWindowInsets, setAndroidWindowInsets] = useState({
+        statusBarTop: 0,
+        bannerTopMargin: 0
+    });
+    const [androidWindowInsetsReady, setAndroidWindowInsetsReady] = useState(() => !isAndroid);
+
+    useEffect(() => {
+        if (!isAndroid) {
+            setAndroidWindowInsetsReady(true);
+            return undefined;
+        }
+
+        let disposed = false;
+        let requestInProgress = false;
+        const refreshWindowInsets = async () => {
+            if (requestInProgress) return;
+            requestInProgress = true;
+            try {
+                const result = await NativeWindowInsets.getWindowInsets();
+                if (disposed) return;
+                setAndroidWindowInsets({
+                    statusBarTop: Math.max(0, Number(result?.statusBarTop) || 0),
+                    bannerTopMargin: Math.max(0, Number(result?.bannerTopMargin) || 0)
+                });
+            } catch (error) {
+                console.warn('[WindowInsets] 실제 상태 표시줄 높이를 읽지 못했습니다:', error);
+                if (!disposed) setAndroidWindowInsets({ statusBarTop: 0, bannerTopMargin: 0 });
+            } finally {
+                requestInProgress = false;
+                if (!disposed) setAndroidWindowInsetsReady(true);
+            }
+        };
+
+        refreshWindowInsets();
+        window.addEventListener('resize', refreshWindowInsets);
+        return () => {
+            disposed = true;
+            window.removeEventListener('resize', refreshWindowInsets);
+        };
+    }, [isAndroid]);
+
     const { keyboardVisible } = useKeyboardInset();
 
     // [수정] isDataLoaded 상태 가져오기
@@ -485,6 +529,13 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     }, [activeContentTab, moreSubView]);
     const [autoEditAccountProfile, setAutoEditAccountProfile] = useState(false);
     const [returnToCampNumbering, setReturnToCampNumbering] = useState(false);
+
+    // 광고 화면은 실제 상태 표시줄 인셋과 광고 배너 실측 높이를 공통으로 사용합니다.
+    const isTopBannerVisible = !isDailyInspectionPreviewOpen && (
+        selectedMainTab === 'more' ||
+        selectedMainTab === 'search' ||
+        activeContentTab === 'dailyInspection'
+    );
 
 
 // 초대 링크를 열면 팀 관리 화면으로 이동하고 코드를 전달합니다.
@@ -928,12 +979,7 @@ useEffect(() => {
     useEffect(() => {
         if (Capacitor.getPlatform() === 'web') return undefined;
 
-        const shouldShowBanner = !isDailyInspectionPreviewOpen && (
-            selectedMainTab === 'more' ||
-            selectedMainTab === 'search' ||
-            activeContentTab === 'dailyInspection'
-        );
-        if (shouldShowBanner) return undefined;
+        if (isTopBannerVisible) return undefined;
 
         const hideBannerNow = async () => {
             try { await AdMob.hideBanner(); } catch (error) {}
@@ -941,7 +987,7 @@ useEffect(() => {
         hideBannerNow();
         const timerId = window.setTimeout(hideBannerNow, 400);
         return () => window.clearTimeout(timerId);
-    }, [selectedMainTab, activeContentTab, isDailyInspectionPreviewOpen, isLoggedIn]);
+    }, [selectedMainTab, activeContentTab, isDailyInspectionPreviewOpen, isLoggedIn, isTopBannerVisible]);
 
     const resetForm = () => {
         
@@ -2026,7 +2072,7 @@ const handleTodayClick = () => {
     });
 
     // [핵심] 데이터 로딩 중이면 스플래시 스크린(로딩 화면) 표시
-   if (!isDataLoaded || isAuthLoading) {
+   if (!isDataLoaded || isAuthLoading || (isAndroid && !androidWindowInsetsReady)) {
 
         return (
             <div className={`fixed inset-0 w-full h-full flex flex-col items-center justify-center ${isDarkMode ? 'bg-[#111827]' : 'bg-white'}`}>
@@ -2060,9 +2106,13 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                         : selectedMainTab === 'search'
                             ? 'calc(env(safe-area-inset-top) + 30px)'
                             : 'calc(env(safe-area-inset-top) + 10px)')
-                    : (selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'
-                        ? 'var(--deliverytracker-top-banner-inset, 70px)'
-                        : '25.5px'),
+                    : isAndroid
+                        ? (isTopBannerVisible
+                            ? `calc(${androidWindowInsets.statusBarTop}px + var(--deliverytracker-banner-height, 50px))`
+                            : `${androidWindowInsets.statusBarTop}px`)
+                        : (selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'
+                            ? 'var(--deliverytracker-top-banner-inset, 70px)'
+                            : '25.5px'),
                 paddingBottom: isIOS ? 'env(safe-area-inset-bottom)' : '0px',
                 
                 marginTop: '0px !important', 
@@ -2329,7 +2379,8 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
     <SearchView 
         entries={entries} 
         itemLabels={itemLabels} 
-        isDarkMode={isDarkMode} 
+        isDarkMode={isDarkMode}
+        isAndroid={isAndroid} 
         onEdit={handleEdit} 
         onDelete={handleDelete} 
     />
@@ -2719,8 +2770,10 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 </div>
             )}
             <AdBanner
-                isVisible={!isDailyInspectionPreviewOpen && (selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection')}
+                isVisible={isTopBannerVisible}
                 activeTab={activeContentTab === 'dailyInspection' ? 'dailyInspection' : selectedMainTab}
+                androidWindowInsets={androidWindowInsets}
+                androidWindowInsetsReady={androidWindowInsetsReady}
             />
 
             <MessageModal isOpen={modalState.isOpen} content={modalState.content} type={modalState.type} onConfirm={handleConfirm} onClose={closeModal} isDarkMode={isDarkMode} />
