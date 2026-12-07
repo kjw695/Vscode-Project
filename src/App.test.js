@@ -4,32 +4,26 @@ import App from './App';
 
 // This suite checks App startup and primary tab navigation only.
 // Detailed behavior of these secondary pages is covered by their own tests.
-const secondaryPageMocks = [
-    './components/statistics/StatisticsComparePage',
-    './components/more/PrivacyPolicy',
-    './components/more/OpenSourceLicenses',
-    './CalculatorPage',
-    './components/more/AccountView',
-    './components/more/UnitPriceView',
-    './components/more/PeriodView',
-    './components/more/DataSettingsView',
-    './components/more/UserGuideView',
-    './components/more/LegalInfoView',
-    './components/more/ContactView',
-    './components/more/ExpenseSettingsView',
-    './components/more/GoalSettingsView',
-    './components/more/InsuranceView',
-    './InstallmentPage',
-    './components/more/AverageItemsView',
-    './components/more/VolumeCalendarSettingsView',
-    './components/more/HomeLayoutSettingsView',
-    './components/team/TeamManagementView',
-    './admin/Main'
-];
-
-secondaryPageMocks.forEach((modulePath) => {
-    jest.mock(modulePath, () => () => null);
-});
+jest.mock('./components/statistics/StatisticsComparePage', () => () => null);
+jest.mock('./components/more/PrivacyPolicy', () => () => null);
+jest.mock('./components/more/OpenSourceLicenses', () => () => null);
+jest.mock('./CalculatorPage', () => () => null);
+jest.mock('./components/more/AccountView', () => () => null);
+jest.mock('./components/more/UnitPriceView', () => () => null);
+jest.mock('./components/more/PeriodView', () => () => null);
+jest.mock('./components/more/DataSettingsView', () => () => null);
+jest.mock('./components/more/UserGuideView', () => () => null);
+jest.mock('./components/more/LegalInfoView', () => () => null);
+jest.mock('./components/more/ContactView', () => () => null);
+jest.mock('./components/more/ExpenseSettingsView', () => () => null);
+jest.mock('./components/more/GoalSettingsView', () => () => null);
+jest.mock('./components/more/InsuranceView', () => () => null);
+jest.mock('./InstallmentPage', () => () => null);
+jest.mock('./components/more/AverageItemsView', () => () => null);
+jest.mock('./components/more/VolumeCalendarSettingsView', () => () => null);
+jest.mock('./components/more/HomeLayoutSettingsView', () => () => null);
+jest.mock('./components/team/TeamManagementView', () => () => null);
+jest.mock('./admin/Main', () => () => null);
 
 jest.mock('./contexts/AuthContext', () => ({
     useAuth: () => ({
