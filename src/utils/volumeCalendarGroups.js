@@ -1,28 +1,19 @@
 export const MAX_VOLUME_CALENDAR_GROUPS = 4;
 
-// 홈 기본 배치 변경과 동일한 시점부터 가입한 회원에게 날짜별 상위 4개를 기본 적용합니다.
-export const NEW_MEMBER_VOLUME_CALENDAR_MODE_EFFECTIVE_FROM = '2026-12-07T18:09:38.813Z';
-
 /**
- * 저장된 표시 방식은 우선 보존하고, 기본값이 없는 신규 회원에게만 날짜별 상위 4개를 적용합니다.
- * 기존 회원은 과거 고정 항목 선택·숨김 설정을 추론해 유지합니다.
+ * 저장된 표시 방식과 과거 사용자의 고정 항목 설정은 보존합니다.
+ * 저장된 표시 방식이 없으면 앱 기본값인 날짜별 상위 4개를 적용합니다.
  */
-export function resolveVolumeCalendarDisplayMode(settings = {}, memberCreatedAt) {
+export function resolveVolumeCalendarDisplayMode(settings = {}) {
     if (settings.homeCalendarVolumeDisplayMode === 'fixed') return 'fixed';
     if (settings.homeCalendarVolumeDisplayMode === 'dailyTop4') return 'dailyTop4';
-
-    const createdAt = memberCreatedAt ? new Date(memberCreatedAt).getTime() : NaN;
-    const rolloutTime = new Date(NEW_MEMBER_VOLUME_CALENDAR_MODE_EFFECTIVE_FROM).getTime();
-    if (Number.isFinite(createdAt) && createdAt >= rolloutTime) {
-        return 'dailyTop4';
-    }
 
     const hasSavedFixedGroups = Array.isArray(settings.homeCalendarVolumeGroups) &&
         settings.homeCalendarVolumeGroups.length > 0;
     const hasLegacyHiddenItems = Object.values(settings.homeCalendarVolumeItems || {})
         .some((isVisible) => isVisible === false);
 
-    // 기존 회원의 과거 수동 설정을 이전 방식대로 보존합니다.
+    // 기존 사용자가 직접 지정했던 고정 표시·숨김 설정은 계속 보존합니다.
     return hasSavedFixedGroups || hasLegacyHiddenItems ? 'fixed' : 'dailyTop4';
 }
 
