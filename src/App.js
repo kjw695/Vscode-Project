@@ -71,7 +71,7 @@ import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettings
 import HomeLayoutSettingsView from './components/more/HomeLayoutSettingsView';
 import { normalizeVolumeCalendarGroups, createDefaultVolumeCalendarGroups } from './utils/volumeCalendarGroups';
 import { getSelectedVolume } from './utils/volumeAverage';
-import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout } from './utils/homeSummaryLayout';
+import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout, resolveHomeSummaryLayoutForMember } from './utils/homeSummaryLayout';
 import { createDefaultExpenseConfig, createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
 import { getAvailableGuestEntries, deleteAvailableGuestEntries, isGuestLedgerImportCardHidden } from './utils/guestLedgerImport';
@@ -709,7 +709,7 @@ useEffect(() => {
                         settings.homeCalendarVolumeItems || DEFAULT_HOME_CALENDAR_VOLUME_ITEMS
                     )
             );
-            setHomeSummaryLayout(normalizeHomeSummaryLayout(settings.homeSummaryLayout));
+            setHomeSummaryLayout(resolveHomeSummaryLayoutForMember(settings.homeSummaryLayout, user?.created_at));
             setSelectedMonth(getSmartCurrentMonth(startDay));
         };
 
@@ -781,6 +781,9 @@ useEffect(() => {
             initialLocalSettings = readLatestLocalSettings();
             if (Object.keys(initialLocalSettings).length > 0) {
                 applySettings(initialLocalSettings);
+            } else {
+                // 설정이 없는 계정은 가입 시점으로 신규/기존 회원의 기본 배치를 구분합니다.
+                setHomeSummaryLayout(resolveHomeSummaryLayoutForMember(null, user?.created_at));
             }
         } catch (error) {
             console.error('계정별 설정 로드 실패:', error);
@@ -882,7 +885,7 @@ useEffect(() => {
             window.removeEventListener('deliverytracker:settings-refresh', handleSettingsRefresh);
             appStateHandle?.remove?.();
         };
-    }, [user?.id, isAuthLoading]);
+    }, [user?.id, user?.created_at, isAuthLoading]);
 
     useEffect(() => {
         if (isAuthLoading || !isDataLoaded) return;
