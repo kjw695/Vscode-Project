@@ -12,7 +12,7 @@ export const DayOffModal = ({
     currentCalendarDate, homeCalendarDays = [], calendarMode = 'money',
     onToggleCalendarMode, onMonthChange, onToday,
     homeCalendarVolumeGroups = [], homeCalendarVolumeDisplayMode = 'dailyTop4',
-    incomeConfig = [], averageDailyVolume = 0, registerBackHandler
+    incomeConfig = [], averageDailyVolume = 0, registerBackHandler, topInset
 }) => {
     // ✨ 화면 모드 상태: 'main'(나의 스케줄 달력) | 'settings'(휴무 설정)
     const [viewMode, setViewMode] = useState('main');
@@ -62,7 +62,10 @@ export const DayOffModal = ({
     if (!isOpen) return null;
 
     return (
-       <div className={`absolute inset-0 z-50 w-full h-full flex flex-col overflow-hidden ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-white text-gray-900'}`}>
+       <div
+            className={`absolute inset-0 z-50 w-full h-full flex flex-col overflow-hidden ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-white text-gray-900'}`}
+            style={topInset ? { paddingTop: topInset } : undefined}
+        >
             <div className="w-full max-w-md mx-auto h-full flex flex-col relative overflow-hidden">
 
                 {viewMode === 'main' ? (
@@ -72,7 +75,7 @@ export const DayOffModal = ({
                     <>
                         {/* 상단 타이틀 및 아이콘 영역 */}
                         {/* 상단 타이틀 및 아이콘 영역 (위쪽 패딩을 줄이고 아래쪽 패딩을 늘려 아래로 자연스럽게 정렬) */}
-                        <div className={`shrink-0 flex justify-between items-center px-5 pt-7 pb-3 shadow-sm z-10 ${isDarkMode ? 'bg-blue-800 text-white' : 'bg-[#1E56D0] text-white'}`}>
+                        <div className={`shrink-0 flex justify-between items-center px-5 ${topInset ? 'pt-1' : 'pt-7'} pb-3 shadow-sm z-10 ${isDarkMode ? 'bg-blue-800 text-white' : 'bg-[#1E56D0] text-white'}`}>
                             <h2 className="text-[19px] font-bold tracking-tight">나의 스케줄</h2>
 
                             {/* 오른쪽 아이콘들 */}
@@ -139,7 +142,7 @@ export const DayOffModal = ({
                     ---------------------------------------------------- */
                     <>
                        {/* 설정 화면 헤더 */}
-                        <div className={`shrink-0 flex items-center px-4 pt-7 pb-3 z-10 ${isDarkMode ? 'bg-blue-800 text-white' : 'bg-[#1E56D0] text-white'}`}>
+                        <div className={`shrink-0 flex items-center px-4 ${topInset ? 'pt-1' : 'pt-7'} pb-3 z-10 ${isDarkMode ? 'bg-blue-800 text-white' : 'bg-[#1E56D0] text-white'}`}>
                             <button 
                                 onClick={() => setViewMode('main')}
                                 className="mr-3 opacity-90 hover:opacity-100 transition-opacity active:scale-95"
