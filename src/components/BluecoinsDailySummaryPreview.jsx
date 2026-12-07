@@ -10,7 +10,7 @@ import {
     X
 } from 'lucide-react';
 import { calculateData } from '../utils/calculator';
-import { getAverageVolumeColorClass, getSelectedVolume } from '../utils/volumeAverage';
+import { getAverageRevenueColorClass, getSelectedVolume } from '../utils/volumeAverage';
 import { getDailyTopVolumeCalendarGroups, getVolumeCalendarGroupCount } from '../utils/volumeCalendarGroups';
 import GoalProgressBar from './GoalProgressBar';
 import { useWeather } from '../hooks/useWeather';
@@ -223,8 +223,8 @@ const BluecoinsDailySummaryPreview = ({
     const currentRevenue = Number(monthlyProfit?.totalRevenue) || 0;
     const workingDays = Number(monthlyProfit?.totalWorkingDays) || 0;
     const dailyAverageIncome = workingDays > 0 ? Math.round(currentRevenue / workingDays) : 0;
-    const averageDailyVolumeExact = workingDays > 0 ? currentVolume / workingDays : 0;
-    const dailyAverageVolume = Math.round(averageDailyVolumeExact);
+    const averageDailyRevenueExact = workingDays > 0 ? currentRevenue / workingDays : 0;
+    const dailyAverageVolume = Math.round(averageDailyRevenueExact);
     const todayDateKey = toDateKey(new Date());
     const todayHasRevenue = (Number(dailyMap[todayDateKey]?.totalRevenue) || 0) > 0;
 
@@ -1083,9 +1083,10 @@ const BluecoinsDailySummaryPreview = ({
                             dayInfo?.volumeDisplayTotal ??
                             dayInfo?.volume
                         ) || 0;
-                        const averageVolumeColorClass = getAverageVolumeColorClass(
-                            dayInfo?.volume,
-                            averageDailyVolumeExact
+                        const averageRevenueColorClass = getAverageRevenueColorClass(
+                            dayInfo?.revenue,
+                            averageDailyRevenueExact,
+                            dark
                         );
                         const dailyVolumeGroups = homeCalendarVolumeDisplayMode === 'fixed'
                             ? homeCalendarVolumeGroups
@@ -1175,7 +1176,7 @@ const BluecoinsDailySummaryPreview = ({
                                                 return (
                                                     <span
                                                         key={group.id || itemKeys.join('-')}
-                                                        className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageVolumeColorClass}`}
+                                                        className={`min-w-0 whitespace-nowrap text-[clamp(6px,1.9vw,9px)] font-semibold leading-tight ${averageRevenueColorClass}`}
                                                         title={label + ' ' + amount + '건'}
                                                     >{homeCalendarDesign === 'classic' ? shortLabel : label} {amount}</span>
                                                 );
