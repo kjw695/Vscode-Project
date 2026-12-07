@@ -35,6 +35,11 @@ import { useDelivery } from './contexts/DeliveryContext';
 import { useMigrationOnLogin } from './hooks/useMigrationOnLogin';
 import { exportDataAsCsv, parseCsvData } from './utils/dataHandlers'; 
 import { calculateData } from './utils/calculator';
+import {
+    getPersonalDayOffDates,
+    getStandaloneDayOffDates,
+    normalizeDayOffDate,
+} from './utils/dayOffDetection';
 import InstallmentPage from './InstallmentPage'; // 👈 할부
 // [추가] 로고 이미지 (경로는 실제 로고 경로에 맞게 조정 필요, 없으면 텍스트만 표시됨)
 import logoImage from './logo.png'; 
@@ -476,6 +481,8 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     const [todayInspectionRecord, setTodayInspectionRecord] = useState(null);
     const todayInspectionDate = getTodayLocal();
     const [filters, setFilters] = useState({ period: 'all', startDate: '', endDate: '', type: 'all' });
+    const personalDayOffDates = useMemo(() => getPersonalDayOffDates(entries), [entries]);
+    const standalonePersonalDayOffDates = useMemo(() => getStandaloneDayOffDates(entries), [entries]);
 
     // --- 팝업 및 로딩 ---
     const [modalState, setModalState] = useState({ isOpen: false, content: '', type: 'info', onConfirm: null });
@@ -1707,34 +1714,7 @@ const handleTodayClick = () => {
         if (!profile?.organization_id || filters.type !== 'all') return [];
 
         const todayDate = getTodayLocal();
-        const personalDayOffDates = new Set(
-            entries
-                .filter((entry) => {
-                    const items = Array.isArray(entry.customItems)
-                        ? entry.customItems
-                        : Array.isArray(entry.custom_items)
-                            ? entry.custom_items
-                            : [];
-                    const memo = String(entry.memo ?? '').trim();
-                    const isDayOffItem = (item) => {
-                        const key = String(item?.key ?? '').trim().toLowerCase();
-                        const label = String(item?.name ?? item?.label ?? '').trim();
-                        return ['dayoff', 'day_off', '휴무'].includes(key) ||
-                            ['휴무', '휴무일'].includes(label);
-                    };
-                    const hasDayOffMarker = memo === '[휴무]' || memo === '휴무' ||
-                        items.some(isDayOffItem);
-                    const hasOnlyDayOffItems = items.every(isDayOffItem);
-                    const unitPrice = Number(String(entry.unitPrice ?? entry.unit_price ?? 0).replace(/[\\s,원]/g, ''));
-                    const round = Number(String(entry.round ?? 0).replace(/[^0-9.-]/g, ''));
-
-                    return hasDayOffMarker &&
-                        hasOnlyDayOffItems &&
-                        (!Number.isFinite(unitPrice) || unitPrice === 0) &&
-                        (!Number.isFinite(round) || round === 0);
-                })
-                .map((entry) => entry.date)
-        );
+        const personalDayOffDatesForData = standalonePersonalDayOffDates;
 
         return Object.entries(homeMyPublishedScheduleByDate)
             .filter(([dateKey, schedule]) =>
@@ -1742,7 +1722,7 @@ const handleTodayClick = () => {
                 schedule?.status === 'off' &&
                 (!filters.startDate || dateKey >= filters.startDate) &&
                 (!filters.endDate || dateKey <= filters.endDate) &&
-                !personalDayOffDates.has(dateKey)
+                !personalDayOffDatesForData.has(normalizeDayOffDate(dateKey))
             )
             .map(([dateKey]) => ({
                 id: `organization-day-off:${user.id}:${dateKey}`,
@@ -1838,17 +1818,7 @@ const handleTodayClick = () => {
         const hasOrganization = Boolean(profile?.organization_id);
         const currentUserId = String(user?.id || '');
 
-        const isPersonalDayOff = (dateKey) => (Array.isArray(entries) ? entries : []).some((entry) => {
-            if (entry?.date !== dateKey) return false;
-            const customItems = Array.isArray(entry.customItems)
-                ? entry.customItems
-                : Array.isArray(entry.custom_items)
-                    ? entry.custom_items
-                    : [];
-            return Boolean(entry.memo && String(entry.memo).includes('휴무')) ||
-                entry.isDayOff === true ||
-                customItems.some((item) => item?.key === 'dayOff' || item?.key === '휴무');
-        });
+        const isPersonalDayOff = (dateKey) => personalDayOffDates.has(normalizeDayOffDate(dateKey));
 
         for (let offset = 0; offset < 30; offset += 1) {
             const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
@@ -1959,13 +1929,7 @@ const handleTodayClick = () => {
     }, [user?.id, activeContentTab]);
 
     const dailyInspectionScheduleStatus = useMemo(() => {
-        const personalIsDayOff = (Array.isArray(entries) ? entries : []).some((entry) => {
-            if (entry?.date !== todayInspectionDate) return false;
-            return Boolean(entry.memo && String(entry.memo).includes('휴무')) ||
-                entry.isDayOff === true ||
-                (Array.isArray(entry.customItems) &&
-                    entry.customItems.some((item) => item?.key === 'dayOff' || item?.key === '휴무'));
-        });
+        const personalIsDayOff = personalDayOffDates.has(normalizeDayOffDate(todayInspectionDate));
 
         const hasOrganization = Boolean(profile?.organization_id);
         const isBeforeScheduleSync = Boolean(
@@ -2036,27 +2000,7 @@ const handleTodayClick = () => {
     // 초기 렌더링에서 아직 로딩되지 않은 상태 맵을 참조하지 않도록 순서를 분리합니다.
     const calendarDaysWithDayOff = calendarDays.map((dayInfo) => {
         const dateKey = dayInfo.date;
-        const personalIsDayOff = entries.some((entry) => {
-            // 서버/로컬 날짜가 YYYY-MM-DD 또는 ISO timestamp로 들어와도
-            // 홈 달력 날짜 키와 동일한 YYYY-MM-DD 기준으로 비교합니다.
-            if (String(entry?.date || '').slice(0, 10) !== dateKey) return false;
-
-            const customItems = Array.isArray(entry.customItems)
-                ? entry.customItems
-                : Array.isArray(entry.custom_items)
-                    ? entry.custom_items
-                    : [];
-            const hasDayOffMemo = String(entry.memo || '').includes('휴무');
-            const hasDayOffFlag = entry.isDayOff === true;
-            const hasDayOffItem = customItems.some((item) => {
-                const key = String(item?.key || '').trim().toLowerCase();
-                const label = String(item?.name ?? item?.label ?? '').trim();
-                return ['dayoff', 'day_off', '휴무'].includes(key) ||
-                    ['휴무', '휴무일'].includes(label);
-            });
-
-            return hasDayOffMemo || hasDayOffFlag || hasDayOffItem;
-        });
+        const personalIsDayOff = personalDayOffDates.has(normalizeDayOffDate(dateKey));
         const hasOrganization = Boolean(profile?.organization_id);
         const isBeforeScheduleSync = Boolean(
             hasOrganization &&
