@@ -153,12 +153,16 @@ export const calculateData = (filteredEntries, itemLabels = {}) => {
             }
         });
 // ✨ [추가] 회차(round)별로 매출과 물량을 차곡차곡 합산합니다.
-        const roundNum = entry.round || 0;
-        if (!roundBreakdown[roundNum]) {
-            roundBreakdown[roundNum] = { revenue: 0, volume: 0 };
+        // 매출과 물량이 모두 없는 기록(예: 개인 휴무)은 회차별 통계에서 제외합니다.
+        // 일자별 합계와 전체 합계에는 기존과 동일하게 반영합니다.
+        if (dailyRev !== 0 || entryVolume !== 0) {
+            const roundNum = entry.round || 0;
+            if (!roundBreakdown[roundNum]) {
+                roundBreakdown[roundNum] = { revenue: 0, volume: 0 };
+            }
+            roundBreakdown[roundNum].revenue += dailyRev;
+            roundBreakdown[roundNum].volume += entryVolume;
         }
-        roundBreakdown[roundNum].revenue += dailyRev;
-        roundBreakdown[roundNum].volume += entryVolume;
         
         dailyBreakdown[dateStr].revenue += dailyRev; dailyBreakdown[dateStr].expenses += dailyExp; dailyBreakdown[dateStr].profit += (dailyRev - dailyExp);
         totalRevenue += dailyRev; totalExpensesSum += dailyExp;
