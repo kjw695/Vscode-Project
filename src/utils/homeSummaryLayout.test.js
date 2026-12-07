@@ -1,6 +1,9 @@
 import {
     DEFAULT_HOME_SUMMARY_LAYOUT,
+    NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT,
+    NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM,
     getUnusedHomeWidgets,
+    resolveHomeSummaryLayoutForMember,
     normalizeHomeSummaryLayout,
     placeHomeSummaryWidget,
     resolveVisibleRowCells,
@@ -24,6 +27,55 @@ describe('homeSummaryLayout', () => {
             'avgVolume'
         ]);
         expect(getUnusedHomeWidgets(layout)).toEqual(['totalVolume', 'estimatedSalary']);
+    });
+
+    test('신규 회원은 일 평균·평균 물량·총 물량·예상월급 순으로 기본 배치된다', () => {
+        const createdAt = new Date(
+            new Date(NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM).getTime() + 1000
+        ).toISOString();
+        const layout = resolveHomeSummaryLayoutForMember(null, createdAt);
+
+        expect(layout).toEqual(NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT);
+        expect(layout.bottomRow.slots).toEqual([
+            'dailyAvgIncome',
+            'avgVolume',
+            'totalVolume',
+            'estimatedSalary'
+        ]);
+    });
+
+    test('기존 회원은 저장한 배치가 없어도 기존 기본 배치를 유지한다', () => {
+        const createdAt = new Date(
+            new Date(NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM).getTime() - 1000
+        ).toISOString();
+        const layout = resolveHomeSummaryLayoutForMember(null, createdAt);
+
+        expect(layout).toEqual(DEFAULT_HOME_SUMMARY_LAYOUT);
+        expect(layout.bottomRow.slots).toEqual([
+            'dailyAvgIncome',
+            'avgVolume',
+            null,
+            null
+        ]);
+    });
+
+    test('가입 시점을 확인할 수 없으면 기존 기본 배치를 유지한다', () => {
+        expect(resolveHomeSummaryLayoutForMember(null, null)).toEqual(DEFAULT_HOME_SUMMARY_LAYOUT);
+    });
+
+    test('저장된 배치는 신규 회원 기본값보다 우선한다', () => {
+        const savedLayout = {
+            ...DEFAULT_HOME_SUMMARY_LAYOUT,
+            bottomRow: {
+                slots: ['avgVolume', 'dailyAvgIncome', null, null],
+                emptyMode: 'keep'
+            }
+        };
+        const createdAt = new Date(
+            new Date(NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM).getTime() + 1000
+        ).toISOString();
+
+        expect(resolveHomeSummaryLayoutForMember(savedLayout, createdAt)).toEqual(savedLayout);
     });
 
     test('이미 배치된 항목을 다른 칸에 놓으면 기존 칸과 자동으로 맞교환되고 중복되지 않는다', () => {
