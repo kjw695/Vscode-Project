@@ -183,6 +183,7 @@ jest.mock('./services/dailyInspectionReminderService', () => ({
 describe('App main navigation smoke tests', () => {
     beforeEach(() => {
         localStorage.clear();
+        window.HTMLElement.prototype.scrollIntoView = jest.fn();
     });
 
     test('게스트 앱이 홈 화면과 기본 하단 메뉴를 표시한다', async () => {
