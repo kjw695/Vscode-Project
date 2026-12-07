@@ -22,7 +22,7 @@ const ROW_LABELS = {
  * 더보기 > 장부 화면 설정에서 홈 상단/중단 요약 칸의 배치와 빈칸 방식을 커스텀하는 화면입니다.
  * 포인터 드래그 맞바꾸기와 터치 선택 맞바꾸기(Tap-to-Swap)를 모두 지원합니다.
  */
-function HomeLayoutSettingsView({ isDarkMode, onBack, layout, onSave }) {
+function HomeLayoutSettingsView({ isDarkMode, onBack, layout, onSave, defaultLayout = DEFAULT_HOME_SUMMARY_LAYOUT }) {
     const dark = Boolean(isDarkMode);
     const rootRef = useRef(null);
     const [draftLayout, setDraftLayout] = useState(() => normalizeHomeSummaryLayout(layout));
@@ -534,7 +534,7 @@ function HomeLayoutSettingsView({ isDarkMode, onBack, layout, onSave }) {
                     type="button"
                     onClick={() => {
                         triggerHaptic('light');
-                        setDraftLayout(normalizeHomeSummaryLayout(DEFAULT_HOME_SUMMARY_LAYOUT));
+                        setDraftLayout(normalizeHomeSummaryLayout(defaultLayout));
                         setSelectedSlot(null);
                     }}
                     aria-label="기본 배치로 초기화"
