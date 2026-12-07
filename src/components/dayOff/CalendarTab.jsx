@@ -49,15 +49,32 @@ const formatLocalDate = (date) => {
     return `${y}-${m}-${d}`;
 };
 
+const isDayOffCustomItem = (item) => {
+    const key = String(item?.key ?? '').trim().toLowerCase();
+    const label = String(item?.name ?? item?.label ?? '').trim();
+    return ['dayoff', 'day_off', '휴무'].includes(key) ||
+        ['휴무', '휴무일'].includes(label);
+};
+
 const isStandaloneDayOffEntry = (entry) => {
-    const items = Array.isArray(entry.customItems) ? entry.customItems : [];
-    const hasDayOffMarker = entry.memo === '[휴무]' ||
-        items.some(item => item?.key === 'dayOff');
-    const hasOnlyDayOffItems = items.every(item => item?.key === 'dayOff');
+    if (!entry || typeof entry !== 'object') return false;
+
+    const items = Array.isArray(entry.customItems)
+        ? entry.customItems
+        : Array.isArray(entry.custom_items)
+            ? entry.custom_items
+            : [];
+    const memo = String(entry.memo ?? '').trim();
+    const hasDayOffMarker = memo === '[휴무]' || memo === '휴무' ||
+        items.some(isDayOffCustomItem);
+    const hasOnlyDayOffItems = items.every(isDayOffCustomItem);
+
+    const unitPrice = Number(String(entry.unitPrice ?? entry.unit_price ?? 0).replace(/[\\s,원]/g, ''));
+    const round = Number(String(entry.round ?? 0).replace(/[^0-9.-]/g, ''));
 
     return entry.type === 'income' &&
-        Number(entry.unitPrice ?? 0) === 0 &&
-        Number(entry.round ?? 0) === 0 &&
+        Number.isFinite(unitPrice) && unitPrice === 0 &&
+        Number.isFinite(round) && round === 0 &&
         hasDayOffMarker &&
         hasOnlyDayOffItems;
 };
@@ -245,12 +262,21 @@ export default function CalendarTab({
 
     const existingDayOffs = useMemo(() => {
         const map = {};
-        if (entries && Array.isArray(entries)) {
-            entries.forEach(entry => {
-                const hasDayOffMemo = entry.memo && entry.memo.includes('휴무');
-                const hasDayOffItem = entry.customItems && entry.customItems.some(i => i.key === 'dayOff');
+        if (Array.isArray(entries)) {
+            entries.forEach((entry) => {
+                const dateKey = String(entry?.date || '').slice(0, 10);
+                if (!dateKey) return;
+
+                const hasDayOffMemo = String(entry?.memo || '').includes('휴무');
+                const items = Array.isArray(entry?.customItems)
+                    ? entry.customItems
+                    : Array.isArray(entry?.custom_items)
+                        ? entry.custom_items
+                        : [];
+                const hasDayOffItem = items.some(isDayOffCustomItem);
+
                 if (hasDayOffMemo || hasDayOffItem) {
-                    map[entry.date] = entry.id; 
+                    map[dateKey] = entry.id;
                 }
             });
         }
@@ -401,19 +427,22 @@ export default function CalendarTab({
         setPendingScheduleChangeNotices([]);
     }, [pendingScheduleChangeNotices, currentUser?.id]);
 
-    // 회사 연동 기준일 이후의 기존 개인 휴무 전용 기록은 실제 취소합니다.
-    // 수익 항목이 함께 들어 있는 혼합 기록은 삭제하지 않습니다.
+    // 회사 근무표 연동 후에는 오늘 및 미래의 개인 휴무만 관리자 근무표 기준으로 정리합니다.
+    // 연동 기준일 이후라도 이미 지난 개인 휴무 이력은 보존해 달력에 표시합니다.
     useEffect(() => {
         if (!teamId || !scheduleSyncFrom || !Array.isArray(entries)) return;
 
+        const syncFromDate = String(scheduleSyncFrom).slice(0, 10);
+        const cleanupFrom = syncFromDate > todayStr ? syncFromDate : todayStr;
         const staleDayOffEntries = entries.filter((entry) =>
-            entry.date >= scheduleSyncFrom && isStandaloneDayOffEntry(entry)
+            String(entry?.date || '').slice(0, 10) >= cleanupFrom &&
+            isStandaloneDayOffEntry(entry)
         );
 
         staleDayOffEntries.forEach((entry) => {
             if (deleteEntry) deleteEntry(entry.id, { silent: true });
         });
-    }, [teamId, scheduleSyncFrom, entries, deleteEntry]);
+    }, [teamId, scheduleSyncFrom, entries, deleteEntry, todayStr]);
 
     const myPublishedScheduleByDate = useMemo(() => {
         const result = {};
