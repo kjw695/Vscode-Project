@@ -35,6 +35,7 @@ import { useDelivery } from './contexts/DeliveryContext';
 import { useMigrationOnLogin } from './hooks/useMigrationOnLogin';
 import { exportDataAsCsv, parseCsvData } from './utils/dataHandlers'; 
 import { calculateData } from './utils/calculator';
+import { hasIncomeQuantityItems } from './utils/entryValidation';
 import {
     getPersonalDayOffDates,
     getStandaloneDayOffDates,
@@ -1049,7 +1050,7 @@ useEffect(() => {
         }, 0) || 0;
 
         // 공통 단가만 선택하고 수량을 입력하지 않은 수익 기록은 최종 저장 단계에서도 차단합니다.
-        if (formType === 'income' && (!Array.isArray(customItems) || customItems.length === 0)) {
+        if (formType === 'income' && !hasIncomeQuantityItems(customItems)) {
             showMessage("❗ 수익 항목의 수량을 하나 이상 입력해주세요.");
             return;
         }
