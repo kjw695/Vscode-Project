@@ -1,4 +1,9 @@
 import React from 'react';
+// The feature under test is the summary layout, not the third-party holiday dataset.
+// Mock the package to keep Jest independent from its ESM-only transitive astronomia data file.
+jest.mock('date-holidays', () => jest.fn().mockImplementation(() => ({
+    getHolidays: () => []
+})));
 import { fireEvent, render, screen } from '@testing-library/react';
 import BluecoinsDailySummaryPreview from './BluecoinsDailySummaryPreview';
 import { DEFAULT_HOME_SUMMARY_LAYOUT } from '../utils/homeSummaryLayout';
