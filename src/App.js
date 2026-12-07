@@ -511,12 +511,32 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     // 임시 진단: 앱 복귀 시 수익/지출 입력 상태가 비워지는 시점을 기록합니다.
     const entryDiagnosticSnapshotRef = useRef(null);
     const previousEntryDiagnosticSnapshotRef = useRef(null);
+    const previousEntryDiagnosticAuthUserRef = useRef(user);
+
+    useEffect(() => {
+        const previousUser = previousEntryDiagnosticAuthUserRef.current;
+        if (previousUser !== user) {
+            console.info('[EntryDiagnostic][AppContent] AUTH_USER_REFERENCE_CHANGED ' + JSON.stringify({
+                at: new Date().toISOString(),
+                previousHadUser: Boolean(previousUser),
+                nextHasUser: Boolean(user),
+                userIdChanged: (previousUser?.id ?? null) !== (user?.id ?? null)
+            }));
+        }
+        previousEntryDiagnosticAuthUserRef.current = user;
+    }, [user]);
+
     entryDiagnosticSnapshotRef.current = {
         selectedMainTab,
         activeContentTab,
         activeDataTab,
         isAuthReady,
         isLoggedIn,
+        isDataLoaded,
+        isAuthLoading,
+        androidWindowInsetsReady,
+        showAdminCenter,
+        loadingGateActive: !isDataLoaded || isAuthLoading || (isAndroid && !androidWindowInsetsReady),
         dataEntryFormVisible: isAuthReady && activeContentTab === 'dataEntry',
         formType,
         entryToEdit: Boolean(entryToEdit),
@@ -536,7 +556,11 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
                 previous.activeContentTab !== next.activeContentTab ||
                 previous.activeDataTab !== next.activeDataTab ||
                 previous.isAuthReady !== next.isAuthReady ||
-                previous.isLoggedIn !== next.isLoggedIn;
+                previous.isLoggedIn !== next.isLoggedIn ||
+                previous.isDataLoaded !== next.isDataLoaded ||
+                previous.isAuthLoading !== next.isAuthLoading ||
+                previous.androidWindowInsetsReady !== next.androidWindowInsetsReady ||
+                previous.showAdminCenter !== next.showAdminCenter;
 
             if (navigationStateChanged) {
                 console.info('[EntryDiagnostic][AppContent] VIEW_STATE_CHANGED ' + JSON.stringify({
@@ -566,7 +590,7 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
             ...next,
             populatedQuantityKeys: [...next.populatedQuantityKeys]
         };
-    }, [unitPrice, formData, formType, entryToEdit, selectedMainTab, activeContentTab, activeDataTab, isAuthReady, isLoggedIn]);
+    }, [unitPrice, formData, formType, entryToEdit, selectedMainTab, activeContentTab, activeDataTab, isAuthReady, isLoggedIn, isDataLoaded, isAuthLoading, androidWindowInsetsReady, showAdminCenter]);
 
     useEffect(() => {
         const logAppLifecycle = (event, details = {}) => {
