@@ -242,5 +242,33 @@ describe('DataEntryForm numeric validation', () => {
             expect.objectContaining({ key: 'deliveryCount', unitPrice: 550, count: 10 })
         ]);
     });
+    test('공통 단가만 선택하고 수량을 입력하지 않으면 저장 제출을 차단한다', () => {
+        const handleSubmit = jest.fn();
+        render(<DataEntryHarness onSubmitSpy={handleSubmit} initialUnitPrice="700" />);
+
+        fireEvent.click(screen.getByRole('button', { name: /저장하기/ }));
+
+        expect(window.alert).toHaveBeenCalledWith('수익 항목의 수량을 하나 이상 입력해주세요.');
+        expect(handleSubmit).not.toHaveBeenCalled();
+    });
+
+    test('수량을 입력하면 정상적인 수익 항목으로 제출한다', () => {
+        const handleSubmit = jest.fn();
+        render(<DataEntryHarness onSubmitSpy={handleSubmit} initialUnitPrice="700" />);
+
+        fireEvent.change(document.getElementById('input-deliveryCount'), { target: { value: '3' } });
+        fireEvent.click(screen.getByRole('button', { name: /저장하기/ }));
+
+        expect(handleSubmit).toHaveBeenCalledTimes(1);
+        expect(handleSubmit.mock.calls[0][2]).toEqual([
+            expect.objectContaining({
+                key: 'deliveryCount',
+                type: 'income',
+                unitPrice: 700,
+                count: 3
+            })
+        ]);
+    });
+
 
 });
