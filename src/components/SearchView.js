@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Search, X, Sparkles, Lightbulb, ArrowUp } from 'lucide-react';
 import Fuse from 'fuse.js';
 
-const SearchView = ({ entries, itemLabels, isDarkMode, onEdit }) => {
+const SearchView = ({ entries, itemLabels, isDarkMode, isAndroid, onEdit }) => {
     const [inputText, setInputText] = useState('');
     const [query, setQuery] = useState('');
     const [showOnlyMemos, setShowOnlyMemos] = useState(false);
@@ -263,7 +263,7 @@ const SearchView = ({ entries, itemLabels, isDarkMode, onEdit }) => {
     };
 
     return (
-        <div className="flex flex-col w-full max-w-lg mx-auto p-4 pb-20 pt-12">
+        <div className={`flex flex-col w-full max-w-lg mx-auto p-4 pb-20 ${isAndroid ? 'pt-4' : 'pt-12'}`}>
             
             <div className="flex justify-between items-end mb-2 px-1">
                 <h2 className={`text-2xl font-black ${isDarkMode ? 'text-white' : 'text-gray-800'}`}>검색</h2>
