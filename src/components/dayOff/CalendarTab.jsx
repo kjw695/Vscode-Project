@@ -69,7 +69,7 @@ const isStandaloneDayOffEntry = (entry) => {
         items.some(isDayOffCustomItem);
     const hasOnlyDayOffItems = items.every(isDayOffCustomItem);
 
-    const unitPrice = Number(String(entry.unitPrice ?? entry.unit_price ?? 0).replace(/[\\s,원]/g, ''));
+    const unitPrice = Number(String(entry.unitPrice ?? entry.unit_price ?? 0).replace(/[\s,원]/g, ''));
     const round = Number(String(entry.round ?? 0).replace(/[^0-9.-]/g, ''));
 
     return entry.type === 'income' &&
