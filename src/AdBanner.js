@@ -10,47 +10,43 @@ import {
 import { initializeAdMobWithConsent } from './services/adMobConsentService';
 
 const TOP_BANNER_INSET_CSS_VARIABLE = '--deliverytracker-top-banner-inset';
+const BANNER_HEIGHT_CSS_VARIABLE = '--deliverytracker-banner-height';
 
 const setTopBannerInset = (value) => {
     if (typeof document === 'undefined') return;
     document.documentElement.style.setProperty(TOP_BANNER_INSET_CSS_VARIABLE, value);
 };
 
-const setFallbackTopBannerInset = () => {
-    // The HTML fallback is positioned below the safe area and is 50px tall.
-    setTopBannerInset('calc(max(env(safe-area-inset-top, 0px), 28px) + 50px)');
+const setBannerHeight = (value) => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.setProperty(BANNER_HEIGHT_CSS_VARIABLE, value);
 };
 
-const getAndroidTopSafeAreaInset = () => {
-    if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) {
-        return 0;
+const setFallbackTopBannerInset = () => {
+    if (Capacitor.getPlatform() === 'android') {
+        setBannerHeight('50px');
+        return;
     }
 
-    const safeAreaProbe = document.createElement('div');
-    safeAreaProbe.style.cssText = [
-        'position:fixed',
-        'visibility:hidden',
-        'pointer-events:none',
-        'padding-top:env(safe-area-inset-top, 0px)'
-    ].join(';');
-
-    document.body.appendChild(safeAreaProbe);
-    const topInset = Number.parseFloat(window.getComputedStyle(safeAreaProbe).paddingTop);
-    safeAreaProbe.remove();
-
-    return Number.isFinite(topInset) ? Math.max(0, Math.ceil(topInset)) : 0;
+    // Keep the existing safe-area behavior for the web fallback.
+    setTopBannerInset('calc(max(env(safe-area-inset-top, 0px), 28px) + 50px)');
 };
 
 const setMeasuredTopBannerInset = (height) => {
     const measuredHeight = Number(height);
     if (!Number.isFinite(measuredHeight) || measuredHeight <= 0) return;
 
-    // Android reports dp and iOS reports points; both match CSS logical pixels.
-    // The native TOP_CENTER banner itself is placed below the Android status-bar inset.
-    setTopBannerInset(`calc(env(safe-area-inset-top, 0px) + ${Math.ceil(measuredHeight)}px)`);
+    const roundedHeight = Math.ceil(measuredHeight);
+    if (Capacitor.getPlatform() === 'android') {
+        // The native status-bar inset is supplied by WindowInsetsPlugin separately.
+        setBannerHeight(`${roundedHeight}px`);
+        return;
+    }
+
+    setTopBannerInset(`calc(env(safe-area-inset-top, 0px) + ${roundedHeight}px)`);
 };
 
-const AdBanner = ({ isVisible, activeTab }) => {
+const AdBanner = ({ isVisible, activeTab, androidWindowInsets, androidWindowInsetsReady }) => {
     const isInitialized = useRef(false);
     const isInitializing = useRef(false);
     const bannerReady = useRef(false);
@@ -71,6 +67,9 @@ const AdBanner = ({ isVisible, activeTab }) => {
         if (Capacitor.getPlatform() === 'web') {
             setFallbackTopBannerInset();
             setShowContactFallback(true);
+            return undefined;
+        }
+        if (Capacitor.getPlatform() === 'android' && !androidWindowInsetsReady) {
             return undefined;
         }
         if (!isVisible || isInitialized.current || isInitializing.current) {
@@ -169,7 +168,9 @@ const AdBanner = ({ isVisible, activeTab }) => {
                     // Match the native banner's top edge to the status-bar safe area.
                     // Android 15+ also applies this inset natively; the value is the same,
                     // while earlier Android versions need the explicit margin here.
-                    margin: Capacitor.getPlatform() === 'android' ? getAndroidTopSafeAreaInset() : 0,
+                    margin: Capacitor.getPlatform() === 'android'
+                        ? Math.max(0, Number(androidWindowInsets?.bannerTopMargin) || 0)
+                        : 0,
                     isTesting: false
                 });
 
@@ -201,7 +202,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
         return () => {
             clearFallbackTimer();
         };
-    }, [isVisible]);
+    }, [isVisible, androidWindowInsetsReady, androidWindowInsets?.bannerTopMargin]);
 
     // Toggle an initialized banner when the user changes tabs.
     useEffect(() => {
@@ -230,6 +231,7 @@ const AdBanner = ({ isVisible, activeTab }) => {
             failedListenerRef.current?.remove?.();
             sizeChangedListenerRef.current?.remove?.();
             setTopBannerInset('0px');
+            setBannerHeight('0px');
             if (Capacitor.getPlatform() !== 'web') {
                 AdMob.removeBanner().catch(() => {});
             }
@@ -244,7 +246,11 @@ const AdBanner = ({ isVisible, activeTab }) => {
     return (
         <div
             className="fixed left-0 right-0 z-[9998] px-0 pointer-events-none"
-            style={{ top: 'max(env(safe-area-inset-top, 0px), 28px)' }}
+            style={{
+                top: Capacitor.getPlatform() === 'android'
+                    ? `${Math.max(0, Number(androidWindowInsets?.statusBarTop) || 0)}px`
+                    : 'max(env(safe-area-inset-top, 0px), 28px)'
+            }}
             aria-label="배너 광고 제휴 문의"
         >
             <div className="flex h-[50px] w-full items-center justify-between border-y border-gray-200 bg-white/95 px-4 shadow-sm pointer-events-auto dark:border-gray-700 dark:bg-gray-800/95">
