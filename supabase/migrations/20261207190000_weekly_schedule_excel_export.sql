@@ -1,15 +1,17 @@
--- Weekly schedule XLSX export settings and owner-only employee profile lookup.
+-- Company-level business registration number and login IDs for Excel schedule export.
+-- Apply this migration in Supabase SQL Editor after reviewing it.
 BEGIN;
 
 ALTER TABLE public.organizations
     ADD COLUMN IF NOT EXISTS business_registration_number text NOT NULL DEFAULT '';
 
-CREATE OR REPLACE FUNCTION public.list_my_organization_export_members()
+-- Extend the existing safe current-organization member RPC with the login username.
+-- The username is returned only for members of the caller's own organization.
+CREATE OR REPLACE FUNCTION public.list_my_organization_members_with_username()
 RETURNS TABLE(
     member_id uuid,
     member_display_name text,
-    member_username text,
-    member_vehicle_number text
+    member_username text
 )
 LANGUAGE plpgsql
 STABLE
@@ -28,13 +30,8 @@ BEGIN
     FROM public.profiles p
     WHERE p.id = v_user_id;
 
-    IF v_org_id IS NULL OR NOT EXISTS (
-        SELECT 1
-        FROM public.organizations o
-        WHERE o.id = v_org_id
-          AND o.owner_id = v_user_id
-    ) THEN
-        RAISE EXCEPTION '회사 소유자만 직원 프로필 정보를 엑셀로 조회할 수 있습니다.';
+    IF v_org_id IS NULL THEN
+        RETURN;
     END IF;
 
     RETURN QUERY
@@ -45,18 +42,29 @@ BEGIN
             NULLIF(BTRIM(p.full_name), ''),
             NULLIF(BTRIM(u.raw_user_meta_data ->> 'full_name'), ''),
             NULLIF(BTRIM(u.raw_user_meta_data ->> 'name'), ''),
+            NULLIF(
+                BTRIM(CONCAT_WS(
+                    ' ',
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'given_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'family_name'), '')
+                )),
+                ''
+            ),
             NULLIF(BTRIM(u.raw_user_meta_data ->> 'preferred_username'), ''),
             NULLIF(BTRIM(u.raw_user_meta_data ->> 'nickname'), ''),
+            NULLIF(BTRIM(u.raw_user_meta_data ->> 'user_name'), ''),
             '이름 미등록'
-        )::text,
-        COALESCE(NULLIF(BTRIM(p.username), ''), '')::text,
-        COALESCE(NULLIF(BTRIM(p.vehicle_number), ''), '')::text
+        )::text AS member_display_name,
+        COALESCE(NULLIF(BTRIM(p.username), ''), '')::text AS member_username
     FROM public.profiles p
     LEFT JOIN auth.users u ON u.id = p.id
     WHERE p.organization_id = v_org_id
     ORDER BY 2, p.id;
 END;
 $function$;
+
+REVOKE ALL ON FUNCTION public.list_my_organization_members_with_username() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_my_organization_members_with_username() TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.get_my_organization_excel_settings()
 RETURNS jsonb
@@ -139,9 +147,6 @@ BEGIN
     );
 END;
 $function$;
-
-REVOKE ALL ON FUNCTION public.list_my_organization_export_members() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.list_my_organization_export_members() TO authenticated;
 
 REVOKE ALL ON FUNCTION public.get_my_organization_excel_settings() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_my_organization_excel_settings() TO authenticated;

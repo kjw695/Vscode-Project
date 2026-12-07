@@ -35,7 +35,7 @@ import { fetchMyVendorInfo } from '../services/teamService';
 import RegionTeamDropdown from './RegionTeamDropdown';
 import ExtraDayOffRequestsPanel from './ExtraDayOffRequestsPanel';
 import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes } from './utils/weeklyScheduleExcel';
-import { fetchMyOrganizationExcelSettings, fetchMyOrganizationExportMembers } from '../services/organizationExcelSettingsService';
+import { fetchMyOrganizationExcelSettings, fetchMyOrganizationMembersWithUsername } from '../services/organizationExcelSettingsService';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const MONTH_WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
@@ -1081,24 +1081,23 @@ export default function Calendar({ onBack }) {
         }
 
         try {
-            const [settings, exportMembers] = await Promise.all([
+            const [settings, organizationMembers] = await Promise.all([
                 fetchMyOrganizationExcelSettings(),
-                fetchMyOrganizationExportMembers()
+                fetchMyOrganizationMembersWithUsername()
             ]);
             const businessRegistrationNumber = String(settings?.business_registration_number || '');
-            const exportMembersById = new Map(
-                exportMembers.map((member) => [String(member.member_id), member])
+            const organizationMembersById = new Map(
+                organizationMembers.map((member) => [String(member.member_id), member])
             );
             const exportEmployees = activeTeamEmployees.map((employee) => {
                 const linkedUserId = employee.linkedUserId ||
                     (employee.accountMember ? employee.id : null);
-                const profile = linkedUserId
-                    ? exportMembersById.get(String(linkedUserId))
+                const linkedMember = linkedUserId
+                    ? organizationMembersById.get(String(linkedUserId))
                     : null;
                 return {
                     ...employee,
-                    accountUsername: employee.accountUsername || profile?.member_username || '',
-                    accountVehicleNumber: employee.accountVehicleNumber || profile?.member_vehicle_number || ''
+                    accountUsername: employee.accountUsername || linkedMember?.member_username || ''
                 };
             });
             const campName = String(
@@ -1155,7 +1154,7 @@ export default function Calendar({ onBack }) {
             }
         } catch (error) {
             console.error('엑셀 근무표 생성에 실패했습니다.', error);
-            window.alert(error?.message || '엑셀 근무표를 만들지 못했습니다. 사업자번호, 캠프명, 직원 아이디·차량번호, 직원별 회전 설정을 확인해주세요.');
+            window.alert(error?.message || '엑셀 근무표를 만들지 못했습니다. 사업자번호, 캠프명, 직원 아이디, 직원별 회전 설정을 확인해주세요.');
         }
     };
 
