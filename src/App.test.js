@@ -2,6 +2,35 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
 
+// This suite checks App startup and primary tab navigation only.
+// Detailed behavior of these secondary pages is covered by their own tests.
+const secondaryPageMocks = [
+    './components/statistics/StatisticsComparePage',
+    './components/more/PrivacyPolicy',
+    './components/more/OpenSourceLicenses',
+    './CalculatorPage',
+    './components/more/AccountView',
+    './components/more/UnitPriceView',
+    './components/more/PeriodView',
+    './components/more/DataSettingsView',
+    './components/more/UserGuideView',
+    './components/more/LegalInfoView',
+    './components/more/ContactView',
+    './components/more/ExpenseSettingsView',
+    './components/more/GoalSettingsView',
+    './components/more/InsuranceView',
+    './InstallmentPage',
+    './components/more/AverageItemsView',
+    './components/more/VolumeCalendarSettingsView',
+    './components/more/HomeLayoutSettingsView',
+    './components/team/TeamManagementView',
+    './admin/Main'
+];
+
+secondaryPageMocks.forEach((modulePath) => {
+    jest.mock(modulePath, () => () => null);
+});
+
 jest.mock('./contexts/AuthContext', () => ({
     useAuth: () => ({
         isAuthLoading: false,
