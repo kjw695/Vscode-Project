@@ -1048,6 +1048,12 @@ useEffect(() => {
             return sum + amount + calculated;
         }, 0) || 0;
 
+        // 공통 단가만 선택하고 수량을 입력하지 않은 수익 기록은 최종 저장 단계에서도 차단합니다.
+        if (formType === 'income' && (!Array.isArray(customItems) || customItems.length === 0)) {
+            showMessage("❗ 수익 항목의 수량을 하나 이상 입력해주세요.");
+            return;
+        }
+
         // 규칙 변경: "공통 단가가 비어있더라도(0원), 계산된 총 수익(totalRevenue)이 0보다 크면 통과시켜라"
         if (formType === 'income' && (!unitPrice || parseFloat(unitPrice) <= 0) && totalRevenue <= 0) {
             showMessage("❗ 단가 또는 개별 항목 금액을 입력해주세요.");
