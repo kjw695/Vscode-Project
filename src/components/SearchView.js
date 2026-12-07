@@ -263,7 +263,7 @@ const SearchView = ({ entries, itemLabels, isDarkMode, isAndroid, onEdit }) => {
     };
 
     return (
-        <div className={`flex flex-col w-full max-w-lg mx-auto p-4 pb-20 ${isAndroid ? 'pt-1' : 'pt-12'}`}>
+        <div className={`flex flex-col w-full max-w-lg mx-auto p-4 pb-20 ${isAndroid ? 'pt-4' : 'pt-12'}`}>
             
             <div className="flex justify-between items-end mb-2 px-1">
                 <h2 className={`text-2xl font-black ${isDarkMode ? 'text-white' : 'text-gray-800'}`}>검색</h2>
