@@ -149,15 +149,15 @@ function AppContent() {
     const appContentDiagnosticIdRef = useRef(`app-${Date.now()}`);
     useEffect(() => {
         const instanceId = appContentDiagnosticIdRef.current;
-        console.info('[EntryDiagnostic][AppContent] MOUNT', {
+        console.info('[EntryDiagnostic][AppContent] MOUNT ' + JSON.stringify({
             instanceId,
             at: new Date().toISOString()
-        });
+        }));
         return () => {
-            console.info('[EntryDiagnostic][AppContent] UNMOUNT', {
+            console.info('[EntryDiagnostic][AppContent] UNMOUNT ' + JSON.stringify({
                 instanceId,
                 at: new Date().toISOString()
-            });
+            }));
         };
     }, []);
 
@@ -515,6 +515,9 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
         selectedMainTab,
         activeContentTab,
         activeDataTab,
+        isAuthReady,
+        isLoggedIn,
+        dataEntryFormVisible: isAuthReady && activeContentTab === 'dataEntry',
         formType,
         entryToEdit: Boolean(entryToEdit),
         unitPriceHasValue: String(unitPrice ?? '').trim() !== '',
@@ -528,37 +531,53 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
         const next = entryDiagnosticSnapshotRef.current;
         const previous = previousEntryDiagnosticSnapshotRef.current;
         if (previous) {
+            const navigationStateChanged =
+                previous.selectedMainTab !== next.selectedMainTab ||
+                previous.activeContentTab !== next.activeContentTab ||
+                previous.activeDataTab !== next.activeDataTab ||
+                previous.isAuthReady !== next.isAuthReady ||
+                previous.isLoggedIn !== next.isLoggedIn;
+
+            if (navigationStateChanged) {
+                console.info('[EntryDiagnostic][AppContent] VIEW_STATE_CHANGED ' + JSON.stringify({
+                    at: new Date().toISOString(),
+                    instanceId: appContentDiagnosticIdRef.current,
+                    previous,
+                    next
+                }));
+            }
+
             const lostQuantityKeys = previous.populatedQuantityKeys.filter(
                 (key) => !next.populatedQuantityKeys.includes(key)
             );
             const unitPriceWasCleared = previous.unitPriceHasValue && !next.unitPriceHasValue;
             if (lostQuantityKeys.length > 0 || unitPriceWasCleared) {
-                console.warn('[EntryDiagnostic][AppContent] INPUT_STATE_CLEARED', {
+                console.warn('[EntryDiagnostic][AppContent] INPUT_STATE_CLEARED ' + JSON.stringify({
                     at: new Date().toISOString(),
                     instanceId: appContentDiagnosticIdRef.current,
                     lostQuantityKeys,
                     unitPriceWasCleared,
                     previous,
                     next
-                });
+                }));
             }
         }
         previousEntryDiagnosticSnapshotRef.current = {
             ...next,
             populatedQuantityKeys: [...next.populatedQuantityKeys]
         };
-    }, [unitPrice, formData, formType, entryToEdit, selectedMainTab, activeContentTab, activeDataTab]);
+    }, [unitPrice, formData, formType, entryToEdit, selectedMainTab, activeContentTab, activeDataTab, isAuthReady, isLoggedIn]);
 
     useEffect(() => {
         const logAppLifecycle = (event, details = {}) => {
-            console.info('[EntryDiagnostic][AppLifecycle]', {
+            console.info('[EntryDiagnostic][AppLifecycle] ' + JSON.stringify({
                 event,
                 at: new Date().toISOString(),
                 instanceId: appContentDiagnosticIdRef.current,
                 visibilityState: document.visibilityState,
                 ...details,
                 inputState: entryDiagnosticSnapshotRef.current
-            });
+            }));
         };
 
         const handleVisibilityChange = () => {
