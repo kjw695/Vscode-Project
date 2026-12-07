@@ -1181,7 +1181,7 @@ useEffect(() => {
                     setAdminFavoritePricesInput('');
                     setUnitPrice('');
                     setIsNewCustomerPriceSetup(true);
-                    setHomeSummaryLayout(normalizeHomeSummaryLayout(DEFAULT_HOME_SUMMARY_LAYOUT));
+                    setHomeSummaryLayout(resolveHomeSummaryLayoutForMember(null, user?.created_at));
 
                     // 채번 프로필은 설정에 해당하므로 초기화하되, 기존 채번 이력은 보존합니다.
                     const campPrefix = getCampReturnNumberingStoragePrefix(user?.id || null);
