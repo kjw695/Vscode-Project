@@ -35,7 +35,14 @@ describe('shared personal day-off detection', () => {
 
     test('home/calendar date selectors agree when the stored date includes a timestamp', () => {
         const entries = [
-            { id: 10, date: '2026-12-08T00:00:00.000Z', memo: '[휴무]' },
+            {
+                id: 10,
+                date: '2026-12-08T00:00:00.000Z',
+                type: 'income',
+                unitPrice: 0,
+                round: 0,
+                memo: '[휴무]',
+            },
             { id: 11, date: '2026-12-09', custom_items: [{ key: 'day_off' }] },
             { id: 12, date: '2026-12-10T15:00:00.000Z', isDayOff: true },
             { id: 13, date: '2026-12-08', type: 'income', unitPrice: 1500, round: 1, customItems: [] },
@@ -43,11 +50,14 @@ describe('shared personal day-off detection', () => {
 
         const homeDates = getPersonalDayOffDates(entries);
         const calendarEntriesByDate = getPersonalDayOffEntryMap(entries);
+        const dataScreenDates = getStandaloneDayOffDates(entries);
 
         ['2026-12-08', '2026-12-09', '2026-12-10'].forEach((dateKey) => {
             expect(homeDates.has(dateKey)).toBe(true);
             expect(Object.prototype.hasOwnProperty.call(calendarEntriesByDate, dateKey)).toBe(true);
         });
+        expect(dataScreenDates.has('2026-12-08')).toBe(true);
+        expect(dataScreenDates.has('2026-12-09')).toBe(false);
         expect(homeDates.has('2026-12-11')).toBe(false);
         expect(Object.prototype.hasOwnProperty.call(calendarEntriesByDate, '2026-12-11')).toBe(false);
     });
