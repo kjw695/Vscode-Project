@@ -195,18 +195,18 @@ const DataEntryForm = ({
             const value = formData[key];
             return value !== null && value !== undefined && String(value).trim() !== '';
         });
-        console.info('[EntryDiagnostic][DataEntryForm] MOUNT', {
+        console.info('[EntryDiagnostic][DataEntryForm] MOUNT ' + JSON.stringify({
             instanceId,
             at: new Date().toISOString(),
             entryToEdit: Boolean(entryToEdit),
             unitPriceHasValue: String(unitPrice ?? '').trim() !== '',
             populatedQuantityKeys
-        });
+        }));
         return () => {
-            console.info('[EntryDiagnostic][DataEntryForm] UNMOUNT', {
+            console.info('[EntryDiagnostic][DataEntryForm] UNMOUNT ' + JSON.stringify({
                 instanceId,
                 at: new Date().toISOString()
-            });
+            }));
         };
     }, []);
 
@@ -313,23 +313,23 @@ const DataEntryForm = ({
             const value = formData[key];
             return value !== null && value !== undefined && String(value).trim() !== '';
         });
-        console.info('[EntryDiagnostic][DataEntryForm] INITIALIZE_EFFECT_RUN', {
+        console.info('[EntryDiagnostic][DataEntryForm] INITIALIZE_EFFECT_RUN ' + JSON.stringify({
             instanceId: dataEntryDiagnosticIdRef.current,
             at: new Date().toISOString(),
             entryToEdit: Boolean(entryToEdit),
             unitPriceHasValue: String(unitPrice ?? '').trim() !== '',
             populatedQuantityKeys: populatedQuantityKeysAtEffect
-        });
+        }));
 
         if (!entryToEdit) {
             setUnitPrice(favoriteUnitPrices?.length === 1 ? favoriteUnitPrices[0].toString() : '');
             setFormType('income');
-            console.info('[EntryDiagnostic][DataEntryForm] INITIALIZE_CLEAR_SCHEDULED', {
+            console.info('[EntryDiagnostic][DataEntryForm] INITIALIZE_CLEAR_SCHEDULED ' + JSON.stringify({
                 instanceId: dataEntryDiagnosticIdRef.current,
                 at: new Date().toISOString(),
                 favoriteUnitPriceCount: favoriteUnitPrices?.length || 0,
                 populatedQuantityKeys: populatedQuantityKeysAtEffect
-            });
+            }));
             setTimeout(() => {
                 if (handleInputChange) {
                     const allConfigItems = [...(incomeConfig||[]), ...(expenseConfig||[])];
@@ -339,11 +339,11 @@ const DataEntryForm = ({
                             return value !== null && value !== undefined && String(value).trim() !== '';
                         })
                         .map(item => item.key);
-                    console.warn('[EntryDiagnostic][DataEntryForm] INITIALIZE_CLEAR_EXECUTED', {
+                    console.warn('[EntryDiagnostic][DataEntryForm] INITIALIZE_CLEAR_EXECUTED ' + JSON.stringify({
                         instanceId: dataEntryDiagnosticIdRef.current,
                         at: new Date().toISOString(),
                         populatedKeysAtClear
-                    });
+                    }));
                     allConfigItems.forEach(item => handleInputChange(item.key, ''));
                 }
             }, 0);
