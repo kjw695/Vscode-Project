@@ -2037,17 +2037,25 @@ const handleTodayClick = () => {
     const calendarDaysWithDayOff = calendarDays.map((dayInfo) => {
         const dateKey = dayInfo.date;
         const personalIsDayOff = entries.some((entry) => {
-            if (entry.date !== dateKey) return false;
+            // 서버/로컬 날짜가 YYYY-MM-DD 또는 ISO timestamp로 들어와도
+            // 홈 달력 날짜 키와 동일한 YYYY-MM-DD 기준으로 비교합니다.
+            if (String(entry?.date || '').slice(0, 10) !== dateKey) return false;
+
             const customItems = Array.isArray(entry.customItems)
                 ? entry.customItems
                 : Array.isArray(entry.custom_items)
                     ? entry.custom_items
                     : [];
-            return Boolean(entry.memo && String(entry.memo).includes('휴무')) ||
-                entry.isDayOff === true ||
-                customItems.some((item) => ['dayoff', 'day_off', '휴무'].includes(
-                    String(item?.key || '').trim().toLowerCase()
-                ));
+            const hasDayOffMemo = String(entry.memo || '').includes('휴무');
+            const hasDayOffFlag = entry.isDayOff === true;
+            const hasDayOffItem = customItems.some((item) => {
+                const key = String(item?.key || '').trim().toLowerCase();
+                const label = String(item?.name ?? item?.label ?? '').trim();
+                return ['dayoff', 'day_off', '휴무'].includes(key) ||
+                    ['휴무', '휴무일'].includes(label);
+            });
+
+            return hasDayOffMemo || hasDayOffFlag || hasDayOffItem;
         });
         const hasOrganization = Boolean(profile?.organization_id);
         const isBeforeScheduleSync = Boolean(
