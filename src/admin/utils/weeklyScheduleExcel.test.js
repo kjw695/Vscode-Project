@@ -19,7 +19,6 @@ describe('weekly schedule Excel export', () => {
                 name: '홍길동',
                 type: 'base',
                 accountUsername: 'driver01',
-                accountVehicleNumber: '12가3456',
                 excelRotations: ['1회전']
             }],
             routes: [{ name: '청주A', assigned_emp_id: 'member-1' }],
@@ -30,11 +29,14 @@ describe('weekly schedule Excel export', () => {
             campName: '청주1'
         });
 
-        expect(rows[0]).toEqual(WEEKLY_EXCEL_HEADERS);
+        expect(rows[0]).toEqual([
+            '업무일', '사업자등록번호', '캠프명', '웨이브', '아이디', '업무상태', '회전', '업무라우트'
+        ]);
+        expect(rows[0]).not.toContain('차량번호');
         expect(rows).toHaveLength(8);
         expect(rows[1]).toEqual([
             dateKey(weekDates[0]), '1234567890', '청주1', 'WAVE2',
-            'driver01', '12가3456', '출근', '1회전', '청주A'
+            'driver01', '출근', '1회전', '청주A'
         ]);
     });
 
@@ -53,7 +55,6 @@ describe('weekly schedule Excel export', () => {
                 name: '홍길동',
                 type: 'base',
                 accountUsername: 'driver01',
-                accountVehicleNumber: '12가3456',
                 excelRotations: []
             }],
             routes: [{ name: '청주A', assigned_emp_id: 'member-1' }],

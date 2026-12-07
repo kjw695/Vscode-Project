@@ -270,7 +270,6 @@ export default function EmployeeManager({ onBack }) {
             } : null,
             active: selectedEmployee.active !== false,
             vehicle_number: String(formData.get('vehicle_number') || '').trim(),
-            username: selectedEmployee.accountMember ? (selectedEmployee.username || '') : String(formData.get('username') || '').trim(),
             excelRotations: getExcelRotationOptions(teams.find((team) => String(team.id) === String(newTeamId)))
                 .filter((rotation) => excelRotations.includes(rotation)),
             target: newType === 'sub' ? String(formData.get('target') || '').trim() : ''
@@ -563,13 +562,6 @@ export default function EmployeeManager({ onBack }) {
                                 <label className="mb-1 block text-xs font-black text-gray-600">차량번호</label>
                                 <input name="vehicle_number" defaultValue={selectedEmployee.vehicle_number || selectedEmployee.vehicleNumber || ''} placeholder="예: 12가 3456" className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold outline-none focus:border-indigo-500" />
                             </div>
-                            {!selectedEmployee.accountMember && (
-                                <div>
-                                    <label className="mb-1 block text-xs font-black text-gray-600">엑셀 업로드 아이디</label>
-                                    <input name="username" defaultValue={selectedEmployee.username || ''} placeholder="운송사 시스템 아이디" className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold outline-none focus:border-indigo-500" />
-                                    <p className="mt-1 text-[11px] leading-4 text-slate-500">앱 계정이 연결되지 않은 직원만 입력합니다.</p>
-                                </div>
-                            )}
 
                             <section className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
                                 <div className="flex items-center justify-between gap-2">

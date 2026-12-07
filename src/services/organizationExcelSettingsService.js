@@ -6,8 +6,8 @@ export async function fetchMyOrganizationExcelSettings() {
     return data || {};
 }
 
-export async function fetchMyOrganizationExportMembers() {
-    const { data, error } = await supabase.rpc('list_my_organization_export_members');
+export async function fetchMyOrganizationMembersWithUsername() {
+    const { data, error } = await supabase.rpc('list_my_organization_members_with_username');
     if (error) throw error;
     return Array.isArray(data) ? data : [];
 }
