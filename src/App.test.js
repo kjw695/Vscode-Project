@@ -61,6 +61,8 @@ jest.mock('./components/SearchView', () => () => {
     return React.createElement('div', { 'data-testid': 'app-search-screen' }, '검색 화면');
 });
 
+jest.mock('./components/more/CampReturnNumberingView', () => () => null);
+
 jest.mock('./components/more/MoreView', () => () => {
     const React = require('react');
     return React.createElement('div', { 'data-testid': 'app-more-screen' }, '더보기 화면');
