@@ -74,7 +74,7 @@ const createProfileIdentityQueueId=()=>(
   :`profile-identity-${Date.now()}-${Math.random().toString(36).slice(2)}`
 );
 
-const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,scheduleStatus='work',reminderOffDates=[]})=>{
+const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndroid=false,scheduleStatus='work',reminderOffDates=[]})=>{
  const [answers,setAnswers]=useState({});
  const [actionNotes,setActionNotes]=useState('');
  const [saveError,setSaveError]=useState('');
@@ -719,7 +719,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,schedu
  const fieldClass=`mt-1 w-full min-w-0 rounded-lg border px-2.5 py-2 text-sm ${dark?'bg-slate-900 border-slate-600 text-white':'bg-white border-slate-300 text-slate-900'}`;
 
  return <div className="w-full max-w-3xl mx-auto px-2 sm:px-4 pb-8">
-  <div className="flex items-center gap-2 mb-4 pt-2">
+  <div className={`flex items-center gap-2 mb-4 ${isAndroid ? 'pt-1' : 'pt-2'}`}>
    <button type="button" onClick={onBack} aria-label="뒤로" className={`p-2 rounded-full ${dark?'hover:bg-slate-800 text-slate-200':'hover:bg-slate-100 text-slate-700'}`}><ArrowLeft size={22}/></button>
    <div className="min-w-0 flex-1"><h2 className="text-lg sm:text-xl font-black break-keep">일상점검표</h2><p className={`mt-0.5 text-xs ${mutedClass}`}>{formatDateLabel(date)}</p></div>
    <button type="button" onClick={openReminderSettings} aria-label="알림 설정" title="알림 설정" aria-expanded={isReminderSettingsOpen} className={`relative flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold ${dark?'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700':'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
