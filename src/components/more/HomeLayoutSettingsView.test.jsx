@@ -10,7 +10,10 @@ describe('HomeLayoutSettingsView', () => {
             <HomeLayoutSettingsView
                 isDarkMode={false}
                 onBack={jest.fn()}
-                layout={DEFAULT_HOME_SUMMARY_LAYOUT}
+                layout={{
+                    ...DEFAULT_HOME_SUMMARY_LAYOUT,
+                    bottomRow: { slots: ['dailyAvgIncome', 'avgVolume', null, null], emptyMode: 'fill' }
+                }}
                 onSave={handleSave}
             />
         );
