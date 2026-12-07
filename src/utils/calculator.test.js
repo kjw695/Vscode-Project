@@ -1,4 +1,4 @@
-import { isDuplicateEntry } from './calculator';
+import { calculateData, isDuplicateEntry } from './calculator';
 
 describe('isDuplicateEntry', () => {
     const baseEntry = {
@@ -57,5 +57,69 @@ describe('isDuplicateEntry', () => {
     test('keeps compatibility with older records that do not have timestamps', () => {
         const { timestamp, ...olderEntry } = baseEntry;
         expect(isDuplicateEntry(olderEntry, { ...olderEntry, timestamp: undefined })).toBe(true);
+    });
+});
+
+
+describe('calculateData round breakdown', () => {
+    test('does not create an 기타 round for a zero-value personal day-off record', () => {
+        const result = calculateData([{
+            date: '2026-12-08',
+            type: 'income',
+            round: 0,
+            customItems: [{
+                key: 'dayOff',
+                name: '휴무',
+                type: 'income',
+                amount: 0,
+                count: 1,
+                unitPrice: 0
+            }]
+        }]);
+
+        expect(result.roundBreakdown).toEqual({});
+        expect(result.totalRevenue).toBe(0);
+        expect(result.totalVolume).toBe(0);
+    });
+
+    test('keeps actual sales without a round under 기타', () => {
+        const result = calculateData([{
+            date: '2026-12-08',
+            type: 'income',
+            round: 0,
+            customItems: [{
+                key: 'deliveryCount',
+                name: '배송',
+                type: 'income',
+                amount: 0,
+                count: 2,
+                unitPrice: 700
+            }]
+        }]);
+
+        expect(result.roundBreakdown[0]).toEqual({ revenue: 1400, volume: 2 });
+        expect(result.totalRevenue).toBe(1400);
+        expect(result.totalVolume).toBe(2);
+    });
+
+    test('does not change overall totals when an empty round is excluded', () => {
+        const result = calculateData([
+            {
+                date: '2026-12-08',
+                type: 'income',
+                round: 0,
+                customItems: [{ key: 'dayOff', name: '휴무', type: 'income', amount: 0, count: 1, unitPrice: 0 }]
+            },
+            {
+                date: '2026-12-08',
+                type: 'income',
+                round: 1,
+                customItems: [{ key: 'deliveryCount', name: '배송', type: 'income', amount: 0, count: 3, unitPrice: 700 }]
+            }
+        ]);
+
+        expect(result.roundBreakdown).toEqual({ 1: { revenue: 2100, volume: 3 } });
+        expect(result.totalRevenue).toBe(2100);
+        expect(result.totalVolume).toBe(3);
     });
 });
