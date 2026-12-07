@@ -41,25 +41,30 @@ jest.mock('./hooks/useAdReward', () => ({
     useAdReward: () => ({ handleProtectedTabClick: jest.fn() })
 }));
 
-jest.mock('./components/BluecoinsDailySummaryPreview', () => () => (
-    <div data-testid="app-home-screen">홈 요약 화면</div>
-));
+jest.mock('./components/BluecoinsDailySummaryPreview', () => () => {
+    const React = require('react');
+    return React.createElement('div', { 'data-testid': 'app-home-screen' }, '홈 요약 화면');
+});
 
-jest.mock('./StatsDisplay', () => () => (
-    <div data-testid="app-statistics-screen">통계 화면</div>
-));
+jest.mock('./StatsDisplay', () => () => {
+    const React = require('react');
+    return React.createElement('div', { 'data-testid': 'app-statistics-screen' }, '통계 화면');
+});
 
-jest.mock('./SearchView', () => () => (
-    <div data-testid="app-search-screen">검색 화면</div>
-));
+jest.mock('./components/SearchView', () => () => {
+    const React = require('react');
+    return React.createElement('div', { 'data-testid': 'app-search-screen' }, '검색 화면');
+});
 
-jest.mock('./components/more/MoreView', () => () => (
-    <div data-testid="app-more-screen">더보기 화면</div>
-));
+jest.mock('./components/more/MoreView', () => () => {
+    const React = require('react');
+    return React.createElement('div', { 'data-testid': 'app-more-screen' }, '더보기 화면');
+});
 
-jest.mock('./components/dailyInspection/DailyInspectionView', () => () => (
-    <div data-testid="app-daily-inspection-screen">일상점검표 화면</div>
-));
+jest.mock('./components/dailyInspection/DailyInspectionView', () => () => {
+    const React = require('react');
+    return React.createElement('div', { 'data-testid': 'app-daily-inspection-screen' }, '일상점검표 화면');
+});
 
 jest.mock('./components/common/SystemThemeManager', () => () => null);
 jest.mock('./components/common/MessageModal', () => () => null);
@@ -96,6 +101,22 @@ jest.mock('@capacitor/local-notifications', () => ({
         addListener: jest.fn().mockResolvedValue({ remove: jest.fn() }),
         cancel: jest.fn().mockResolvedValue({}),
         schedule: jest.fn().mockResolvedValue({})
+    }
+}));
+
+
+jest.mock('@capacitor-community/admob', () => ({
+    AdMob: {
+        hideBanner: jest.fn().mockResolvedValue({}),
+        showBanner: jest.fn().mockResolvedValue({})
+    }
+}));
+
+jest.mock('@capawesome/capacitor-app-update', () => ({
+    AppUpdate: {
+        getAppUpdateInfo: jest.fn().mockResolvedValue({ updateAvailability: 0 }),
+        startFlexibleUpdate: jest.fn().mockResolvedValue({}),
+        performImmediateUpdate: jest.fn().mockResolvedValue({})
     }
 }));
 
