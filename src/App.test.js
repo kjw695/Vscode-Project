@@ -30,6 +30,11 @@ jest.mock('./hooks/useMigrationOnLogin', () => ({
     useMigrationOnLogin: jest.fn()
 }));
 
+jest.mock('./utils/dataHandlers', () => ({
+    exportDataAsCsv: jest.fn().mockResolvedValue(undefined),
+    parseCsvData: jest.fn().mockResolvedValue([])
+}));
+
 jest.mock('./hooks/useKeyboardInset', () => () => ({
     keyboardVisible: false,
     keyboardOverlap: 0
