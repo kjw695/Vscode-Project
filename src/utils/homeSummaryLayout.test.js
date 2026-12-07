@@ -89,6 +89,8 @@ describe('homeSummaryLayout', () => {
         // 4칸이 모두 비어 있으면 keep/fill 모두 빈 배열을 반환해 줄 자체를 숨김
         let clearedBottom = placeHomeSummaryWidget(layout, 'bottomRow', 0, null);
         clearedBottom = placeHomeSummaryWidget(clearedBottom, 'bottomRow', 1, null);
+        clearedBottom = placeHomeSummaryWidget(clearedBottom, 'bottomRow', 2, null);
+        clearedBottom = placeHomeSummaryWidget(clearedBottom, 'bottomRow', 3, null);
         clearedBottom = setHomeRowEmptyMode(clearedBottom, 'bottomRow', 'keep');
         expect(resolveVisibleRowCells(clearedBottom.bottomRow)).toEqual([]);
     });
