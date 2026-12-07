@@ -1701,6 +1701,66 @@ const handleTodayClick = () => {
         homeScheduleSyncFrom
     ]);
 
+    // 데이터 목록에는 오늘 이후 관리자 확정 팀 휴무를 읽기 전용 항목으로만 표시합니다.
+    // 개인 장부(entries)를 생성하거나 수익·지출 합계에 포함하지 않습니다.
+    const organizationDayOffEntriesForData = useMemo(() => {
+        if (!profile?.organization_id || filters.type !== 'all') return [];
+
+        const todayDate = getTodayLocal();
+        const personalDayOffDates = new Set(
+            entries
+                .filter((entry) => {
+                    const items = Array.isArray(entry.customItems)
+                        ? entry.customItems
+                        : Array.isArray(entry.custom_items)
+                            ? entry.custom_items
+                            : [];
+                    return Boolean(entry.memo && String(entry.memo).includes('휴무')) ||
+                        entry.isDayOff === true ||
+                        items.some((item) => ['dayoff', 'day_off', '휴무'].includes(
+                            String(item?.key || '').trim().toLowerCase()
+                        ));
+                })
+                .map((entry) => entry.date)
+        );
+
+        return Object.entries(homeMyPublishedScheduleByDate)
+            .filter(([dateKey, schedule]) =>
+                dateKey >= todayDate &&
+                schedule?.status === 'off' &&
+                (!filters.startDate || dateKey >= filters.startDate) &&
+                (!filters.endDate || dateKey <= filters.endDate) &&
+                !personalDayOffDates.has(dateKey)
+            )
+            .map(([dateKey]) => ({
+                id: `organization-day-off:${user.id}:${dateKey}`,
+                date: dateKey,
+                type: 'income',
+                unitPrice: 0,
+                round: 0,
+                memo: '[휴무]',
+                customItems: [{
+                    key: 'dayOff',
+                    name: '팀 휴무',
+                    amount: 0,
+                    count: 1,
+                    type: 'income',
+                    unitPrice: 0
+                }],
+                isOrganizationDayOff: true,
+                isReadOnly: true,
+                isSynced: true
+            }));
+    }, [
+        profile?.organization_id,
+        user?.id,
+        homeMyPublishedScheduleByDate,
+        entries,
+        filters.type,
+        filters.startDate,
+        filters.endDate
+    ]);
+
 
     // 일상점검 알림은 앞으로 30일의 확정 근무표와 개인 휴무일을 기준으로 예약합니다.
     useEffect(() => {
@@ -1966,9 +2026,16 @@ const handleTodayClick = () => {
         const dateKey = dayInfo.date;
         const personalIsDayOff = entries.some((entry) => {
             if (entry.date !== dateKey) return false;
-            return Boolean(entry.memo && entry.memo.includes('휴무')) ||
-                (Array.isArray(entry.customItems) &&
-                    entry.customItems.some((item) => item?.key === 'dayOff'));
+            const customItems = Array.isArray(entry.customItems)
+                ? entry.customItems
+                : Array.isArray(entry.custom_items)
+                    ? entry.custom_items
+                    : [];
+            return Boolean(entry.memo && String(entry.memo).includes('휴무')) ||
+                entry.isDayOff === true ||
+                customItems.some((item) => ['dayoff', 'day_off', '휴무'].includes(
+                    String(item?.key || '').trim().toLowerCase()
+                ));
         });
         const hasOrganization = Boolean(profile?.organization_id);
         const isBeforeScheduleSync = Boolean(
@@ -1976,9 +2043,16 @@ const handleTodayClick = () => {
             homeScheduleSyncFrom &&
             dateKey < homeScheduleSyncFrom
         );
+        const isHistoricalDate = dateKey < getTodayLocal();
         const managerDayStatus = homeMyPublishedScheduleByDate[dateKey]?.status || null;
         const isDayOff = hasOrganization
-            ? (isBeforeScheduleSync ? personalIsDayOff : managerDayStatus === 'off')
+            ? (
+                isBeforeScheduleSync
+                    ? personalIsDayOff
+                    : isHistoricalDate
+                        ? personalIsDayOff || managerDayStatus === 'off'
+                        : managerDayStatus === 'off'
+            )
             : personalIsDayOff;
         const extraDayOffRequestStatus = hasOrganization
             ? homeExtraDayOffRequestStatusByDate[dateKey] || null
@@ -2346,6 +2420,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 
                                     <EntriesList
                                         entries={finalFilteredEntries}
+                                        organizationDayOffEntries={organizationDayOffEntriesForData}
                                         summary={{
                                             totalRevenue: calculateData(finalFilteredEntries, itemLabels).totalRevenue,
                                             totalExpenses: calculateData(finalFilteredEntries, itemLabels).totalExpenses,
