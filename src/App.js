@@ -69,7 +69,7 @@ import { applyDevDemoSeed, clearDevDemoSeed } from './utils/devDemoSeed';
 import AverageItemsView from './components/more/AverageItemsView';
 import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
 import HomeLayoutSettingsView from './components/more/HomeLayoutSettingsView';
-import { normalizeVolumeCalendarGroups, createDefaultVolumeCalendarGroups } from './utils/volumeCalendarGroups';
+import { normalizeVolumeCalendarGroups, createDefaultVolumeCalendarGroups, resolveVolumeCalendarDisplayMode } from './utils/volumeCalendarGroups';
 import { getSelectedVolume } from './utils/volumeAverage';
 import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout, resolveHomeSummaryLayoutForMember } from './utils/homeSummaryLayout';
 import { createDefaultExpenseConfig, createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
@@ -141,18 +141,7 @@ const DEFAULT_HOME_CALENDAR_VOLUME_ITEMS = {
     freshBagCount: true
 };
 
-const resolveHomeCalendarVolumeDisplayMode = (settings = {}) => {
-    if (settings.homeCalendarVolumeDisplayMode === 'fixed') return 'fixed';
-    if (settings.homeCalendarVolumeDisplayMode === 'dailyTop4') return 'dailyTop4';
 
-    const hasSavedFixedGroups = Array.isArray(settings.homeCalendarVolumeGroups) &&
-        settings.homeCalendarVolumeGroups.length > 0;
-    const hasLegacyHiddenItems = Object.values(settings.homeCalendarVolumeItems || {})
-        .some((isVisible) => isVisible === false);
-
-    // 이전 버전에서 고객이 직접 숨기거나 고른 설정은 고정 표시로 보존합니다.
-    return hasSavedFixedGroups || hasLegacyHiddenItems ? 'fixed' : 'dailyTop4';
-};
 
 
 function AppContent() {
@@ -405,7 +394,7 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     const [homeCalendarVolumeDisplayMode, setHomeCalendarVolumeDisplayMode] = useState(() => {
         try {
             const settings = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user?.id)) || '{}');
-            return resolveHomeCalendarVolumeDisplayMode(settings);
+            return resolveVolumeCalendarDisplayMode(settings, user?.created_at);
         } catch (error) {
             console.warn('홈 달력 물량 표시 방식을 읽지 못했습니다:', error);
             return 'dailyTop4';
@@ -700,7 +689,7 @@ useEffect(() => {
                 ...DEFAULT_HOME_CALENDAR_VOLUME_ITEMS,
                 ...(settings.homeCalendarVolumeItems || {})
             });
-            setHomeCalendarVolumeDisplayMode(resolveHomeCalendarVolumeDisplayMode(settings));
+            setHomeCalendarVolumeDisplayMode(resolveVolumeCalendarDisplayMode(settings, user?.created_at));
             setHomeCalendarVolumeGroups(
                 Array.isArray(settings.homeCalendarVolumeGroups)
                     ? normalizeVolumeCalendarGroups(settings.homeCalendarVolumeGroups, normalizedIncomeConfig)
@@ -782,8 +771,9 @@ useEffect(() => {
             if (Object.keys(initialLocalSettings).length > 0) {
                 applySettings(initialLocalSettings);
             } else {
-                // 설정이 없는 계정은 가입 시점으로 신규/기존 회원의 기본 배치를 구분합니다.
+                // 설정이 없는 계정은 가입 시점으로 홈 배치와 달력 물량 표시 기본값을 각각 결정합니다.
                 setHomeSummaryLayout(resolveHomeSummaryLayoutForMember(null, user?.created_at));
+                setHomeCalendarVolumeDisplayMode(resolveVolumeCalendarDisplayMode({}, user?.created_at));
             }
         } catch (error) {
             console.error('계정별 설정 로드 실패:', error);
