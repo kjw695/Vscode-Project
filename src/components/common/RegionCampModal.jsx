@@ -166,8 +166,21 @@ function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion 
                                     </button>
                                 ))
                             ) : (
-                                <div className="text-center py-8 text-gray-400 text-sm">
-                                    등록된 캠프가 없습니다.
+                                <div className="space-y-3">
+                                    <div className="text-center py-4 text-gray-400 text-sm">
+                                        등록된 캠프가 없습니다.
+                                    </div>
+                                    <button
+                                        onClick={() => {
+                                            onSelect(`${selectedRegionName} ${selectedDistrict}`);
+                                            onClose();
+                                        }}
+                                        className={`w-full p-4 rounded-xl border text-center font-semibold transition-all ${isDarkMode
+                                            ? 'bg-yellow-950/30 border-yellow-800 text-yellow-300 hover:bg-yellow-900/40'
+                                            : 'bg-yellow-50 border-yellow-200 text-yellow-800 hover:bg-yellow-100'}`}
+                                    >
+                                        캠프 없이 { "selectedDistrict" } 지역만 선택
+                                    </button>
                                 </div>
                             )}
                         </div>
