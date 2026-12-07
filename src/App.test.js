@@ -151,9 +151,11 @@ jest.mock('@capacitor/app', () => ({
 
 jest.mock('@capacitor/local-notifications', () => ({
     LocalNotifications: {
-        addListener: jest.fn().mockResolvedValue({ remove: jest.fn() }),
-        cancel: jest.fn().mockResolvedValue({}),
-        schedule: jest.fn().mockResolvedValue({})
+        // react-scripts resets Jest mock implementations between tests.
+        // Plain functions keep this listener's Promise contract intact.
+        addListener: () => Promise.resolve({ remove: () => {} }),
+        cancel: () => Promise.resolve({}),
+        schedule: () => Promise.resolve({})
     }
 }));
 
