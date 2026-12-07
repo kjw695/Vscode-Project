@@ -2,7 +2,8 @@ import React from 'react';
 // The feature under test is the summary layout, not the third-party holiday dataset.
 // Mock the package to keep Jest independent from its ESM-only transitive astronomia data file.
 jest.mock('date-holidays', () => jest.fn().mockImplementation(() => ({
-    getHolidays: () => []
+    getHolidays: () => [],
+    isHoliday: () => false
 })));
 import { fireEvent, render, screen } from '@testing-library/react';
 import BluecoinsDailySummaryPreview from './BluecoinsDailySummaryPreview';
@@ -45,7 +46,7 @@ describe('BluecoinsDailySummaryPreview', () => {
         calendarDays: []
     };
 
-    test('기본 배치에서는 윗줄 4칸과 아랫줄 일 평균·평균 물량 2칸을 표시한다', () => {
+    test('기본 배치에서는 윗줄과 아랫줄 모두 4칸을 표시한다', () => {
         render(
             <BluecoinsDailySummaryPreview
                 {...baseProps}
@@ -56,7 +57,7 @@ describe('BluecoinsDailySummaryPreview', () => {
         const topRow = screen.getByTestId('home-summary-topRow');
         const bottomRow = screen.getByTestId('home-summary-bottomRow');
         expect(topRow.firstChild).toHaveStyle({ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' });
-        expect(bottomRow.firstChild).toHaveStyle({ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' });
+        expect(bottomRow.firstChild).toHaveStyle({ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' });
         expect(screen.getByText('출근일')).toBeInTheDocument();
         expect(screen.getByText('휴무일')).toBeInTheDocument();
         expect(screen.getByText('남은 출근일')).toBeInTheDocument();
