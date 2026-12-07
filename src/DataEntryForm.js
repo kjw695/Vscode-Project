@@ -6,6 +6,7 @@ import InstallmentPage from './InstallmentPage';
 import { useDelivery } from './contexts/DeliveryContext';
 import InstallmentManagePage from './InstallmentManagePage';
 import useKeyboardInset from './hooks/useKeyboardInset';
+import { hasIncomeQuantityItems } from './utils/entryValidation';
 
 
 const formatNumber = (num) => {
@@ -580,7 +581,7 @@ else {
         }
 
         // 공통 단가만 선택하고 수량을 입력하지 않은 수익 기록은 제출하지 않습니다.
-        if (formType === 'income' && customItems.length === 0) {
+        if (formType === 'income' && !hasIncomeQuantityItems(customItems)) {
             alert('수익 항목의 수량을 하나 이상 입력해주세요.');
             return;
         }
