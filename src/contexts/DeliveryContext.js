@@ -152,6 +152,7 @@ export function DeliveryProvider({ children }) {
                 setIsLoading(false);
                 return;
             }
+            // 계정 식별자는 사용자 객체 참조가 아닌 안정적인 ID를 기준으로 유지합니다.
             const ownerId = isLoggedIn && user?.id ? user.id : null;
             currentOwnerRef.current = ownerId;
             setEntriesOwnerId(ownerId);
@@ -167,14 +168,14 @@ export function DeliveryProvider({ children }) {
                     : [];
                 updateLastIdRefs(localData);
 
-                if (isLoggedIn && user) {
+                if (ownerId) {
                     // 2. 서버에서 데이터 전체 조회 (1,000건 기본 제한 우회를 위해 페이지네이션 사용)
-                    const { data: dbData, error } = await fetchAllUserEntries(supabase, user.id);
+                    const { data: dbData, error } = await fetchAllUserEntries(supabase, ownerId);
 
                     if (error && isMounted) {
                         // 네트워크가 끊겨도 현재 계정의 로컬 데이터는 표시합니다.
                         setEntries(localData);
-                        syncToStorage(localData, user.id);
+                        syncToStorage(localData, ownerId);
                     }
 
                     if (!error && isMounted) {
@@ -217,7 +218,7 @@ export function DeliveryProvider({ children }) {
                                     const { error: deleteError } = await supabase
                                         .from('entries')
                                         .delete()
-                                        .eq('user_id', user.id)
+                                        .eq('user_id', ownerId)
                                         .in('id', staleServerDayOffIds);
 
                                     if (deleteError) {
@@ -242,7 +243,7 @@ export function DeliveryProvider({ children }) {
                         );
                         const recoveredGroupIds = [];
                         const parsedDbData = effectiveDbData.map(row => {
-                            const parsed = toClientFormat(row, user.id);
+                            const parsed = toClientFormat(row, ownerId);
                             const cachedGroupId = cachedGroupIds.get(String(row.id));
                             if (!parsed.groupId && cachedGroupId) {
                                 parsed.groupId = cachedGroupId;
@@ -258,7 +259,7 @@ export function DeliveryProvider({ children }) {
                                     .from('entries')
                                     .update({ group_id: item.groupId })
                                     .eq('id', item.id)
-                                    .eq('user_id', user.id);
+                                    .eq('user_id', ownerId);
                                 if (groupSaveError) {
                                     console.warn('기존 할부 묶음 정보 서버 복구 실패:', groupSaveError);
                                 }
@@ -266,7 +267,7 @@ export function DeliveryProvider({ children }) {
                         }
 
                         // 3. 서버 데이터와 기기의 '미전송(isSynced: false)' 데이터를 하나로 합치기
-                        const unsyncedLocal = effectiveLocalData.filter(e => e.ownerId === user.id && e.isSynced === false);
+                        const unsyncedLocal = effectiveLocalData.filter(e => e.ownerId === ownerId && e.isSynced === false);
                         const merged = [...unsyncedLocal];
 
                         parsedDbData.forEach(dbItem => {
@@ -275,7 +276,7 @@ export function DeliveryProvider({ children }) {
 
                         merged.sort((a, b) => new Date(b.date) - new Date(a.date));
                         setEntries(merged);
-                        syncToStorage(merged, user.id);
+                        syncToStorage(merged, ownerId);
                     }
                 } else {
                     if (isMounted) {
@@ -295,7 +296,7 @@ export function DeliveryProvider({ children }) {
 
         loadData();
         return () => { isMounted = false; };
-    }, [isAuthLoading, isLoggedIn, user, syncToStorage]);
+    }, [isAuthLoading, isLoggedIn, user?.id, syncToStorage]);
 
     // ✨ 실시간 동기화
     useEffect(() => {
