@@ -1,9 +1,7 @@
 import {
     DEFAULT_HOME_SUMMARY_LAYOUT,
-    NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT,
-    NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM,
     getUnusedHomeWidgets,
-    resolveHomeSummaryLayoutForMember,
+    resolveHomeSummaryLayout,
     normalizeHomeSummaryLayout,
     placeHomeSummaryWidget,
     resolveVisibleRowCells,
@@ -13,7 +11,7 @@ import {
 } from './homeSummaryLayout';
 
 describe('homeSummaryLayout', () => {
-    test('기본값 정규화 시 윗줄 4칸과 아랫줄 일 평균·평균 물량 배치를 유지한다', () => {
+    test('기본값은 앱 최초 설치 기준으로 아랫줄에 총 물량·예상월급까지 배치한다', () => {
         const layout = normalizeHomeSummaryLayout(null);
         expect(layout).toEqual(DEFAULT_HOME_SUMMARY_LAYOUT);
         expect(resolveVisibleRowCells(layout.topRow)).toEqual([
@@ -24,46 +22,19 @@ describe('homeSummaryLayout', () => {
         ]);
         expect(resolveVisibleRowCells(layout.bottomRow)).toEqual([
             'dailyAvgIncome',
-            'avgVolume'
-        ]);
-        expect(getUnusedHomeWidgets(layout)).toEqual(['totalVolume', 'estimatedSalary']);
-    });
-
-    test('신규 회원은 일 평균·평균 물량·총 물량·예상월급 순으로 기본 배치된다', () => {
-        const createdAt = new Date(
-            new Date(NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM).getTime() + 1000
-        ).toISOString();
-        const layout = resolveHomeSummaryLayoutForMember(null, createdAt);
-
-        expect(layout).toEqual(NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT);
-        expect(layout.bottomRow.slots).toEqual([
-            'dailyAvgIncome',
             'avgVolume',
             'totalVolume',
             'estimatedSalary'
         ]);
+        expect(getUnusedHomeWidgets(layout)).toEqual([]);
     });
 
-    test('기존 회원은 저장한 배치가 없어도 기존 기본 배치를 유지한다', () => {
-        const createdAt = new Date(
-            new Date(NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM).getTime() - 1000
-        ).toISOString();
-        const layout = resolveHomeSummaryLayoutForMember(null, createdAt);
-
-        expect(layout).toEqual(DEFAULT_HOME_SUMMARY_LAYOUT);
-        expect(layout.bottomRow.slots).toEqual([
-            'dailyAvgIncome',
-            'avgVolume',
-            null,
-            null
-        ]);
+    test('저장된 배치가 없으면 회원 가입 시점과 관계없이 최신 기본 배치를 적용한다', () => {
+        expect(resolveHomeSummaryLayout(null)).toEqual(DEFAULT_HOME_SUMMARY_LAYOUT);
+        expect(resolveHomeSummaryLayout(undefined)).toEqual(DEFAULT_HOME_SUMMARY_LAYOUT);
     });
 
-    test('가입 시점을 확인할 수 없으면 기존 기본 배치를 유지한다', () => {
-        expect(resolveHomeSummaryLayoutForMember(null, null)).toEqual(DEFAULT_HOME_SUMMARY_LAYOUT);
-    });
-
-    test('저장된 배치는 신규 회원 기본값보다 우선한다', () => {
+    test('저장된 사용자 배치는 기본 배치보다 우선해 그대로 보존한다', () => {
         const savedLayout = {
             ...DEFAULT_HOME_SUMMARY_LAYOUT,
             bottomRow: {
@@ -71,11 +42,8 @@ describe('homeSummaryLayout', () => {
                 emptyMode: 'keep'
             }
         };
-        const createdAt = new Date(
-            new Date(NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM).getTime() + 1000
-        ).toISOString();
 
-        expect(resolveHomeSummaryLayoutForMember(savedLayout, createdAt)).toEqual(savedLayout);
+        expect(resolveHomeSummaryLayout(savedLayout)).toEqual(savedLayout);
     });
 
     test('이미 배치된 항목을 다른 칸에 놓으면 기존 칸과 자동으로 맞교환되고 중복되지 않는다', () => {
