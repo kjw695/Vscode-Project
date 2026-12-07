@@ -30,16 +30,31 @@ const isStandaloneDayOffEntry = (entry) => {
         (!Number.isFinite(round) || round === 0);
 };
 
-const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, onOpenFilter, filterType }) => {
+const EntriesList = ({
+    entries,
+    organizationDayOffEntries = [],
+    summary,
+    handleEdit,
+    handleDelete,
+    isDarkMode,
+    onOpenFilter,
+    filterType
+}) => {
     const [expandedDate, setExpandedDate] = useState(null);
     const [collapsedMonths, setCollapsedMonths] = useState({});
 
     const toggleDateExpand = (date) => setExpandedDate(expandedDate === date ? null : date);
     const toggleMonthCollapse = (month) => setCollapsedMonths(prev => ({ ...prev, [month]: !prev[month] }));
 
+    // 팀 휴무는 표시용 데이터로만 합치며, 개인 장부 원본 배열은 변경하지 않습니다.
+    const displayEntries = useMemo(() => [
+        ...(Array.isArray(entries) ? entries : []),
+        ...(Array.isArray(organizationDayOffEntries) ? organizationDayOffEntries : [])
+    ], [entries, organizationDayOffEntries]);
+
     const groupedEntries = useMemo(() => {
-        if (!entries || !Array.isArray(entries)) return {};
-        return entries.reduce((acc, entry) => {
+        if (displayEntries.length === 0) return {};
+        return displayEntries.reduce((acc, entry) => {
             if (!entry || !entry.date) return acc;
             const d = new Date(entry.date);
             const key = isNaN(d.getTime()) ? 'Unknown' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -47,7 +62,7 @@ const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, o
             acc[key].push(entry);
             return acc;
         }, {});
-    }, [entries]);
+    }, [displayEntries]);
 
     const sortedMonths = Object.keys(groupedEntries).sort((a, b) => b.localeCompare(a));
 
@@ -151,7 +166,7 @@ const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, o
                     <div className="flex justify-between items-start mb-4">
                         <div className="flex items-center gap-2">
                             <span className={`text-xs font-bold px-2 py-0.5 rounded ${isDarkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-100 text-gray-600'}`}>
-                                {isDayOffEntry ? '휴무' : entry.round ? `${entry.round}회전` : (isExpenseCard ? '지출' : '기록')}
+                                {entry.isOrganizationDayOff ? '팀 휴무' : isDayOffEntry ? '휴무' : entry.round ? `${entry.round}회전` : (isExpenseCard ? '지출' : '기록')}
                             </span>
                             {inputTime && (
                                 <span className="text-[11px] text-gray-400 flex items-center">
@@ -167,7 +182,7 @@ const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, o
                         <div className={`mb-4 p-3 rounded-lg border ${isDarkMode ? 'bg-emerald-900/10 border-emerald-800/40' : 'bg-emerald-50 border-emerald-100'}`}>
                             <div className={`flex items-center gap-2 font-bold ${isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}`}>
                                 <Calendar size={15} />
-                                <span>휴무일</span>
+                                <span>{entry.isOrganizationDayOff ? '팀 확정 휴무일' : '휴무일'}</span>
                             </div>
                         </div>
                     )}
@@ -224,10 +239,12 @@ const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, o
                         </div>
                     )}
                     
-                    <div className="flex justify-end pt-3 border-t border-gray-200 dark:border-gray-700 space-x-3">
-                        <button onClick={(e) => { e.stopPropagation(); handleEdit(entry); }} className="flex items-center space-x-1 px-3 py-1.5 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-md text-gray-600 dark:text-gray-200 text-xs font-bold shadow-sm active:scale-95 transition-transform"><Edit size={14} /><span>수정</span></button>
-                        <button onClick={(e) => { e.stopPropagation(); handleDelete(entry.id); }} className="flex items-center space-x-1 px-3 py-1.5 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800 rounded-md text-red-500 text-xs font-bold shadow-sm active:scale-95 transition-transform"><Trash2 size={14} /><span>삭제</span></button>
-                    </div>
+                    {!entry.isReadOnly && (
+                        <div className="flex justify-end pt-3 border-t border-gray-200 dark:border-gray-700 space-x-3">
+                            <button onClick={(e) => { e.stopPropagation(); handleEdit(entry); }} className="flex items-center space-x-1 px-3 py-1.5 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-md text-gray-600 dark:text-gray-200 text-xs font-bold shadow-sm active:scale-95 transition-transform"><Edit size={14} /><span>수정</span></button>
+                            <button onClick={(e) => { e.stopPropagation(); handleDelete(entry.id); }} className="flex items-center space-x-1 px-3 py-1.5 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800 rounded-md text-red-500 text-xs font-bold shadow-sm active:scale-95 transition-transform"><Trash2 size={14} /><span>삭제</span></button>
+                        </div>
+                    )}
                 </div>
             </div>
         );
@@ -255,7 +272,7 @@ const EntriesList = ({ entries, summary, handleEdit, handleDelete, isDarkMode, o
                 </button>
             </div>
 
-            {(!entries || entries.length === 0) ? (
+            {displayEntries.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-20 text-center">
                     <AlertCircle size={48} className={`mb-4 ${isDarkMode ? 'text-gray-600' : 'text-gray-300'}`} />
                     <p className={`${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>저장된 데이터가 없습니다.</p>
