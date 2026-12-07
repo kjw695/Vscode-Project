@@ -23,20 +23,34 @@ const FIELD_MAPPING = {
 };
 
 // Only delete standalone, zero-value personal day-off records.
+// Keep the detector aligned with the Data screen so legacy day-off formats are also cleaned.
 // Mixed entries containing other custom items or earnings are preserved.
+const isDayOffCustomItem = (item) => {
+    const key = String(item?.key ?? '').trim().toLowerCase();
+    const label = String(item?.name ?? item?.label ?? '').trim();
+    return ['dayoff', 'day_off', '휴무'].includes(key) ||
+        ['휴무', '휴무일'].includes(label);
+};
+
 const isStandaloneDayOffEntry = (entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+
     const items = Array.isArray(entry.customItems)
         ? entry.customItems
         : Array.isArray(entry.custom_items)
             ? entry.custom_items
             : [];
-    const hasDayOffMarker = entry.memo === '[휴무]' ||
-        items.some(item => item?.key === 'dayOff');
-    const hasOnlyDayOffItems = items.every(item => item?.key === 'dayOff');
+    const memo = String(entry.memo ?? '').trim();
+    const hasDayOffMarker = memo === '[휴무]' || memo === '휴무' ||
+        items.some(isDayOffCustomItem);
+    const hasOnlyDayOffItems = items.every(isDayOffCustomItem);
+
+    const unitPrice = Number(String(entry.unitPrice ?? entry.unit_price ?? 0).replace(/[\\s,원]/g, ''));
+    const round = Number(String(entry.round ?? 0).replace(/[^0-9.-]/g, ''));
 
     return entry.type === 'income' &&
-        Number(entry.unitPrice ?? entry.unit_price ?? 0) === 0 &&
-        Number(entry.round ?? 0) === 0 &&
+        Number.isFinite(unitPrice) && unitPrice === 0 &&
+        Number.isFinite(round) && round === 0 &&
         hasDayOffMarker &&
         hasOnlyDayOffItems;
 };
@@ -205,13 +219,23 @@ export function DeliveryProvider({ children }) {
                             );
 
                             if (!syncDateError && syncFrom) {
+                                // 개인 휴무는 회사 일정 연동이 시작되는 날짜부터 오늘까지의 과거 기록은 보존합니다.
+                                // 연동 시작일과 오늘 중 더 늦은 날짜부터 오늘 및 미래의 개인 휴무만 정리합니다.
+                                const now = new Date();
+                                const todayDate = [
+                                    now.getFullYear(),
+                                    String(now.getMonth() + 1).padStart(2, '0'),
+                                    String(now.getDate()).padStart(2, '0')
+                                ].join('-');
+                                const dayOffCleanupFrom = syncFrom > todayDate ? syncFrom : todayDate;
+
                                 effectiveLocalData = effectiveLocalData.filter((entry) =>
-                                    !(entry.date >= syncFrom && isStandaloneDayOffEntry(entry))
+                                    !(entry.date >= dayOffCleanupFrom && isStandaloneDayOffEntry(entry))
                                 );
 
                                 const staleServerDayOffIds = effectiveDbData
                                     .filter((entry) =>
-                                        entry.date >= syncFrom && isStandaloneDayOffEntry(entry)
+                                        entry.date >= dayOffCleanupFrom && isStandaloneDayOffEntry(entry)
                                     )
                                     .map(entry => entry.id);
 
