@@ -71,7 +71,7 @@ import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettings
 import HomeLayoutSettingsView from './components/more/HomeLayoutSettingsView';
 import { normalizeVolumeCalendarGroups, createDefaultVolumeCalendarGroups, resolveVolumeCalendarDisplayMode } from './utils/volumeCalendarGroups';
 import { getSelectedVolume } from './utils/volumeAverage';
-import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout, resolveHomeSummaryLayoutForMember } from './utils/homeSummaryLayout';
+import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout, resolveHomeSummaryLayout } from './utils/homeSummaryLayout';
 import { createDefaultExpenseConfig, createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
 import CampReturnNumberingView from './components/more/CampReturnNumberingView';
 import { getAvailableGuestEntries, deleteAvailableGuestEntries, isGuestLedgerImportCardHidden } from './utils/guestLedgerImport';
@@ -394,7 +394,7 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     const [homeCalendarVolumeDisplayMode, setHomeCalendarVolumeDisplayMode] = useState(() => {
         try {
             const settings = JSON.parse(localStorage.getItem(getAppSettingsStorageKey(user?.id)) || '{}');
-            return resolveVolumeCalendarDisplayMode(settings, user?.created_at);
+            return resolveVolumeCalendarDisplayMode(settings);
         } catch (error) {
             console.warn('홈 달력 물량 표시 방식을 읽지 못했습니다:', error);
             return 'dailyTop4';
@@ -689,7 +689,7 @@ useEffect(() => {
                 ...DEFAULT_HOME_CALENDAR_VOLUME_ITEMS,
                 ...(settings.homeCalendarVolumeItems || {})
             });
-            setHomeCalendarVolumeDisplayMode(resolveVolumeCalendarDisplayMode(settings, user?.created_at));
+            setHomeCalendarVolumeDisplayMode(resolveVolumeCalendarDisplayMode(settings));
             setHomeCalendarVolumeGroups(
                 Array.isArray(settings.homeCalendarVolumeGroups)
                     ? normalizeVolumeCalendarGroups(settings.homeCalendarVolumeGroups, normalizedIncomeConfig)
@@ -698,7 +698,7 @@ useEffect(() => {
                         settings.homeCalendarVolumeItems || DEFAULT_HOME_CALENDAR_VOLUME_ITEMS
                     )
             );
-            setHomeSummaryLayout(resolveHomeSummaryLayoutForMember(settings.homeSummaryLayout, user?.created_at));
+            setHomeSummaryLayout(resolveHomeSummaryLayout(settings.homeSummaryLayout));
             setSelectedMonth(getSmartCurrentMonth(startDay));
         };
 
@@ -771,9 +771,9 @@ useEffect(() => {
             if (Object.keys(initialLocalSettings).length > 0) {
                 applySettings(initialLocalSettings);
             } else {
-                // 설정이 없는 계정은 가입 시점으로 홈 배치와 달력 물량 표시 기본값을 각각 결정합니다.
-                setHomeSummaryLayout(resolveHomeSummaryLayoutForMember(null, user?.created_at));
-                setHomeCalendarVolumeDisplayMode(resolveVolumeCalendarDisplayMode({}, user?.created_at));
+                // 설정이 없는 계정은 앱 최초 설치와 동일한 기본 홈 배치와 달력 물량 표시 방식을 적용합니다.
+                setHomeSummaryLayout(resolveHomeSummaryLayout(null));
+                setHomeCalendarVolumeDisplayMode(resolveVolumeCalendarDisplayMode({}));
             }
         } catch (error) {
             console.error('계정별 설정 로드 실패:', error);
@@ -1171,7 +1171,7 @@ useEffect(() => {
                     setAdminFavoritePricesInput('');
                     setUnitPrice('');
                     setIsNewCustomerPriceSetup(true);
-                    setHomeSummaryLayout(resolveHomeSummaryLayoutForMember(null, user?.created_at));
+                    setHomeSummaryLayout(resolveHomeSummaryLayout(null));
 
                     // 채번 프로필은 설정에 해당하므로 초기화하되, 기존 채번 이력은 보존합니다.
                     const campPrefix = getCampReturnNumberingStoragePrefix(user?.id || null);
@@ -2525,7 +2525,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         isDarkMode={isDarkMode}
         onBack={() => setMoreSubView('main')}
         layout={homeSummaryLayout}
-        defaultLayout={resolveHomeSummaryLayoutForMember(null, user?.created_at)}
+        defaultLayout={resolveHomeSummaryLayout(null)}
         onSave={(nextLayout) => {
             const normalized = normalizeHomeSummaryLayout(nextLayout);
             setHomeSummaryLayout(normalized);
