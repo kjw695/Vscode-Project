@@ -71,7 +71,7 @@ export const HOME_WIDGET_META = {
 
 export const HOME_SLOT_COUNT = 4;
 
-// 기본 배치는 기존 홈 화면(윗줄 4칸 + 아랫줄 일 평균·평균 물량 2칸 자동 채움 + 당겨서 보기 시간별 날씨)과 동일하게 유지합니다.
+// 기존 회원의 미설정 상태에 적용하는 이전 기본 배치입니다.
 export const DEFAULT_HOME_SUMMARY_LAYOUT = {
     topRow: {
         slots: ['workingDays', 'dayOff', 'remainingWork', 'inspection'],
@@ -85,6 +85,43 @@ export const DEFAULT_HOME_SUMMARY_LAYOUT = {
         enabled: true
     }
 };
+
+// 신규 회원에게만 적용할 기본 배치입니다.
+// 적용 기준 시각 이전에 가입한 회원은 기존 기본 배치를 그대로 사용합니다.
+export const NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM = '2026-12-07T18:07:20.239Z';
+export const NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT = {
+    topRow: {
+        slots: ['workingDays', 'dayOff', 'remainingWork', 'inspection'],
+        emptyMode: 'fill'
+    },
+    bottomRow: {
+        slots: ['dailyAvgIncome', 'avgVolume', 'totalVolume', 'estimatedSalary'],
+        emptyMode: 'fill'
+    },
+    pullDownPanel: {
+        enabled: true
+    }
+};
+
+/**
+ * 저장된 사용자 배치를 우선하고, 배치가 없는 경우 가입 시점으로 기본값을 구분합니다.
+ * 가입 시점을 확인할 수 없으면 기존 회원의 화면을 보호하기 위해 이전 기본값을 사용합니다.
+ */
+export function resolveHomeSummaryLayoutForMember(rawLayout, memberCreatedAt) {
+    if (rawLayout && typeof rawLayout === 'object' && !Array.isArray(rawLayout)) {
+        return normalizeHomeSummaryLayout(rawLayout);
+    }
+
+    const createdAt = memberCreatedAt ? new Date(memberCreatedAt).getTime() : NaN;
+    const cutoff = new Date(NEW_MEMBER_HOME_LAYOUT_EFFECTIVE_FROM).getTime();
+    const isNewMember = Number.isFinite(createdAt) && createdAt >= cutoff;
+
+    return normalizeHomeSummaryLayout(
+        isNewMember
+            ? NEW_MEMBER_DEFAULT_HOME_SUMMARY_LAYOUT
+            : DEFAULT_HOME_SUMMARY_LAYOUT
+    );
+}
 
 const VALID_WIDGET_SET = new Set(HOME_WIDGET_IDS);
 
