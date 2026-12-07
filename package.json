@@ -55,7 +55,7 @@
     "licenses": "npm-license-crawler --onlyProd --json public/licenses.json && node scripts/fix-license-metadata.js",
     "postinstall": "node scripts/fix-gradle.js && patch-package",
     "licenses:fix": "node scripts/fix-license-metadata.js",
-    "test:app": "react-scripts test --watchAll=false --runInBand src/App.test.js src/DataEntryForm.test.jsx src/utils/entryValidation.test.js",
+    "test:app": "react-scripts test --watchAll=false --runInBand --runTestsByPath src/App.test.js src/DataEntryForm.test.jsx src/utils/entryValidation.test.js",
     "test:all": "react-scripts test --watchAll=false --runInBand",
     "test:release": "npm run test:all && npm run build"
   },
