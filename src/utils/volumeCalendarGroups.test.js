@@ -1,7 +1,6 @@
 import {
     getDailyTopVolumeCalendarGroups,
     getVolumeCalendarGroupCount,
-    NEW_MEMBER_VOLUME_CALENDAR_MODE_EFFECTIVE_FROM,
     resolveVolumeCalendarDisplayMode
 } from './volumeCalendarGroups';
 
@@ -18,44 +17,30 @@ const incomeConfig = [
 ];
 
 describe('calendar volume display mode defaults', () => {
-    const newMemberCreatedAt = new Date(
-        new Date(NEW_MEMBER_VOLUME_CALENDAR_MODE_EFFECTIVE_FROM).getTime() + 1000
-    ).toISOString();
-    const existingMemberCreatedAt = new Date(
-        new Date(NEW_MEMBER_VOLUME_CALENDAR_MODE_EFFECTIVE_FROM).getTime() - 1000
-    ).toISOString();
-
-    test('신규 회원은 과거 기본 그룹 목록이 있더라도 표시 방식을 지정하지 않았다면 날짜별 상위 4개가 기본이다', () => {
-        expect(resolveVolumeCalendarDisplayMode({
-            homeCalendarVolumeGroups: [{ name: '배송', itemKeys: ['deliveryCount'] }]
-        }, newMemberCreatedAt)).toBe('dailyTop4');
+    test('저장된 표시 설정이 없으면 앱 최초 설치 기본값인 날짜별 상위 4개를 적용한다', () => {
+        expect(resolveVolumeCalendarDisplayMode({})).toBe('dailyTop4');
+        expect(resolveVolumeCalendarDisplayMode()).toBe('dailyTop4');
     });
 
-    test('기존 회원은 과거에 저장한 고정 표시 항목 설정을 유지한다', () => {
+    test('기존에 저장한 고정 표시 항목 설정은 표시 방식 값이 없어도 유지한다', () => {
         expect(resolveVolumeCalendarDisplayMode({
             homeCalendarVolumeGroups: [{ name: '배송', itemKeys: ['deliveryCount'] }]
-        }, existingMemberCreatedAt)).toBe('fixed');
+        })).toBe('fixed');
     });
 
-    test('기존 회원의 과거 숨김 설정도 고정 표시로 유지한다', () => {
+    test('기존에 저장한 숨김 항목 설정도 고정 표시 방식으로 유지한다', () => {
         expect(resolveVolumeCalendarDisplayMode({
             homeCalendarVolumeItems: { deliveryCount: false }
-        }, existingMemberCreatedAt)).toBe('fixed');
+        })).toBe('fixed');
     });
 
-    test('가입 시점을 모르는 경우에도 기존 설정 추론을 유지한다', () => {
-        expect(resolveVolumeCalendarDisplayMode({
-            homeCalendarVolumeGroups: [{ name: '배송', itemKeys: ['deliveryCount'] }]
-        }, null)).toBe('fixed');
-    });
-
-    test('회원이 직접 저장한 표시 방식은 가입 시점보다 우선한다', () => {
+    test('회원이 직접 저장한 표시 방식은 다른 기본값보다 우선한다', () => {
         expect(resolveVolumeCalendarDisplayMode({
             homeCalendarVolumeDisplayMode: 'fixed'
-        }, newMemberCreatedAt)).toBe('fixed');
+        })).toBe('fixed');
         expect(resolveVolumeCalendarDisplayMode({
             homeCalendarVolumeDisplayMode: 'dailyTop4'
-        }, existingMemberCreatedAt)).toBe('dailyTop4');
+        })).toBe('dailyTop4');
     });
 });
 
