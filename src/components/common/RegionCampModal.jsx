@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { X, ChevronRight, ArrowLeft, MapPin } from 'lucide-react';
+import { X, ChevronRight, ArrowLeft } from 'lucide-react';
 import { REGIONS, REGION_DETAILS } from '../../data/campData';
 
 function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion }) {
-    // 단계 관리: 'region' (시/도) -> 'district' (세부 시/군) -> 'camp' (캠프)
+    // 단계 관리: 'region' (시/도) -> 'district' (시/군/구) -> 'camp' (선택 캠프명 입력)
     const [step, setStep] = useState('region');
     const [selectedRegionName, setSelectedRegionName] = useState('');
     const [selectedDistrict, setSelectedDistrict] = useState('');
+    const [campName, setCampName] = useState('');
     const [detailData, setDetailData] = useState(null);
 
     // 모달이 열릴 때마다 항상 처음(시/도 선택 단계)으로 리셋
@@ -15,6 +16,7 @@ function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion 
             setStep('region');
             setSelectedRegionName('');
             setSelectedDistrict('');
+            setCampName('');
             setDetailData(null);
         }
     }, [isOpen]);
@@ -24,6 +26,8 @@ function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion 
     // 1단계: 시/도 클릭 시
     const handleRegionClick = (region) => {
         setSelectedRegionName(region.name);
+        setSelectedDistrict('');
+        setCampName('');
         const details = REGION_DETAILS[region.id];
 
         if (details && details.districts && details.districts.length > 0) {
@@ -39,12 +43,14 @@ function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion 
     // 2단계: 세부 시/군 클릭 시
     const handleDistrictClick = (districtName) => {
         setSelectedDistrict(districtName);
-        setStep('camp'); // 최종 캠프 선택 단계로 이동
+        setCampName('');
+        setStep('camp');
     };
 
-    // 3단계: 최종 캠프 선택 시 (객체에서 name만 뽑아서 조합)
-    const handleCampSelect = (campObj) => {
-        const finalValue = `${selectedRegionName} ${selectedDistrict} - ${campObj.name}`;
+    // 시/군 선택 후 캠프명은 사용자가 원할 때만 직접 입력합니다.
+    const handleCompleteSelection = () => {
+        const normalizedCampName = campName.trim();
+        const finalValue = `${selectedRegionName} ${selectedDistrict}${normalizedCampName ? ` - ${normalizedCampName}` : ''}`;
         onSelect(finalValue);
         onClose();
     };
@@ -76,7 +82,7 @@ function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion 
                         <h3 className="text-lg font-bold">
                             {step === 'region' && '지역(시/도) 선택'}
                             {step === 'district' && `${selectedRegionName} 지역 선택`}
-                            {step === 'camp' && `${selectedDistrict} 캠프 선택`}
+                            {step === 'camp' && `${selectedDistrict} 선택 완료`}
                         </h3>
                     </div>
                     <button 
@@ -136,53 +142,38 @@ function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion 
                         </div>
                     )}
 
-                    {/* 3단계: 최종 쿠팡 캠프 목록 (이름 + 주소 표시) */}
-                    {step === 'camp' && detailData && (
-                        <div className="space-y-2">
-                            <p className={`text-xs mb-3 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                                해당 지역의 쿠팡 캠프를 선택해주세요.
-                            </p>
-                            {detailData.camps[selectedDistrict] && detailData.camps[selectedDistrict].length > 0 ? (
-                                detailData.camps[selectedDistrict].map((campObj, idx) => (
-                                    <button
-                                        key={idx}
-                                        onClick={() => handleCampSelect(campObj)}
-                                        className={`w-full p-4 rounded-xl border text-left transition-all flex items-center justify-between ${
-                                            isDarkMode 
-                                                ? 'bg-gray-700/50 border-gray-600 hover:bg-blue-900/30 hover:border-blue-500 text-white' 
-                                                : 'bg-gray-50 border-gray-200 hover:bg-blue-50 hover:border-blue-500 text-gray-900'
-                                        }`}
-                                    >
-                                        <div className="flex flex-col">
-                                            {/* 캠프 이름 */}
-                                            <span className="font-bold text-sm">{campObj.name}</span>
-                                            {/* 주소 (하단 연한 글씨) */}
-                                            <span className={`text-xs mt-0.5 flex items-center gap-1 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-                                                <MapPin size={12} />
-                                                {campObj.address}
-                                            </span>
-                                        </div>
-                                        <ChevronRight size={18} className="text-gray-400 flex-shrink-0 ml-2" />
-                                    </button>
-                                ))
-                            ) : (
-                                <div className="space-y-3">
-                                    <div className="text-center py-4 text-gray-400 text-sm">
-                                        등록된 캠프가 없습니다.
-                                    </div>
-                                    <button
-                                        onClick={() => {
-                                            onSelect(`${selectedRegionName} ${selectedDistrict}`);
-                                            onClose();
-                                        }}
-                                        className={`w-full p-4 rounded-xl border text-center font-semibold transition-all ${isDarkMode
-                                            ? 'bg-yellow-950/30 border-yellow-800 text-yellow-300 hover:bg-yellow-900/40'
-                                            : 'bg-yellow-50 border-yellow-200 text-yellow-800 hover:bg-yellow-100'}`}
-                                    >
-                                        캠프 없이 {selectedDistrict} 지역만 선택
-                                    </button>
-                                </div>
-                            )}
+                    {/* 3단계: 캠프명 직접 입력 (선택사항) */}
+                    {step === 'camp' && (
+                        <div className="space-y-4">
+                            <div>
+                                <label
+                                    htmlFor="optional-camp-name"
+                                    className={`block text-sm font-semibold mb-2 ${isDarkMode ? 'text-gray-200' : 'text-gray-700'}`}
+                                >
+                                    캠프명 <span className="font-normal text-gray-400">(선택사항)</span>
+                                </label>
+                                <input
+                                    id="optional-camp-name"
+                                    type="text"
+                                    value={campName}
+                                    onChange={(event) => setCampName(event.target.value)}
+                                    maxLength={50}
+                                    placeholder="캠프명을 입력해주세요. 입력하지 않아도 됩니다."
+                                    className={`w-full p-3 rounded-xl border outline-none focus:ring-2 focus:ring-blue-500 ${isDarkMode
+                                        ? 'bg-gray-700 border-gray-600 text-white placeholder:text-gray-400'
+                                        : 'bg-white border-gray-300 text-gray-900 placeholder:text-gray-400'}`}
+                                />
+                                <p className={`mt-2 text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                                    캠프명을 입력하지 않으면 시·도와 시·군·구만 저장됩니다.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleCompleteSelection}
+                                className="w-full p-4 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-gray-900 font-bold transition-colors"
+                            >
+                                지역 선택 완료
+                            </button>
                         </div>
                     )}
                 </div>
