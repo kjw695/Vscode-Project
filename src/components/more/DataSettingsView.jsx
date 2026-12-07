@@ -118,7 +118,7 @@ const DataSettingsView = ({
                 </div>
 
                 {/* 게스트 장부 표시 복구 및 별도 삭제 */ }
-                {isLoggedIn && userId && (
+                {isLoggedIn && userId && guestEntryCount > 0 && (
                     <div className={cardClass}>
                         <div className="flex items-center gap-2 mb-2">
                             <EyeOff className="text-blue-500" size={20} />
