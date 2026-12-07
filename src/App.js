@@ -145,6 +145,22 @@ const DEFAULT_HOME_CALENDAR_VOLUME_ITEMS = {
 
 
 function AppContent() {
+    // 임시 진단: 앱/React 화면이 백그라운드 복귀 중 재생성되는지 확인합니다.
+    const appContentDiagnosticIdRef = useRef(`app-${Date.now()}`);
+    useEffect(() => {
+        const instanceId = appContentDiagnosticIdRef.current;
+        console.info('[EntryDiagnostic][AppContent] MOUNT', {
+            instanceId,
+            at: new Date().toISOString()
+        });
+        return () => {
+            console.info('[EntryDiagnostic][AppContent] UNMOUNT', {
+                instanceId,
+                at: new Date().toISOString()
+            });
+        };
+    }, []);
+
     useMigrationOnLogin();
 const { isLoggedIn, user, profile } = useAuth();
 
@@ -491,6 +507,96 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     const [selectedMainTab, setSelectedMainTab] = useState('home');
     const [activeContentTab, setActiveContentTab] = useState('bluecoinsDailySummary');
     const [homeVisitKey, setHomeVisitKey] = useState(0);
+
+    // 임시 진단: 앱 복귀 시 수익/지출 입력 상태가 비워지는 시점을 기록합니다.
+    const entryDiagnosticSnapshotRef = useRef(null);
+    const previousEntryDiagnosticSnapshotRef = useRef(null);
+    entryDiagnosticSnapshotRef.current = {
+        selectedMainTab,
+        activeContentTab,
+        activeDataTab,
+        formType,
+        entryToEdit: Boolean(entryToEdit),
+        unitPriceHasValue: String(unitPrice ?? '').trim() !== '',
+        populatedQuantityKeys: Object.keys(formData || {}).filter((key) => {
+            const value = formData[key];
+            return value !== null && value !== undefined && String(value).trim() !== '';
+        })
+    };
+
+    useEffect(() => {
+        const next = entryDiagnosticSnapshotRef.current;
+        const previous = previousEntryDiagnosticSnapshotRef.current;
+        if (previous) {
+            const lostQuantityKeys = previous.populatedQuantityKeys.filter(
+                (key) => !next.populatedQuantityKeys.includes(key)
+            );
+            const unitPriceWasCleared = previous.unitPriceHasValue && !next.unitPriceHasValue;
+            if (lostQuantityKeys.length > 0 || unitPriceWasCleared) {
+                console.warn('[EntryDiagnostic][AppContent] INPUT_STATE_CLEARED', {
+                    at: new Date().toISOString(),
+                    instanceId: appContentDiagnosticIdRef.current,
+                    lostQuantityKeys,
+                    unitPriceWasCleared,
+                    previous,
+                    next
+                });
+            }
+        }
+        previousEntryDiagnosticSnapshotRef.current = {
+            ...next,
+            populatedQuantityKeys: [...next.populatedQuantityKeys]
+        };
+    }, [unitPrice, formData, formType, entryToEdit, selectedMainTab, activeContentTab, activeDataTab]);
+
+    useEffect(() => {
+        const logAppLifecycle = (event, details = {}) => {
+            console.info('[EntryDiagnostic][AppLifecycle]', {
+                event,
+                at: new Date().toISOString(),
+                instanceId: appContentDiagnosticIdRef.current,
+                visibilityState: document.visibilityState,
+                ...details,
+                inputState: entryDiagnosticSnapshotRef.current
+            });
+        };
+
+        const handleVisibilityChange = () => {
+            logAppLifecycle('visibilitychange');
+        };
+        const handlePageHide = (event) => {
+            logAppLifecycle('pagehide', { persisted: Boolean(event.persisted) });
+        };
+        const handlePageShow = (event) => {
+            logAppLifecycle('pageshow', { persisted: Boolean(event.persisted) });
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        window.addEventListener('pagehide', handlePageHide);
+        window.addEventListener('pageshow', handlePageShow);
+
+        let disposed = false;
+        let appStateHandle = null;
+        Promise.resolve(
+            CapacitorApp.addListener('appStateChange', (state) => {
+                logAppLifecycle('capacitor-appStateChange', state);
+            })
+        ).then((handle) => {
+            if (disposed) handle?.remove?.();
+            else appStateHandle = handle;
+        }).catch((error) => {
+            console.warn('[EntryDiagnostic][AppLifecycle] listener registration failed', error);
+        });
+
+        logAppLifecycle('diagnostic-listeners-ready');
+        return () => {
+            disposed = true;
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            window.removeEventListener('pagehide', handlePageHide);
+            window.removeEventListener('pageshow', handlePageShow);
+            appStateHandle?.remove?.();
+        };
+    }, []);
 
     useEffect(() => {
         if (selectedMainTab !== 'home' || activeContentTab !== 'bluecoinsDailySummary') {
