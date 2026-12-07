@@ -158,7 +158,7 @@ function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion 
                                     value={campName}
                                     onChange={(event) => setCampName(event.target.value)}
                                     maxLength={50}
-                                    placeholder="캠프명을 입력해주세요. 입력하지 않아도 됩니다."
+                                    placeholder="캠프명을 입력해주세요"
                                     className={`w-full p-3 rounded-xl border outline-none focus:ring-2 focus:ring-blue-500 ${isDarkMode
                                         ? 'bg-gray-700 border-gray-600 text-white placeholder:text-gray-400'
                                         : 'bg-white border-gray-300 text-gray-900 placeholder:text-gray-400'}`}
