@@ -24,3 +24,15 @@ export const getAverageRevenueColorClass = (dailyRevenue, averageDailyRevenue, i
     if (revenue < average * 0.9) return 'text-blue-500';
     return normalTextColor;
 };
+
+ // Backward-compatible helper for existing callers outside the home calendar.
+ // The home calendar uses getAverageRevenueColorClass for its revenue-based colors.
+export const getAverageVolumeColorClass = (dailyVolume, averageDailyVolume) => {
+    const volume = Number(dailyVolume) || 0;
+    const average = Number(averageDailyVolume) || 0;
+
+    if (average <= 0) return 'text-orange-500';
+    if (volume > average * 1.1) return 'text-red-500';
+    if (volume < average * 0.9) return 'text-blue-500';
+    return 'text-orange-500';
+};
