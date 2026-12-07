@@ -2216,6 +2216,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 userId={user?.id}
                                 profile={profile}
                                 isDarkMode={isDarkMode}
+                                isAndroid={isAndroid}
                                 scheduleStatus={dailyInspectionScheduleStatus}
                                 reminderOffDates={reminderOffDates}
                                 onSaved={(record) => setTodayInspectionRecord(record ? { ...record, completed: true } : null)}
@@ -2387,7 +2388,12 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
 )}
 
                         {activeContentTab === 'adminSettings' && (
-                            <div className={`${moreSubView === 'userGuide' ? 'p-1.5 sm:p-4' : 'p-4 sm:p-6'} rounded-lg shadow-md ${isDarkMode ? 'bg-gray-800' : 'bg-white'}`}>
+                            <div className={`${isAndroid
+                                ? (moreSubView === 'userGuide'
+                                    ? 'px-1.5 pb-1.5 pt-1 sm:px-4 sm:pb-4 sm:pt-1'
+                                    : 'px-4 pb-4 pt-1 sm:px-6 sm:pb-6 sm:pt-1')
+                                : (moreSubView === 'userGuide' ? 'p-1.5 sm:p-4' : 'p-4 sm:p-6')
+                            } rounded-lg shadow-md ${isDarkMode ? 'bg-gray-800' : 'bg-white'}`}>
                                 {moreSubView === 'main' && <MoreView onNavigate={setMoreSubView} isDarkMode={isDarkMode} toggleDarkMode={toggleDarkMode} />}
                                 {moreSubView === 'account' && (
                                     <AccountView
