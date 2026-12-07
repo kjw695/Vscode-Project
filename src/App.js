@@ -2535,6 +2535,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         isDarkMode={isDarkMode}
         onBack={() => setMoreSubView('main')}
         layout={homeSummaryLayout}
+        defaultLayout={resolveHomeSummaryLayoutForMember(null, user?.created_at)}
         onSave={(nextLayout) => {
             const normalized = normalizeHomeSummaryLayout(nextLayout);
             setHomeSummaryLayout(normalized);
