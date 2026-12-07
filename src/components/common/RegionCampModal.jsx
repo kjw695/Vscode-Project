@@ -179,7 +179,7 @@ function RegionCampModal({ isOpen, onClose, onSelect, isDarkMode, currentRegion 
                                             ? 'bg-yellow-950/30 border-yellow-800 text-yellow-300 hover:bg-yellow-900/40'
                                             : 'bg-yellow-50 border-yellow-200 text-yellow-800 hover:bg-yellow-100'}`}
                                     >
-                                        캠프 없이 { "selectedDistrict" } 지역만 선택
+                                        캠프 없이 {selectedDistrict} 지역만 선택
                                     </button>
                                 </div>
                             )}
