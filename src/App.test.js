@@ -81,6 +81,12 @@ jest.mock('@capacitor/core', () => ({
     registerPlugin: () => ({})
 }));
 
+jest.mock('@capacitor/toast', () => ({
+    Toast: {
+        show: jest.fn().mockResolvedValue({})
+    }
+}));
+
 jest.mock('@capacitor/preferences', () => ({
     Preferences: {
         get: jest.fn().mockResolvedValue({ value: null }),
