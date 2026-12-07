@@ -77,13 +77,30 @@ jest.mock('./components/dayOff/DayOffModal', () => ({
 }));
 
 jest.mock('@capacitor/core', () => ({
-    Capacitor: { getPlatform: () => 'web' },
+    Capacitor: {
+        getPlatform: () => 'web',
+        isNativePlatform: () => false
+    },
     registerPlugin: () => ({})
 }));
 
 jest.mock('@capacitor/toast', () => ({
     Toast: {
         show: jest.fn().mockResolvedValue({})
+    }
+}));
+
+jest.mock('@capacitor/haptics', () => ({
+    Haptics: {
+        impact: jest.fn().mockResolvedValue({}),
+        notification: jest.fn().mockResolvedValue({})
+    },
+    ImpactStyle: {
+        Light: 'LIGHT',
+        Medium: 'MEDIUM'
+    },
+    NotificationType: {
+        Success: 'SUCCESS'
     }
 }));
 
