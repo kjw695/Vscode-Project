@@ -224,7 +224,16 @@ const BluecoinsDailySummaryPreview = ({
     const workingDays = Number(monthlyProfit?.totalWorkingDays) || 0;
     const dailyAverageIncome = workingDays > 0 ? Math.round(currentRevenue / workingDays) : 0;
     const averageDailyVolumeExact = workingDays > 0 ? currentVolume / workingDays : 0;
-    const averageDailyRevenueExact = workingDays > 0 ? currentRevenue / workingDays : 0;
+    const averageDailyRevenueExact = useMemo(() => {
+        const periodDays = (Array.isArray(calendarDays) ? calendarDays : [])
+            .filter((day) => day?.isCurrentMonth && day?.date);
+        const dailyRevenues = periodDays.map((day) => (
+            Number(dailyMap[day.date]?.totalRevenue) || 0
+        ));
+        const revenueTotal = dailyRevenues.reduce((total, revenue) => total + revenue, 0);
+        const revenueWorkingDays = dailyRevenues.filter((revenue) => revenue > 0).length;
+        return revenueWorkingDays > 0 ? revenueTotal / revenueWorkingDays : 0;
+    }, [calendarDays, dailyMap]);
     const dailyAverageVolume = Math.round(averageDailyVolumeExact);
     const todayDateKey = toDateKey(new Date());
     const todayHasRevenue = (Number(dailyMap[todayDateKey]?.totalRevenue) || 0) > 0;
@@ -1084,8 +1093,9 @@ const BluecoinsDailySummaryPreview = ({
                             dayInfo?.volumeDisplayTotal ??
                             dayInfo?.volume
                         ) || 0;
+                        const dailyRevenueForColor = Number(dailyMap[dayInfo?.date]?.totalRevenue) || 0;
                         const averageRevenueColorClass = getAverageRevenueColorClass(
-                            dayInfo?.revenue,
+                            dailyRevenueForColor,
                             averageDailyRevenueExact,
                             dark
                         );
