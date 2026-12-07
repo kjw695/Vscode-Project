@@ -1747,7 +1747,7 @@ const handleTodayClick = () => {
         profile?.organization_id,
         user?.id,
         homeMyPublishedScheduleByDate,
-        entries,
+        standalonePersonalDayOffDates,
         filters.type,
         filters.startDate,
         filters.endDate
@@ -1871,7 +1871,7 @@ const handleTodayClick = () => {
 
         return offDates;
     }, [
-        entries,
+        personalDayOffDates,
         user?.id,
         profile?.organization_id,
         reminderScheduleSyncFrom,
@@ -1950,7 +1950,7 @@ const handleTodayClick = () => {
         // 회사 근무표가 아직 확정되지 않은 날은 미완료 깜빡임을 표시하지 않습니다.
         return 'pending';
     }, [
-        entries,
+        personalDayOffDates,
         profile?.organization_id,
         homeScheduleSyncFrom,
         homeMyPublishedScheduleByDate,
