@@ -537,6 +537,13 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
         activeContentTab === 'dailyInspection'
     );
 
+    // 휴무 화면도 공통 앱 콘텐츠와 같은 실제 상단 인셋을 사용합니다.
+    const androidMainContentTopInset = isAndroid
+        ? (isTopBannerVisible
+            ? `calc(${androidWindowInsets.statusBarTop}px + var(--deliverytracker-banner-height, 50px))`
+            : `${androidWindowInsets.statusBarTop}px`)
+        : undefined;
+
 
 // 초대 링크를 열면 팀 관리 화면으로 이동하고 코드를 전달합니다.
 // 실제 가입은 사용자가 '팀 가입하기'를 눌렀을 때 실행합니다.
@@ -2107,9 +2114,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                             ? 'calc(env(safe-area-inset-top) + 30px)'
                             : 'calc(env(safe-area-inset-top) + 10px)')
                     : isAndroid
-                        ? (isTopBannerVisible
-                            ? `calc(${androidWindowInsets.statusBarTop}px + var(--deliverytracker-banner-height, 50px))`
-                            : `${androidWindowInsets.statusBarTop}px`)
+                        ? androidMainContentTopInset
                         : (selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'
                             ? 'var(--deliverytracker-top-banner-inset, 70px)'
                             : '25.5px'),
@@ -2436,6 +2441,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
     )}
                                     {moreSubView === 'dayOff' && (
     <DayOffModal 
+        topInset={androidMainContentTopInset}
         isOpen={true} 
         onClose={() => setMoreSubView('main')} 
         isDarkMode={isDarkMode} 
@@ -2786,6 +2792,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             
             {/* ✨ 휴무 등록 모달 연결 */}
              <DayOffModal 
+                topInset={androidMainContentTopInset}
                 isOpen={isDayOffModalOpen} 
                 onClose={() => setIsDayOffModalOpen(false)} 
                 saveEntry={saveEntry} 
