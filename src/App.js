@@ -1715,11 +1715,23 @@ const handleTodayClick = () => {
                         : Array.isArray(entry.custom_items)
                             ? entry.custom_items
                             : [];
-                    return Boolean(entry.memo && String(entry.memo).includes('휴무')) ||
-                        entry.isDayOff === true ||
-                        items.some((item) => ['dayoff', 'day_off', '휴무'].includes(
-                            String(item?.key || '').trim().toLowerCase()
-                        ));
+                    const memo = String(entry.memo ?? '').trim();
+                    const isDayOffItem = (item) => {
+                        const key = String(item?.key ?? '').trim().toLowerCase();
+                        const label = String(item?.name ?? item?.label ?? '').trim();
+                        return ['dayoff', 'day_off', '휴무'].includes(key) ||
+                            ['휴무', '휴무일'].includes(label);
+                    };
+                    const hasDayOffMarker = memo === '[휴무]' || memo === '휴무' ||
+                        items.some(isDayOffItem);
+                    const hasOnlyDayOffItems = items.every(isDayOffItem);
+                    const unitPrice = Number(String(entry.unitPrice ?? entry.unit_price ?? 0).replace(/[\\s,원]/g, ''));
+                    const round = Number(String(entry.round ?? 0).replace(/[^0-9.-]/g, ''));
+
+                    return hasDayOffMarker &&
+                        hasOnlyDayOffItems &&
+                        (!Number.isFinite(unitPrice) || unitPrice === 0) &&
+                        (!Number.isFinite(round) || round === 0);
                 })
                 .map((entry) => entry.date)
         );
