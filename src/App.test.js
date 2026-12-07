@@ -1,8 +1,147 @@
-import { render, screen } from '@testing-library/react';
+import React from 'react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
 
-test('renders learn react link', () => {
-  render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+jest.mock('./contexts/AuthContext', () => ({
+    useAuth: () => ({
+        isAuthLoading: false,
+        isLoggedIn: false,
+        user: null,
+        profile: null
+    })
+}));
+
+jest.mock('./contexts/DeliveryContext', () => ({
+    useDelivery: () => ({
+        entries: [],
+        saveEntry: jest.fn().mockResolvedValue({ success: true }),
+        deleteEntry: jest.fn().mockResolvedValue({ success: true }),
+        deletePersonalData: jest.fn().mockResolvedValue({ success: true }),
+        importStrictly: jest.fn(),
+        isDataLoaded: true,
+        pendingSyncCount: 0,
+        syncPendingData: jest.fn().mockResolvedValue({ success: true, message: '' }),
+        saveInstallmentEntriesBatch: jest.fn().mockResolvedValue({ success: true, synced: true, count: 0 }),
+        deleteInstallmentEntries: jest.fn().mockResolvedValue({ success: true })
+    })
+}));
+
+jest.mock('./hooks/useMigrationOnLogin', () => ({
+    useMigrationOnLogin: jest.fn()
+}));
+
+jest.mock('./hooks/useKeyboardInset', () => () => ({
+    keyboardVisible: false,
+    keyboardOverlap: 0
+}));
+
+jest.mock('./hooks/useAppBackButton', () => jest.fn());
+
+jest.mock('./hooks/useAdReward', () => ({
+    useAdReward: () => ({ handleProtectedTabClick: jest.fn() })
+}));
+
+jest.mock('./components/BluecoinsDailySummaryPreview', () => () => (
+    <div data-testid="app-home-screen">홈 요약 화면</div>
+));
+
+jest.mock('./StatsDisplay', () => () => (
+    <div data-testid="app-statistics-screen">통계 화면</div>
+));
+
+jest.mock('./SearchView', () => () => (
+    <div data-testid="app-search-screen">검색 화면</div>
+));
+
+jest.mock('./components/more/MoreView', () => () => (
+    <div data-testid="app-more-screen">더보기 화면</div>
+));
+
+jest.mock('./components/dailyInspection/DailyInspectionView', () => () => (
+    <div data-testid="app-daily-inspection-screen">일상점검표 화면</div>
+));
+
+jest.mock('./components/common/SystemThemeManager', () => () => null);
+jest.mock('./components/common/MessageModal', () => () => null);
+jest.mock('./components/DataScreen/FilterModal', () => () => null);
+jest.mock('./components/DataScreen/EntriesList', () => () => null);
+jest.mock('./components/common/LoadingOverlay', () => () => null);
+jest.mock('./AdBanner', () => () => null);
+jest.mock('./components/dayOff/DayOffModal', () => ({
+    DayOffModal: () => null
+}));
+
+jest.mock('@capacitor/core', () => ({
+    Capacitor: { getPlatform: () => 'web' },
+    registerPlugin: () => ({})
+}));
+
+jest.mock('@capacitor/preferences', () => ({
+    Preferences: {
+        get: jest.fn().mockResolvedValue({ value: null }),
+        set: jest.fn().mockResolvedValue({}),
+        remove: jest.fn().mockResolvedValue({})
+    }
+}));
+
+jest.mock('@capacitor/app', () => ({
+    App: {
+        addListener: jest.fn().mockResolvedValue({ remove: jest.fn() }),
+        getInfo: jest.fn().mockResolvedValue({ build: '1' })
+    }
+}));
+
+jest.mock('@capacitor/local-notifications', () => ({
+    LocalNotifications: {
+        addListener: jest.fn().mockResolvedValue({ remove: jest.fn() }),
+        cancel: jest.fn().mockResolvedValue({}),
+        schedule: jest.fn().mockResolvedValue({})
+    }
+}));
+
+jest.mock('./services/dailyInspectionReminderService', () => ({
+    refreshDailyInspectionReminder: jest.fn().mockResolvedValue({})
+}));
+
+describe('App main navigation smoke tests', () => {
+    beforeEach(() => {
+        localStorage.clear();
+    });
+
+    test('게스트 앱이 홈 화면과 기본 하단 메뉴를 표시한다', async () => {
+        render(<App />);
+
+        expect(await screen.findByTestId('app-home-screen')).toBeInTheDocument();
+
+        const navigation = document.getElementById('main-bottom-nav');
+        expect(navigation).toBeInTheDocument();
+        expect(within(navigation).getByText('데이터')).toBeInTheDocument();
+        expect(within(navigation).getByText('통계')).toBeInTheDocument();
+        expect(within(navigation).getByText('홈')).toBeInTheDocument();
+        expect(within(navigation).getByText('검색')).toBeInTheDocument();
+        expect(within(navigation).getByText('더보기')).toBeInTheDocument();
+    });
+
+    test('하단 메뉴에서 데이터·통계·검색·더보기·홈 화면으로 이동한다', async () => {
+        render(<App />);
+
+        const navigation = document.getElementById('main-bottom-nav');
+        expect(await screen.findByTestId('app-home-screen')).toBeInTheDocument();
+
+        fireEvent.click(within(navigation).getByText('데이터'));
+        expect(screen.getByText('공통 단가 (원)')).toBeInTheDocument();
+        expect(document.getElementById('input-deliveryCount')).toBeInTheDocument();
+
+        fireEvent.click(within(navigation).getByText('통계'));
+        expect(screen.getByTestId('app-statistics-screen')).toBeInTheDocument();
+
+        fireEvent.click(within(navigation).getByText('검색'));
+        expect(screen.getByTestId('app-search-screen')).toBeInTheDocument();
+
+        fireEvent.click(within(navigation).getByText('더보기'));
+        expect(screen.getByTestId('app-more-screen')).toBeInTheDocument();
+
+        fireEvent.click(within(navigation).getByText('홈'));
+        expect(screen.getByTestId('app-home-screen')).toBeInTheDocument();
+    });
 });
