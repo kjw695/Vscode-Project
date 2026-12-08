@@ -302,61 +302,40 @@ export function DeliveryProvider({ children }) {
     useEffect(() => {
         if (!isLoggedIn || !user) return;
 
-        const handleEntryChange = (payload) => {
-            if (currentOwnerRef.current !== user.id) return;
-
-            if (payload.eventType === 'INSERT') {
-                setEntries(prev => {
-                    if (prev.some(e => e.id === payload.new.id)) return prev;
-                    const newEntries = [toClientFormat(payload.new, user.id), ...prev].sort((a, b) => new Date(b.date) - new Date(a.date));
-                    syncToStorage(newEntries, user.id);
-                    return newEntries;
-                });
-            } else if (payload.eventType === 'UPDATE') {
-                setEntries(prev => {
-                    // 아직 서버로 전송되지 않은 로컬 수정본은 실시간 덮어쓰기에서 보호합니다.
-                    const newEntries = prev.map(e => (e.id === payload.new.id && e.isSynced !== false)
-                        ? toClientFormat(payload.new, user.id)
-                        : e);
-                    syncToStorage(newEntries, user.id);
-                    return newEntries;
-                });
-            }
-        };
-
-        // Supabase Realtime은 DELETE 이벤트의 user_id 필터를 지원하지 않습니다.
-        // RLS가 활성화된 테이블의 DELETE payload에는 기본키만 전달되므로,
-        // INSERT/UPDATE는 사용자 필터를 유지하고 DELETE만 기본키로 로컬 항목을 제거합니다.
-        const handleEntryDelete = (payload) => {
-            if (currentOwnerRef.current !== user.id) return;
-            const deletedId = payload?.old?.id;
-            if (deletedId === null || deletedId === undefined) return;
-
-            setEntries(prev => {
-                const newEntries = prev.filter(e => String(e.id) !== String(deletedId));
-                if (newEntries.length === prev.length) return prev;
-                syncToStorage(newEntries, user.id);
-                return newEntries;
-            });
-        };
-
-        const userFilter = `user_id=eq.${user.id}`;
         const channel = supabase
             .channel(`entries-${user.id}`)
-            .on(
-                'postgres_changes',
-                { event: 'INSERT', schema: 'public', table: 'entries', filter: userFilter },
-                handleEntryChange
-            )
-            .on(
-                'postgres_changes',
-                { event: 'UPDATE', schema: 'public', table: 'entries', filter: userFilter },
-                handleEntryChange
-            )
-            .on(
-                'postgres_changes',
-                { event: 'DELETE', schema: 'public', table: 'entries' },
-                handleEntryDelete
+            .on('postgres_changes',
+                { event: '*', schema: 'public', table: 'entries', filter: `user_id=eq.${user.id}` },
+                (payload) => {
+                    if (currentOwnerRef.current !== user.id) return;
+                    if (payload.eventType === 'INSERT') {
+                        setEntries(prev => {
+                            if (prev.some(e => e.id === payload.new.id)) return prev;
+                            const newEntries = [toClientFormat(payload.new, user.id), ...prev].sort((a, b) => new Date(b.date) - new Date(a.date));
+                            syncToStorage(newEntries, user.id);
+                            return newEntries;
+                        });
+                    } else if (payload.eventType === 'UPDATE') {
+                        setEntries(prev => {
+                            // 아직 서버로 전송되지 않은 로컬 수정본은 실시간 덮어쓰기에서 보호합니다.
+                            const newEntries = prev.map(e => (e.id === payload.new.id && e.isSynced !== false)
+                                ? toClientFormat(payload.new, user.id)
+                                : e);
+                            syncToStorage(newEntries, user.id);
+                            return newEntries;
+                        });
+                    } else if (payload.eventType === 'DELETE') {
+                        // RLS가 켜진 DELETE payload에서는 기본키만 사용합니다.
+                        const deletedId = payload.old?.id;
+                        if (deletedId === null || deletedId === undefined) return;
+                        setEntries(prev => {
+                            const newEntries = prev.filter(e => String(e.id) !== String(deletedId));
+                            if (newEntries.length === prev.length) return prev;
+                            syncToStorage(newEntries, user.id);
+                            return newEntries;
+                        });
+                    }
+                }
             )
             .subscribe();
 
