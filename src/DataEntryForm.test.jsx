@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import DataEntryForm from './DataEntryForm';
 import { createDefaultIncomeConfig } from './utils/freshBagIncomeConfig';
@@ -28,8 +28,17 @@ function DataEntryHarness({
     initialUnitPrice = '700',
     incomeConfig = [
         { key: 'deliveryCount', label: '배송', isVisible: true, useCustomPrice: false }
-    ]
+    ],
+    favoriteUnitPrices = [700],
+    isNewCustomerPriceSetup = false,
+    onOpenUnitPriceSettings = () => {}
 }) {
+    const draftActiveRef = useRef(false);
+    const markDraftActive = useCallback(() => {
+        draftActiveRef.current = true;
+    }, []);
+    const isDraftActive = useCallback(() => draftActiveRef.current, []);
+
     const [formData, setFormData] = useState(initialFormData);
     const [unitPrice, setUnitPrice] = useState(initialUnitPrice);
     const [date, setDate] = useState('2026-12-02');
@@ -52,9 +61,13 @@ function DataEntryHarness({
             handleInputChange={(key, value) => setFormData((prev) => ({ ...prev, [key]: value }))}
             incomeConfig={incomeConfig}
             expenseConfig={[]}
-            favoriteUnitPrices={[700]}
+            favoriteUnitPrices={favoriteUnitPrices}
             setFormData={setFormData}
             entries={[]}
+            isNewCustomerPriceSetup={isNewCustomerPriceSetup}
+            onOpenUnitPriceSettings={onOpenUnitPriceSettings}
+            onDraftActivity={markDraftActive}
+            isDraftActive={isDraftActive}
         />
     );
 }
@@ -67,6 +80,62 @@ describe('DataEntryForm numeric validation', () => {
 
     afterEach(() => {
         jest.restoreAllMocks();
+    });
+
+    test('단가설정 버튼을 눌러도 입력 작성 중으로 처리하지 않아 단일 즐겨찾기 단가를 자동 선택한다', () => {
+        const handleSubmit = jest.fn();
+        const onOpenUnitPriceSettings = jest.fn();
+        const { rerender } = render(
+            <DataEntryHarness
+                onSubmitSpy={handleSubmit}
+                initialUnitPrice=""
+                favoriteUnitPrices={[]}
+                isNewCustomerPriceSetup
+                onOpenUnitPriceSettings={onOpenUnitPriceSettings}
+            />
+        );
+
+        const settingsButton = screen.getByRole('button', { name: '단가설정' });
+        fireEvent.focus(settingsButton);
+        fireEvent.click(settingsButton);
+        expect(onOpenUnitPriceSettings).toHaveBeenCalledTimes(1);
+
+        // 단가설정 화면에서 900을 저장하고 입력 화면으로 돌아온 상태를 재현합니다.
+        rerender(
+            <DataEntryHarness
+                onSubmitSpy={handleSubmit}
+                initialUnitPrice=""
+                favoriteUnitPrices={[900]}
+                isNewCustomerPriceSetup={false}
+                onOpenUnitPriceSettings={onOpenUnitPriceSettings}
+            />
+        );
+
+        expect(document.getElementById('unit-price-input')).toHaveValue('900');
+    });
+
+    test('사용자가 공통 단가를 입력 중이면 이후 즐겨찾기 갱신이 입력값을 덮어쓰지 않는다', () => {
+        const handleSubmit = jest.fn();
+        const { rerender } = render(
+            <DataEntryHarness
+                onSubmitSpy={handleSubmit}
+                initialUnitPrice="700"
+                favoriteUnitPrices={[700]}
+            />
+        );
+
+        const commonPriceInput = document.getElementById('unit-price-input');
+        fireEvent.change(commonPriceInput, { target: { value: '900' } });
+
+        rerender(
+            <DataEntryHarness
+                onSubmitSpy={handleSubmit}
+                initialUnitPrice="700"
+                favoriteUnitPrices={[1000]}
+            />
+        );
+
+        expect(commonPriceInput).toHaveValue('900');
     });
 
     test('숫자 입력 칸에 문자를 넣으면 즉시 경고를 띄우고 저장을 차단한다', () => {
