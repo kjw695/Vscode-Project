@@ -2183,7 +2183,10 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 onClick={() => setIsPendingSyncDetailsOpen((open) => !open)}
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-yellow-500 bg-yellow-400 text-base font-black leading-none text-gray-900 shadow-md transition-transform active:scale-95"
             >
-                <span className="pending-sync-alert-mark">!</span>
+                <span className="pending-sync-alert-mark" aria-hidden="true">
+                    <span className="pending-sync-alert-stem" />
+                    <span className="pending-sync-alert-dot" />
+                </span>
             </button>
 
             {isPendingSyncDetailsOpen && (
