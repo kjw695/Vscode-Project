@@ -441,7 +441,7 @@ export default function Calendar({ onBack }) {
         selectedTeam,
         weekStartKey,
         scheduleKey,
-        savedRecord?.version,
+        savedRecord,
         weekDates
     ]);
 
@@ -511,7 +511,7 @@ export default function Calendar({ onBack }) {
         // 현재 보고 있는 주의 미저장 초안도 월간 달력에 바로 반영합니다.
         Object.assign(combined, generatedSchedule || {});
         return combined;
-    }, [selectedTeam, year, month, monthKey, generatedSchedule, scheduleStatus, savedRecord]);
+    }, [selectedTeam, year, month, generatedSchedule]);
 
     const currentRecord = getDayRecord(generatedSchedule, currentDate, year, month);
     const selectedDate = new Date(year, month - 1, Math.min(selectedDay, new Date(year, month, 0).getDate()));
