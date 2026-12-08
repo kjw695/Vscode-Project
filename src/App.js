@@ -548,20 +548,8 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
             : `${androidWindowInsets.statusBarTop}px`)
         : undefined;
 
-    // 동기화 알림은 앱 콘텐츠의 시작 위치 바로 아래에 두어 상태 표시줄·광고 배너와 겹치지 않게 합니다.
-    const pendingSyncNoticeTop = isIOS
-        ? `calc(env(safe-area-inset-top) + ${
-            selectedMainTab === 'more' || activeContentTab === 'dailyInspection'
-                ? 66
-                : selectedMainTab === 'search'
-                    ? 36
-                    : 16
-        }px)`
-        : isAndroid
-            ? `calc(${androidWindowInsets.statusBarTop}px + ${isTopBannerVisible ? 'var(--deliverytracker-banner-height, 50px)' : '0px'} + 6px)`
-            : (selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'
-                ? 'calc(var(--deliverytracker-top-banner-inset, 70px) + 6px)'
-                : '31.5px');
+    // 동기화 알림은 하단 내비게이션을 가리지 않도록 메뉴 바로 위 왼쪽에 배치합니다.
+    const pendingSyncNoticeBottom = 'calc(76px + env(safe-area-inset-bottom))';
 
 
 // 초대 링크를 열면 팀 관리 화면으로 이동하고 코드를 전달합니다.
@@ -2185,8 +2173,8 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             />
         )}
         <div
-            className="fixed right-3 z-[9998]"
-            style={{ top: pendingSyncNoticeTop }}
+            className="fixed left-3 z-[9998]"
+            style={{ bottom: pendingSyncNoticeBottom }}
         >
             <button
                 type="button"
@@ -2202,7 +2190,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 <div
                     role="dialog"
                     aria-label="데이터 동기화 안내"
-                    className={`absolute right-0 top-10 w-72 max-w-[calc(100vw_-_24px)] rounded-2xl border p-4 shadow-xl ${
+                    className={`absolute left-0 bottom-10 w-72 max-w-[calc(100vw_-_24px)] rounded-2xl border p-4 shadow-xl ${
                         isDarkMode
                             ? 'border-gray-700 bg-gray-900 text-gray-100'
                             : 'border-gray-200 bg-white text-gray-900'
