@@ -150,3 +150,16 @@ export const listRecentDailyInspectionRecordsFromServer = async (fromDate) => {
   if (error) throw error;
   return attachSignatures(data || []);
 };
+
+// Legacy migration only needs to know which dates already exist on the server.
+// Avoid downloading every record and its signature just to build an existence set.
+export const listRecentDailyInspectionDatesFromServer = async (fromDate) => {
+  const today = getDeviceDateKey();
+  const { data, error } = await supabase
+    .from('daily_inspection_records')
+    .select('inspection_date')
+    .gte('inspection_date', fromDate)
+    .lte('inspection_date', today);
+  if (error) throw error;
+  return (data || []).map((row) => row.inspection_date).filter(Boolean);
+};
