@@ -1,9 +1,41 @@
-jest.mock('../lib/supabaseClient', () => ({ supabase: { rpc: jest.fn() } }));
+
+describe('dailyInspectionCloudService lightweight legacy migration lookup', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('fetches only existing inspection dates without downloading records or signatures', async () => {
+    const query = {
+      select: jest.fn().mockReturnThis(),
+      gte: jest.fn().mockReturnThis(),
+      lte: jest.fn().mockResolvedValue({
+        data: [
+          { inspection_date: '2026-11-20' },
+          { inspection_date: '2026-11-21' },
+          { inspection_date: null }
+        ],
+        error: null
+      })
+    };
+    supabase.from.mockReturnValue(query);
+
+    await expect(listRecentDailyInspectionDatesFromServer('2024-12-09'))
+      .resolves.toEqual(['2026-11-20', '2026-11-21']);
+
+    expect(supabase.from).toHaveBeenCalledWith('daily_inspection_records');
+    expect(query.select).toHaveBeenCalledWith('inspection_date');
+    expect(query.gte).toHaveBeenCalledWith('inspection_date', '2024-12-09');
+    expect(query.lte).toHaveBeenCalledWith('inspection_date', expect.any(String));
+  });
+});
+
+jest.mock('../lib/supabaseClient', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));
 
 import { supabase } from '../lib/supabaseClient';
 import {
   getDeviceDateKey,
   getDeviceDateYearsAgo,
+  listRecentDailyInspectionDatesFromServer,
   saveDailyInspectionProfileIdentityToServer
 } from './dailyInspectionCloudService';
 
