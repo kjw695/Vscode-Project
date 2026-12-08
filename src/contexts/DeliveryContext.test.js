@@ -284,3 +284,85 @@ describe('DeliveryContext account switching', () => {
         expect(localStorage.getItem(getDeliveryEntriesStorageKey('account-b'))).toBeNull();
     });
 });
+
+
+describe('DeliveryContext realtime DELETE events', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        jest.clearAllMocks();
+        mockAuthState = {
+            user: { id: 'account-a' },
+            isLoggedIn: true,
+            isAuthLoading: false,
+        };
+        supabase.rpc.mockResolvedValue({ data: null, error: null });
+    });
+
+    test('subscribes to DELETE without a user filter and removes the matching local row by primary key', async () => {
+        supabase.from.mockImplementation(() => ({
+            select: () => ({
+                eq: () => ({
+                    order: () => Promise.resolve({
+                        data: [makeServerRow(101, '2026-11-10')],
+                        error: null,
+                    }),
+                }),
+            }),
+        }));
+
+        const registrations = [];
+        const channel = {
+            on: jest.fn((type, config, callback) => {
+                registrations.push({ type, config, callback });
+                return channel;
+            }),
+            subscribe: jest.fn().mockReturnThis(),
+        };
+        supabase.channel.mockReturnValue(channel);
+
+        render(
+            <DeliveryProvider>
+                <DeliveryProbe />
+            </DeliveryProvider>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByTestId('loaded')).toHaveTextContent('true');
+            expect(screen.getByTestId('entry-ids')).toHaveTextContent('101');
+        });
+
+        const insertSubscription = registrations.find(({ config }) => config.event === 'INSERT');
+        const updateSubscription = registrations.find(({ config }) => config.event === 'UPDATE');
+        const deleteSubscription = registrations.find(({ config }) => config.event === 'DELETE');
+
+        expect(insertSubscription.config).toEqual({
+            event: 'INSERT',
+            schema: 'public',
+            table: 'entries',
+            filter: 'user_id=eq.account-a',
+        });
+        expect(updateSubscription.config).toEqual({
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'entries',
+            filter: 'user_id=eq.account-a',
+        });
+        expect(deleteSubscription.config).toEqual({
+            event: 'DELETE',
+            schema: 'public',
+            table: 'entries',
+        });
+
+        act(() => {
+            deleteSubscription.callback({
+                eventType: 'DELETE',
+                old: { id: 101 },
+            });
+        });
+
+        await waitFor(() => {
+            expect(screen.getByTestId('entry-ids')).toHaveTextContent('[]');
+        });
+        expect(JSON.parse(localStorage.getItem(getDeliveryEntriesStorageKey('account-a')))).toEqual([]);
+    });
+});
