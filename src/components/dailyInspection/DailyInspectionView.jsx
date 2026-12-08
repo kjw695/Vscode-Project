@@ -290,6 +290,8 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
  useEffect(()=>{
   // 새 날짜 또는 계정의 화면을 열 때만 입력 보호 상태를 초기화합니다.
   formTouchedRef.current=false;
+  legacySyncDoneRef.current=isDailyInspectionLegacyMigrationComplete(userId);
+  legacySyncPromiseRef.current=null;
   refreshRequestIdRef.current+=1;
   refreshRecordsRef.current?.();
   setSaveError('');setSaveNotice('');
