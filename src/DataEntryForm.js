@@ -187,29 +187,6 @@ const DataEntryForm = ({
 }) => {
     const navigate = useNavigate();
 
-    // 임시 진단: 입력 폼이 앱 복귀 시 재생성되는지 확인합니다.
-    const dataEntryDiagnosticIdRef = useRef(`form-${Date.now()}`);
-    useEffect(() => {
-        const instanceId = dataEntryDiagnosticIdRef.current;
-        const populatedQuantityKeys = Object.keys(formData || {}).filter((key) => {
-            const value = formData[key];
-            return value !== null && value !== undefined && String(value).trim() !== '';
-        });
-        console.info('[EntryDiagnostic][DataEntryForm] MOUNT ' + JSON.stringify({
-            instanceId,
-            at: new Date().toISOString(),
-            entryToEdit: Boolean(entryToEdit),
-            unitPriceHasValue: String(unitPrice ?? '').trim() !== '',
-            populatedQuantityKeys
-        }));
-        return () => {
-            console.info('[EntryDiagnostic][DataEntryForm] UNMOUNT ' + JSON.stringify({
-                instanceId,
-                at: new Date().toISOString()
-            }));
-        };
-    }, []);
-
     const { saveEntry, saveInstallmentEntriesBatch, deleteEntry, deleteInstallmentEntries } = useDelivery();
     const { keyboardVisible, keyboardOverlap } = useKeyboardInset();
     const [selectedExtraKeys, setSelectedExtraKeys] = useState([]);
@@ -309,41 +286,12 @@ const DataEntryForm = ({
 
     // [초기화] 값이 없으면 ''(빈칸)으로 설정
     useEffect(() => {
-        const populatedQuantityKeysAtEffect = Object.keys(formData || {}).filter((key) => {
-            const value = formData[key];
-            return value !== null && value !== undefined && String(value).trim() !== '';
-        });
-        console.info('[EntryDiagnostic][DataEntryForm] INITIALIZE_EFFECT_RUN ' + JSON.stringify({
-            instanceId: dataEntryDiagnosticIdRef.current,
-            at: new Date().toISOString(),
-            entryToEdit: Boolean(entryToEdit),
-            unitPriceHasValue: String(unitPrice ?? '').trim() !== '',
-            populatedQuantityKeys: populatedQuantityKeysAtEffect
-        }));
-
         if (!entryToEdit) {
             setUnitPrice(favoriteUnitPrices?.length === 1 ? favoriteUnitPrices[0].toString() : '');
             setFormType('income');
-            console.info('[EntryDiagnostic][DataEntryForm] INITIALIZE_CLEAR_SCHEDULED ' + JSON.stringify({
-                instanceId: dataEntryDiagnosticIdRef.current,
-                at: new Date().toISOString(),
-                favoriteUnitPriceCount: favoriteUnitPrices?.length || 0,
-                populatedQuantityKeys: populatedQuantityKeysAtEffect
-            }));
             setTimeout(() => {
                 if (handleInputChange) {
                     const allConfigItems = [...(incomeConfig||[]), ...(expenseConfig||[])];
-                    const populatedKeysAtClear = allConfigItems
-                        .filter(item => {
-                            const value = formData?.[item.key];
-                            return value !== null && value !== undefined && String(value).trim() !== '';
-                        })
-                        .map(item => item.key);
-                    console.warn('[EntryDiagnostic][DataEntryForm] INITIALIZE_CLEAR_EXECUTED ' + JSON.stringify({
-                        instanceId: dataEntryDiagnosticIdRef.current,
-                        at: new Date().toISOString(),
-                        populatedKeysAtClear
-                    }));
                     allConfigItems.forEach(item => handleInputChange(item.key, ''));
                 }
             }, 0);
