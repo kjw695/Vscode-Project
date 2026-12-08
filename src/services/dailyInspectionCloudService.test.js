@@ -4,9 +4,90 @@ import { supabase } from '../lib/supabaseClient';
 import {
   getDeviceDateKey,
   getDeviceDateYearsAgo,
+  listDailyInspectionRecordsFromServer,
   listRecentDailyInspectionDatesFromServer,
   saveDailyInspectionProfileIdentityToServer
 } from './dailyInspectionCloudService';
+
+describe('dailyInspectionCloudService monthly preview lookup', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('fetches each monthly record with its exact signature in one request', async () => {
+    const record = {
+      id: 'record-1',
+      inspection_date: '2026-12-03',
+      revision: 2,
+      answers: { cleanliness: 'good' },
+      action_notes: '',
+      transport_company_name: '테스트 운송사',
+      driver_name: '테스트 운전자',
+      vehicle_number: '12가3456',
+      correction_reason: '',
+      signature_version_id: 'signature-1',
+      completed_at: '2026-12-03T01:00:00.000Z',
+      updated_at: '2026-12-03T01:00:00.000Z',
+      signature: {
+        id: 'signature-1',
+        version: 3,
+        signature_data_url: 'data:image/png;base64,dGVzdA=='
+      }
+    };
+    const query = {
+      select: jest.fn().mockReturnThis(),
+      gte: jest.fn().mockReturnThis(),
+      lte: jest.fn().mockReturnThis(),
+      order: jest.fn().mockResolvedValue({ data: [record], error: null })
+    };
+    supabase.from.mockReturnValue(query);
+
+    await expect(listDailyInspectionRecordsFromServer(2026, 12)).resolves.toMatchObject([{
+      id: 'record-1',
+      date: '2026-12-03',
+      driverSignature: 'data:image/png;base64,dGVzdA==',
+      signatureVersion: 3,
+      signatureVersionId: 'signature-1',
+      storageMode: 'server'
+    }]);
+
+    expect(supabase.from).toHaveBeenCalledTimes(1);
+    expect(supabase.from).toHaveBeenCalledWith('daily_inspection_records');
+    expect(query.select).toHaveBeenCalledWith(
+      '*, signature:daily_inspection_signatures!daily_inspection_records_signature_owner_fkey(id, version, signature_data_url)'
+    );
+    expect(query.gte).toHaveBeenCalledWith('inspection_date', '2026-12-01');
+    expect(query.lte).toHaveBeenCalledWith('inspection_date', '2026-12-31');
+    expect(query.order).toHaveBeenCalledWith('inspection_date', { ascending: true });
+  });
+
+  test('handles a signature relation returned as a single-item array', async () => {
+    const query = {
+      select: jest.fn().mockReturnThis(),
+      gte: jest.fn().mockReturnThis(),
+      lte: jest.fn().mockReturnThis(),
+      order: jest.fn().mockResolvedValue({
+        data: [{
+          id: 'record-2',
+          inspection_date: '2026-12-04',
+          signature: [{
+            id: 'signature-2',
+            version: 4,
+            signature_data_url: 'data:image/png;base64,dGVzdA=='
+          }]
+        }],
+        error: null
+      })
+    };
+    supabase.from.mockReturnValue(query);
+
+    await expect(listDailyInspectionRecordsFromServer(2026, 12)).resolves.toMatchObject([{
+      id: 'record-2',
+      driverSignature: 'data:image/png;base64,dGVzdA==',
+      signatureVersion: 4
+    }]);
+  });
+});
 
 describe('dailyInspectionCloudService lightweight legacy migration lookup', () => {
   beforeEach(() => {
@@ -37,7 +118,6 @@ describe('dailyInspectionCloudService lightweight legacy migration lookup', () =
     expect(query.lte).toHaveBeenCalledWith('inspection_date', expect.any(String));
   });
 });
-
 
 describe('dailyInspectionCloudService device-local date handling', () => {
   beforeEach(() => {

@@ -106,14 +106,24 @@ export const listDailyInspectionRecordsFromServer = async (year, month) => {
   const start = `${year}-${String(month).padStart(2, '0')}-01`;
   const endDate = new Date(Number(year), Number(month), 0);
   const end = `${year}-${String(month).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`;
+
+  // Daily records and their versioned signatures are related by the existing
+  // composite foreign key. Fetch them together to avoid a second network round trip
+  // before the monthly preview can be opened.
   const { data, error } = await supabase
     .from('daily_inspection_records')
-    .select('*')
+    .select('*, signature:daily_inspection_signatures!daily_inspection_records_signature_owner_fkey(id, version, signature_data_url)')
     .gte('inspection_date', start)
     .lte('inspection_date', end)
     .order('inspection_date', { ascending: true });
   if (error) throw error;
-  return attachSignatures(data || []);
+
+  return (data || []).map((row) => {
+    const embeddedSignature = Array.isArray(row.signature)
+      ? row.signature[0]
+      : row.signature;
+    return mapRecord(row, embeddedSignature || null);
+  });
 };
 
 export const saveDailyInspectionRecordToServer = async (userId, date, record, signatureVersionId) => {
