@@ -1,3 +1,12 @@
+jest.mock('../lib/supabaseClient', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));
+
+import { supabase } from '../lib/supabaseClient';
+import {
+  getDeviceDateKey,
+  getDeviceDateYearsAgo,
+  listRecentDailyInspectionDatesFromServer,
+  saveDailyInspectionProfileIdentityToServer
+} from './dailyInspectionCloudService';
 
 describe('dailyInspectionCloudService lightweight legacy migration lookup', () => {
   beforeEach(() => {
@@ -29,15 +38,6 @@ describe('dailyInspectionCloudService lightweight legacy migration lookup', () =
   });
 });
 
-jest.mock('../lib/supabaseClient', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));
-
-import { supabase } from '../lib/supabaseClient';
-import {
-  getDeviceDateKey,
-  getDeviceDateYearsAgo,
-  listRecentDailyInspectionDatesFromServer,
-  saveDailyInspectionProfileIdentityToServer
-} from './dailyInspectionCloudService';
 
 describe('dailyInspectionCloudService device-local date handling', () => {
   beforeEach(() => {
