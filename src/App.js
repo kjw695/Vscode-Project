@@ -2202,7 +2202,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                 <div
                     role="dialog"
                     aria-label="데이터 동기화 안내"
-                    className={`absolute right-0 top-10 w-[min(280px,calc(100vw-24px))] rounded-2xl border p-4 shadow-xl ${
+                    className={`absolute right-0 top-10 w-72 max-w-[calc(100vw_-_24px)] rounded-2xl border p-4 shadow-xl ${
                         isDarkMode
                             ? 'border-gray-700 bg-gray-900 text-gray-100'
                             : 'border-gray-200 bg-white text-gray-900'
