@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ClipboardCheck, Printer, History, CalendarDays, ChevronLeft, ChevronRight, Bell, X } from 'lucide-react';
-import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, savePendingDailyInspectionProfileIdentity, clearPendingDailyInspectionProfileIdentity, listAllLocalDailyInspectionRecords, markDailyInspectionRecordSynced } from '../../services/dailyInspectionService';
-import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionRecordsFromServer, saveDailyInspectionRecordToServer, saveDailyInspectionProfileIdentityToServer, getDeviceDateKey, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
+import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, savePendingDailyInspectionProfileIdentity, clearPendingDailyInspectionProfileIdentity, listAllLocalDailyInspectionRecords, markDailyInspectionRecordSynced, isDailyInspectionLegacyMigrationComplete, markDailyInspectionLegacyMigrationComplete } from '../../services/dailyInspectionService';
+import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionDatesFromServer, saveDailyInspectionRecordToServer, saveDailyInspectionProfileIdentityToServer, getDeviceDateKey, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
 import { syncPendingDailyInspectionRecords, waitForDailyInspectionSync } from '../../services/dailyInspectionSyncService';
 import { App as CapacitorApp } from '@capacitor/app';
 import { printDailyInspectionMonth } from './dailyInspectionPrint';
@@ -110,6 +110,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
  const [profileSaveMessage,setProfileSaveMessage]=useState('');
  const [profileSaveError,setProfileSaveError]=useState('');
  const legacySyncDoneRef=useRef(false);
+ const legacySyncPromiseRef=useRef(null);
  const savingRecordRef=useRef(false);
  const refreshRecordsRef=useRef(null);
  const refreshRequestIdRef=useRef(0);
@@ -209,32 +210,42 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
     }catch(profileError){
      console.warn('[DailyInspection] 계정 기본 정보 조회 실패. 기존 프로필 정보를 유지합니다.',profileError);
     }
-    // 기존 기기 기록을 로그인 계정의 서버로 한 번 이전합니다(최근 2년만).
-    if(!legacySyncDoneRef.current){
-     const localRecords=listAllLocalDailyInspectionRecords(userId);
-     const cutoffKey=getDeviceDateYearsAgo(2);
-     const existingRecords=await listRecentDailyInspectionRecordsFromServer(cutoffKey);
-     const existingDates=new Set(existingRecords.map(item=>item.inspectionDate));
-     const legacySignature=savedSignature;
-     const orderedLocalRecords=[...localRecords].sort((a,b)=>
-      String(a.inspectionDate||a.date||'').localeCompare(String(b.inspectionDate||b.date||''))
-     );
-     for(const localRecord of orderedLocalRecords){
-      const recordDate=String(localRecord.inspectionDate||localRecord.date||'').slice(0,10);
-      if(!recordDate||recordDate<cutoffKey||existingDates.has(recordDate))continue;
-      // 서버에 이미 존재하는 날짜는 건너뛰어 오래된 기기 캐시가 최신 서버 기록을 덮지 않게 합니다.
-      const signature=localRecord.driverSignature||legacySignature;
-      if(!signature)continue;
-      const signatureVersion=await saveDailyInspectionSignatureToServer(signature);
-      await saveDailyInspectionRecordToServer(authUser.id,recordDate,localRecord,signatureVersion.signature_id);
-      existingDates.add(recordDate);
+    // 구기록 이관은 계정별 완료 표식을 기기에 보관해 화면을 다시 열어도 반복하지 않습니다.
+    if(!legacySyncDoneRef.current&&!isDailyInspectionLegacyMigrationComplete(userId)){
+     if(!legacySyncPromiseRef.current){
+      legacySyncPromiseRef.current=(async()=>{
+       const localRecords=listAllLocalDailyInspectionRecords(userId);
+       if(localRecords.length){
+        const cutoffKey=getDeviceDateYearsAgo(2);
+        // 이관 중복 확인에는 날짜만 필요하므로 전체 기록과 서명 이미지를 내려받지 않습니다.
+        const existingDates=new Set(await listRecentDailyInspectionDatesFromServer(cutoffKey));
+        const legacySignature=savedSignature;
+        const signatureVersions=new Map();
+        const orderedLocalRecords=[...localRecords].sort((a,b)=>
+         String(a.inspectionDate||a.date||'').localeCompare(String(b.inspectionDate||b.date||''))
+        );
+        for(const localRecord of orderedLocalRecords){
+         const recordDate=String(localRecord.inspectionDate||localRecord.date||'').slice(0,10);
+         if(!recordDate||recordDate<cutoffKey||existingDates.has(recordDate))continue;
+         // 서버에 이미 존재하는 날짜는 건너뛰어 오래된 기기 캐시가 최신 서버 기록을 덮지 않게 합니다.
+         const signature=localRecord.driverSignature||legacySignature;
+         if(!signature)continue;
+         let signatureVersion=signatureVersions.get(signature);
+         if(!signatureVersion){
+          signatureVersion=await saveDailyInspectionSignatureToServer(signature);
+          signatureVersions.set(signature,signatureVersion);
+         }
+         await saveDailyInspectionRecordToServer(authUser.id,recordDate,localRecord,signatureVersion.signature_id);
+         existingDates.add(recordDate);
+        }
+       }
+       markDailyInspectionLegacyMigrationComplete(userId);
+       legacySyncDoneRef.current=true;
+      })().finally(()=>{
+       legacySyncPromiseRef.current=null;
+      });
      }
-     legacySyncDoneRef.current=true;
-     const [migrationYear,migrationMonth]=String(selectedMonth||date).split('-');
-     if(migrationYear&&migrationMonth){
-      const migratedMonth=await listDailyInspectionRecordsFromServer(migrationYear,migrationMonth);
-      setMonthRecords(migratedMonth);
-     }
+     await legacySyncPromiseRef.current;
     }
     latest=await readDailyInspectionRecordFromServer(date);
     const cloudSignature=await readLatestDailyInspectionSignatureFromServer();
@@ -669,27 +680,14 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
   const next=new Date(year,month-1+delta,1);
   setSelectedMonth(`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,'0')}`);
  };
- const handlePrint=async()=>{
+ const handlePrint=()=>{
   try{
    const [year,month]=selectedMonth.split('-');
-   // PDF 생성 직전에 서버를 다시 조회해 저장 직후의 최신 불량·조치 내용을 반영합니다.
-   let records=[];
-   if(authUser?.id){
-    try{
-     records=await listDailyInspectionRecordsFromServer(year,month);
-     setMonthRecords(records);
-    }catch(serverError){
-     console.warn('[DailyInspection] PDF 생성 전 서버 월별 기록 조회 실패. 기기 기록을 사용합니다.',serverError);
-     records=listDailyInspectionRecords(userId,year,month);
-    }
-   }else{
-    records=listDailyInspectionRecords(userId,year,month);
-   }
-
-   // 서버 응답이 저장 직전 상태였거나 오프라인 대기 중이면 기기 최신본으로 보완합니다.
+   // 월별 서버 기록은 화면 진입·월 변경 시 이미 조회하므로 버튼을 누를 때 중복 요청하지 않습니다.
+   // 기기 기록도 합쳐 오프라인 대기본과 방금 저장한 최신본을 우선 반영합니다.
    const localRecords=listDailyInspectionRecords(userId,year,month);
    const recordsByDate=new Map();
-   [...records,...localRecords].forEach(item=>{
+   [...monthRecords,...localRecords].forEach(item=>{
     const itemDate=String(item.inspectionDate||item.date||'').slice(0,10);
     if(!itemDate||itemDate.slice(0,7)!==selectedMonth)return;
     const previous=recordsByDate.get(itemDate);
