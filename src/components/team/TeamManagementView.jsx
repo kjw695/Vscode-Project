@@ -169,6 +169,8 @@ useEffect(() => {
         return () => window.clearInterval(timer);
     }, [currentUser]);
 
+    // 생성 버튼을 임시 비활성화한 동안 의도된 미사용 핸들러입니다.
+    // eslint-disable-next-line no-unused-vars
     const handleCreateTeam = async () => {
         if (!teamNameInput.trim()) {
             alert("팀(벤더) 이름을 입력해주세요.");
