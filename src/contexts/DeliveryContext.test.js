@@ -286,6 +286,7 @@ describe('DeliveryContext account switching', () => {
 });
 
 
+
 describe('DeliveryContext realtime DELETE events', () => {
     beforeEach(() => {
         localStorage.clear();
@@ -298,7 +299,7 @@ describe('DeliveryContext realtime DELETE events', () => {
         supabase.rpc.mockResolvedValue({ data: null, error: null });
     });
 
-    test('subscribes to DELETE without a user filter and removes the matching local row by primary key', async () => {
+    test('keeps DELETE events scoped to the signed-in user and removes the row by primary key', async () => {
         supabase.from.mockImplementation(() => ({
             select: () => ({
                 eq: () => ({
@@ -310,10 +311,14 @@ describe('DeliveryContext realtime DELETE events', () => {
             }),
         }));
 
-        const registrations = [];
+        let realtimeCallback;
+        let realtimeConfig;
         const channel = {
             on: jest.fn((type, config, callback) => {
-                registrations.push({ type, config, callback });
+                if (type === 'postgres_changes') {
+                    realtimeConfig = config;
+                    realtimeCallback = callback;
+                }
                 return channel;
             }),
             subscribe: jest.fn().mockReturnThis(),
@@ -331,30 +336,15 @@ describe('DeliveryContext realtime DELETE events', () => {
             expect(screen.getByTestId('entry-ids')).toHaveTextContent('101');
         });
 
-        const insertSubscription = registrations.find(({ config }) => config.event === 'INSERT');
-        const updateSubscription = registrations.find(({ config }) => config.event === 'UPDATE');
-        const deleteSubscription = registrations.find(({ config }) => config.event === 'DELETE');
-
-        expect(insertSubscription.config).toEqual({
-            event: 'INSERT',
+        expect(realtimeConfig).toEqual({
+            event: '*',
             schema: 'public',
             table: 'entries',
             filter: 'user_id=eq.account-a',
-        });
-        expect(updateSubscription.config).toEqual({
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'entries',
-            filter: 'user_id=eq.account-a',
-        });
-        expect(deleteSubscription.config).toEqual({
-            event: 'DELETE',
-            schema: 'public',
-            table: 'entries',
         });
 
         act(() => {
-            deleteSubscription.callback({
+            realtimeCallback({
                 eventType: 'DELETE',
                 old: { id: 101 },
             });
