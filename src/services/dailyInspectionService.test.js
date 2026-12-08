@@ -11,7 +11,9 @@ import {
     clearPendingDailyInspectionProfileIdentity,
     readDailyInspectionRecord,
     saveDailyInspectionRecord,
-    clearDailyInspectionLocalRecords
+    clearDailyInspectionLocalRecords,
+    isDailyInspectionLegacyMigrationComplete,
+    markDailyInspectionLegacyMigrationComplete
 } from './dailyInspectionService';
 
 describe('dailyInspectionService offline persistence', () => {
@@ -29,6 +31,17 @@ describe('dailyInspectionService offline persistence', () => {
 
     beforeEach(() => {
         localStorage.clear();
+    });
+
+
+    test('persists legacy migration completion per account and clears it with account data', () => {
+        expect(isDailyInspectionLegacyMigrationComplete(userId)).toBe(false);
+        expect(markDailyInspectionLegacyMigrationComplete(userId)).toBe(true);
+        expect(isDailyInspectionLegacyMigrationComplete(userId)).toBe(true);
+        expect(isDailyInspectionLegacyMigrationComplete('another-user')).toBe(false);
+
+        expect(clearDailyInspectionLocalRecords(userId)).toBe(1);
+        expect(isDailyInspectionLegacyMigrationComplete(userId)).toBe(false);
     });
 
     test('keeps driver name and vehicle number cached per account while offline', () => {
