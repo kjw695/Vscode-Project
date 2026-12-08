@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Save, Plus, ChevronDown, ChevronUp, Check, Calculator, ChevronLeft, ChevronRight, X, Loader2, Camera } from 'lucide-react';
+import { Save, Plus, ChevronUp, Check, Calculator, ChevronLeft, ChevronRight } from 'lucide-react';
 import CalculatorPage from './CalculatorPage'; 
-import { useNavigate } from 'react-router-dom';
 import InstallmentPage from './InstallmentPage';
 import { useDelivery } from './contexts/DeliveryContext';
 import InstallmentManagePage from './InstallmentManagePage';
@@ -185,14 +184,12 @@ const DataEntryForm = ({
     onDraftActivity = () => {},
     unitPriceSettingsRevision = 0
 }) => {
-    const navigate = useNavigate();
 
-    const { saveEntry, saveInstallmentEntriesBatch, deleteEntry, deleteInstallmentEntries } = useDelivery();
+    const { saveInstallmentEntriesBatch, deleteInstallmentEntries } = useDelivery();
     const { keyboardVisible, keyboardOverlap } = useKeyboardInset();
     const [selectedExtraKeys, setSelectedExtraKeys] = useState([]);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [selectedItemPrices, setSelectedItemPrices] = useState({});
-    const [openDropdownKey, setOpenDropdownKey] = useState(null);
     const [currentRound, setCurrentRound] = useState(null);
     const [viewMode, setViewMode] = useState('form'); 
     const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -630,7 +627,6 @@ else {
 
         setFormType(type);
         setIsMenuOpen(false); 
-        setOpenDropdownKey(null);
 
         // ✨ 2초 안에 다시 원래 탭으로 돌아오면 기존에 예약된 삭제 타이머를 즉시 취소합니다.
         if (resetTimeoutRef.current) {
@@ -807,7 +803,6 @@ if (viewMode === 'installment') return (
         <form
             onSubmit={onFormSubmit}
             className={`w-full h-full flex flex-col pb-20 font-sans overflow-y-auto ${isDarkMode ? 'bg-gray-800' : 'bg-slate-50'}`}
-            onClick={() => setOpenDropdownKey(null)}
             onClickCapture={onDraftActivity}
             onChangeCapture={onDraftActivity}
             onFocusCapture={onDraftActivity}

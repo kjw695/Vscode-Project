@@ -3,7 +3,7 @@
 //사장님(App.js): 손님 응대(화면 표시)만 함.
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { ArrowUp, ArrowDown, Home, BarChart2, List, MoreHorizontal, FileText } from 'lucide-react';
+import { Home, BarChart2, List, MoreHorizontal, FileText } from 'lucide-react';
 import { Preferences } from '@capacitor/preferences';
 import { showToast } from './utils/toast';
 import { triggerHaptic } from './utils/haptics';
@@ -239,8 +239,6 @@ useEffect(() => {
     const [goalAmount, setGoalAmount] = useState(7000000);
     const [selectedInsurance, setSelectedInsurance] = useState(null);
     const [selectedItemsForAverage, setSelectedItemsForAverage] = useState(['배송', '반품']);
-    const [isEditingGoal, setIsEditingGoal] = useState(false);
-    const [newGoalAmountInput, setNewGoalAmountInput] = useState('');
 
     const { isAuthLoading } = useAuth();
     const isAuthReady = !isAuthLoading;
@@ -456,8 +454,6 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     });
 
     // --- 정렬 및 필터 ---
-    const [sortColumn, setSortColumn] = useState('date');
-    const [sortDirection, setSortDirection] = useState('desc');
     const [currentCalendarDate, setCurrentCalendarDate] = useState(new Date());
     const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
     const [isDayOffModalOpen, setIsDayOffModalOpen] = useState(false); // ✨ 휴무 모달 상태 추가
@@ -1023,15 +1019,6 @@ useEffect(() => {
         setStatisticsView
     });
 
-    const handleSaveGoal = () => {
-        const newGoal = parseInt(newGoalAmountInput);
-        if (!isNaN(newGoal) && newGoal > 0) {
-            setGoalAmount(newGoal);
-            setIsEditingGoal(false);
-            saveSettingsToLocal({ goalAmount: newGoal });
-        } else { showMessage("올바른 금액을 숫자로 입력해주세요."); }
-    };
-
     // src/App.js 내부 handleSubmit 함수 수정 제안
     const handleSubmit = async (e, round, customItems = []) => {
         e.preventDefault();
@@ -1301,15 +1288,6 @@ useEffect(() => {
         ? getSelectedVolume(monthlyProfit, selectedItemsForAverage) / Number(monthlyProfit.totalWorkingDays)
         : 0;
 
-    const renderComparison = (currentValue, previousValue, isCurrency = false) => {
-        if ((previousValue || 0) === 0 && (currentValue || 0) === 0) return <span className="text-gray-500">-</span>;
-        if ((previousValue || 0) === 0) return <span className="text-red-500 flex items-center text-xs sm:text-sm">{currentValue.toLocaleString()} {isCurrency ? '원' : ''} <ArrowUp size={14} className="ml-1" /></span>;
-        const diff = currentValue - previousValue;
-        const colorClass = diff > 0 ? 'text-red-500' : (diff < 0 ? 'text-blue-500' : 'text-gray-500');
-        const arrow = diff > 0 ? <ArrowUp size={14} className="ml-1" /> : (diff < 0 ? <ArrowDown size={14} className="ml-1" /> : null);
-        return <span className={`${colorClass} flex items-center text-xs sm:text-sm`}>{Math.abs(diff).toLocaleString()} {isCurrency ? '원' : ''} {arrow}</span>;
-    };
-
     const finalFilteredEntries = useMemo(() => {
         const filtered = entries.filter(entry => {
             // ✨ 하드코딩 완전 삭제! 단일 계산기 사용
@@ -1323,7 +1301,7 @@ useEffect(() => {
             return entry.date >= filters.startDate && entry.date <= filters.endDate;
         });
         return filtered.sort((a, b) => new Date(b.date) - new Date(a.date));
-    }, [entries, filters, sortColumn, sortDirection, itemLabels]);
+    }, [entries, filters, itemLabels]);
 
     const handleSaveFavoritePrices = async () => {
         const pricesArray = adminFavoritePricesInput.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
