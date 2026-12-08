@@ -5,6 +5,30 @@ const getSavedDriverIdentityKey = (userId) => `${getDailyInspectionStoragePrefix
 export const getDailyInspectionStoragePrefix = (userId) => `${STORAGE_PREFIX}${getOwnerKey(userId)}:`;
 export const getDailyInspectionStorageKey = (userId, date) => `${getDailyInspectionStoragePrefix(userId)}${String(date || '').slice(0, 10)}`;
 
+const getLegacyMigrationCompleteKey = (userId) =>
+    `${getDailyInspectionStoragePrefix(userId)}legacy-server-migration-done`;
+
+export const isDailyInspectionLegacyMigrationComplete = (userId) => {
+    if (!userId) return false;
+    try {
+        return localStorage.getItem(getLegacyMigrationCompleteKey(userId)) === '1';
+    } catch (error) {
+        console.warn('[DailyInspection] 구기록 이관 상태를 읽지 못했습니다.', error);
+        return false;
+    }
+};
+
+export const markDailyInspectionLegacyMigrationComplete = (userId) => {
+    if (!userId) return false;
+    try {
+        localStorage.setItem(getLegacyMigrationCompleteKey(userId), '1');
+        return true;
+    } catch (error) {
+        console.warn('[DailyInspection] 구기록 이관 상태를 기기에 저장하지 못했습니다.', error);
+        return false;
+    }
+};
+
 const getLocalSignatureStorageKey = (userId, signatureRef) =>
     `${getDailyInspectionStoragePrefix(userId)}signature:${signatureRef}`;
 
