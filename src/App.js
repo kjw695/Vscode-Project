@@ -8,29 +8,12 @@ import { Preferences } from '@capacitor/preferences';
 import { showToast } from './utils/toast';
 import { triggerHaptic } from './utils/haptics';
 import MessageModal from './components/common/MessageModal';
-const StatsDisplay = lazy(() => import('./StatsDisplay'));
-const StatisticsComparePage = lazy(() => import('./components/statistics/StatisticsComparePage'));
 import FilterModal from './components/DataScreen/FilterModal';
-const EntriesList = lazy(() => import('./components/DataScreen/EntriesList'));
-const DataEntryForm = lazy(() => import('./DataEntryForm'));
-const PrivacyPolicy = lazy(() => import('./components/more/PrivacyPolicy'));
-const OpenSourceLicenses = lazy(() => import('./components/more/OpenSourceLicenses'));
-const CalculatorPage = lazy(() => import('./CalculatorPage'));
 import { BrowserRouter as Router, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
-const MoreView = lazy(() => import('./components/more/MoreView'));
-const AccountView = lazy(() => import('./components/more/AccountView'));
-const UnitPriceView = lazy(() => import('./components/more/UnitPriceView'));
-const PeriodView = lazy(() => import('./components/more/PeriodView'));
-const DataSettingsView = lazy(() => import('./components/more/DataSettingsView'));
-const UserGuideView = lazy(() => import('./components/more/UserGuideView'));
-const LegalInfoView = lazy(() => import('./components/more/LegalInfoView'));
-const ContactView = lazy(() => import('./components/more/ContactView'));
 import { useProfitCalculations } from './hooks/useProfitCalculations';
-const ExpenseSettingsView = lazy(() => import('./components/more/ExpenseSettingsView'));
 import useAppBackButton from './hooks/useAppBackButton';
 import useKeyboardInset from './hooks/useKeyboardInset';
 import SystemThemeManager from './components/common/SystemThemeManager';
-const GoalSettingsView = lazy(() => import('./components/more/GoalSettingsView'));
 import { useDelivery } from './contexts/DeliveryContext';
 import { useMigrationOnLogin } from './hooks/useMigrationOnLogin';
 import { exportDataAsCsv, parseCsvData } from './utils/dataHandlers'; 
@@ -41,7 +24,6 @@ import {
     getStandaloneDayOffDates,
     normalizeDayOffDate,
 } from './utils/dayOffDetection';
-const InstallmentPage = lazy(() => import('./InstallmentPage')); // 할부 화면은 필요할 때 불러옵니다.
 // [추가] 로고 이미지 (경로는 실제 로고 경로에 맞게 조정 필요, 없으면 텍스트만 표시됨)
 import logoImage from './logo.png'; 
 import AdBanner from './AdBanner';
@@ -51,29 +33,22 @@ import LoadingOverlay from './components/common/LoadingOverlay';
 import { useAdReward } from './hooks/useAdReward';
 //검색기능
 import { Search as SearchIcon } from 'lucide-react'; // Search 이름 중복 방지
-const SearchView = lazy(() => import('./components/SearchView'));
-const InsuranceView = lazy(() => import('./components/more/InsuranceView'));
 // ✨ 앱 업데이트 자동 확인을 위한 플러그인 3개 추가!
 import { AppUpdate } from '@capawesome/capacitor-app-update';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import BluecoinsDailySummaryPreview from './components/BluecoinsDailySummaryPreview';
-const DailyInspectionView = lazy(() => import('./components/dailyInspection/DailyInspectionView'));
 import { getDailyInspectionStoragePrefix, readDailyInspectionRecord } from './services/dailyInspectionService';
 import { readDailyInspectionRecordFromServer } from './services/dailyInspectionCloudService';
 import { syncPendingDailyInspectionRecords } from './services/dailyInspectionSyncService';
 import { getCampReturnNumberingStoragePrefix } from './services/campReturnNumberingService';
 import { fetchCloudSettings, saveCloudSettings } from './services/settingsCloudService';
 import { applyDevDemoSeed, clearDevDemoSeed } from './utils/devDemoSeed';
-const AverageItemsView = lazy(() => import('./components/more/AverageItemsView'));
-const VolumeCalendarSettingsView = lazy(() => import('./components/more/VolumeCalendarSettingsView'));
-const HomeLayoutSettingsView = lazy(() => import('./components/more/HomeLayoutSettingsView'));
 import { normalizeVolumeCalendarGroups, createDefaultVolumeCalendarGroups, resolveVolumeCalendarDisplayMode } from './utils/volumeCalendarGroups';
 import { getSelectedVolume } from './utils/volumeAverage';
 import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout, resolveHomeSummaryLayout } from './utils/homeSummaryLayout';
 import { createDefaultExpenseConfig, createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
-const CampReturnNumberingView = lazy(() => import('./components/more/CampReturnNumberingView'));
 import { getAvailableGuestEntries, deleteAvailableGuestEntries, isGuestLedgerImportCardHidden } from './utils/guestLedgerImport';
 import {
     getUnclassifiedLegacyData,
@@ -92,10 +67,37 @@ import {
 //로그인
 import { useAuth } from './contexts/AuthContext';
 import { getAppSettingsStorageKey } from './utils/accountDataStorage';
-//팀관리
+
+const StatsDisplay = lazy(() => import('./StatsDisplay'));
+const StatisticsComparePage = lazy(() => import('./components/statistics/StatisticsComparePage'));
+const EntriesList = lazy(() => import('./components/DataScreen/EntriesList'));
+const DataEntryForm = lazy(() => import('./DataEntryForm'));
+const PrivacyPolicy = lazy(() => import('./components/more/PrivacyPolicy'));
+const OpenSourceLicenses = lazy(() => import('./components/more/OpenSourceLicenses'));
+const CalculatorPage = lazy(() => import('./CalculatorPage'));
+const MoreView = lazy(() => import('./components/more/MoreView'));
+const AccountView = lazy(() => import('./components/more/AccountView'));
+const UnitPriceView = lazy(() => import('./components/more/UnitPriceView'));
+const PeriodView = lazy(() => import('./components/more/PeriodView'));
+const DataSettingsView = lazy(() => import('./components/more/DataSettingsView'));
+const UserGuideView = lazy(() => import('./components/more/UserGuideView'));
+const LegalInfoView = lazy(() => import('./components/more/LegalInfoView'));
+const ContactView = lazy(() => import('./components/more/ContactView'));
+const ExpenseSettingsView = lazy(() => import('./components/more/ExpenseSettingsView'));
+const GoalSettingsView = lazy(() => import('./components/more/GoalSettingsView'));
+const SearchView = lazy(() => import('./components/SearchView'));
+const InsuranceView = lazy(() => import('./components/more/InsuranceView'));
+const InstallmentPage = lazy(() => import('./InstallmentPage')); // 할부 화면은 필요할 때 불러옵니다.
+const DailyInspectionView = lazy(() => import('./components/dailyInspection/DailyInspectionView'));
+const AverageItemsView = lazy(() => import('./components/more/AverageItemsView'));
+const VolumeCalendarSettingsView = lazy(() => import('./components/more/VolumeCalendarSettingsView'));
+const HomeLayoutSettingsView = lazy(() => import('./components/more/HomeLayoutSettingsView'));
+const CampReturnNumberingView = lazy(() => import('./components/more/CampReturnNumberingView'));
 const TeamManagementView = lazy(() => import('./components/team/TeamManagementView'));
-//관리자페이지
 const Main = lazy(() => import('./admin/Main'));
+
+//팀관리
+//관리자페이지
 
 console.log("▶️ DayOffModal의 타입:", typeof DayOffModal);
 console.log("▶️ DayOffModal의 실제 값:", DayOffModal);
