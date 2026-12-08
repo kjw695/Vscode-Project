@@ -426,7 +426,7 @@ export const printDailyInspectionMonth = (records, year, month) => {
                 });
                 await Promise.all(Array.from(imagesBySource.values()).map(async (group) => {
                     const firstImage = group[0];
-                    await waitForImage(firstImage);
+                    await Promise.all(group.map(waitForImage));
                     await cropSignatureImage(firstImage);
                     const croppedSource = firstImage.src;
                     await Promise.all(group.slice(1).map(async (image) => {
