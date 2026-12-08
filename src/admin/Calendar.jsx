@@ -534,7 +534,6 @@ export default function Calendar({ onBack }) {
     });
 
     const selectedAssignments = selectedRecord && Array.isArray(selectedRecord.subs) ? selectedRecord.subs : [];
-    const selectedAssignmentNames = selectedAssignments.map(function (assignment) { return assignment.targetBaseName || assignment.routeName || assignment.subName; }).filter(Boolean);
 
     const handleMonthChange = function (offset) {
         const nextDate = new Date(year, currentDate.getMonth() + offset, 1);
@@ -1082,7 +1081,6 @@ export default function Calendar({ onBack }) {
                     ? ((info.assignment && info.assignment.targetBaseName) || '백업')
                     : '근무';
         const title = info.status === 'off' ? '누르면 근무로 변경' : '누르면 휴무 지정';
-        const isBackupEmployee = !routes.some(function (route) { return String(route.assigned_emp_id) === String(employee.id); });
         const colorClass = info.status === 'off'
             ? 'border-rose-200 bg-rose-50 text-rose-700'
             : info.status === 'backup'
