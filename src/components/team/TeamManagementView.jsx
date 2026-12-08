@@ -600,7 +600,7 @@ const handleCopyCode = async (code) => {
                             <div className={`p-5 rounded-2xl border ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
                                 <div className="flex items-center space-x-2 mb-3">
                                     <PlusCircle className="text-indigo-600" size={20} />
-                                    <h4 className="font-bold text-base">새 팀(벤더) 만들기</h4>
+                                    <h4 className="font-bold text-base">팀 만들기 준비중</h4>
                                 </div>
                                 <p className="text-xs text-gray-400 mb-4">팀을 직접 만들고 팀원들을 초대하여 휴무 조율을 시작하세요.</p>
                                 <input 
@@ -610,12 +610,14 @@ const handleCopyCode = async (code) => {
                                     onChange={(e) => setTeamNameInput(e.target.value)}
                                     className={`w-full px-3 py-2.5 rounded-xl text-xs border mb-3 ${isDarkMode ? 'bg-gray-900 border-gray-700 text-white' : 'bg-gray-50 border-gray-300'}`}
                                 />
+                                {/* 팀 생성 기능은 준비 중이므로 버튼을 임시 비활성화합니다.
                                 <button 
                                     onClick={handleCreateTeam}
                                     className="w-full py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-md"
                                 >
                                     팀 생성하기
                                 </button>
+                                */}
                             </div>
 
                         </div>
