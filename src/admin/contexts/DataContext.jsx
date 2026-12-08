@@ -4,7 +4,6 @@ import React, {
     useCallback,
     useContext,
     useEffect,
-    useMemo,
     useRef,
     useState
 } from 'react';
@@ -583,11 +582,11 @@ export function DataProvider({ children }) {
         return assigned.length > 0 ? assigned.map((route) => route.name).join(', ') : '미지정';
     }, [routes]);
 
-    const hasLegacyLocalData = useMemo(() => {
-        const legacy = readLegacyAdminData();
-        return legacy.regions.length > 0 || legacy.teams.length > 0 ||
-            legacy.employees.length > 0 || legacy.routes.length > 0;
-    }, [syncStatus]);
+    const legacyLocalData = readLegacyAdminData();
+    const hasLegacyLocalData = legacyLocalData.regions.length > 0 ||
+        legacyLocalData.teams.length > 0 ||
+        legacyLocalData.employees.length > 0 ||
+        legacyLocalData.routes.length > 0;
 
     const value = {
         teams,

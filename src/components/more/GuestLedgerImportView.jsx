@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
     ArrowLeft,
     Check,
@@ -75,9 +75,9 @@ function GuestLedgerImportView({ userId, userEmail, isDarkMode, onBack }) {
         setPeriodSettings(readAccountPeriodSettings(userId));
     }, [userId]);
 
-    const refreshGuestEntries = () => {
+    const refreshGuestEntries = useCallback(() => {
         setGuestEntries(getAvailableGuestEntries(userId));
-    };
+    }, [userId]);
 
     useEffect(() => {
         refreshGuestEntries();
@@ -86,7 +86,7 @@ function GuestLedgerImportView({ userId, userEmail, isDarkMode, onBack }) {
         if (now.getDate() > periodSettings.endDay) {
             setCurrentCalendarDate(new Date(now.getFullYear(), now.getMonth() + 1, 1));
         }
-    }, [userId, periodSettings.endDay]);
+    }, [refreshGuestEntries, periodSettings.endDay]);
 
     const selectedIds = useMemo(() => new Set(selectedEntryIds.map(String)), [selectedEntryIds]);
 

@@ -363,6 +363,7 @@ useEffect(() => {
     const markEntryDraftActive = useCallback(() => {
         entryDraftActiveRef.current = true;
     }, []);
+    const isEntryDraftActive = useCallback(() => entryDraftActiveRef.current, []);
     const releaseEntryDraft = useCallback(() => {
         entryDraftActiveRef.current = false;
         window.dispatchEvent(new Event('deliverytracker:settings-refresh'));
@@ -498,6 +499,12 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
     const [selectedMainTab, setSelectedMainTab] = useState('home');
     const [activeContentTab, setActiveContentTab] = useState('bluecoinsDailySummary');
     const [homeVisitKey, setHomeVisitKey] = useState(0);
+
+    // 계정 설정 동기화 효과는 재실행하지 않고도 최신 탭·항목 설정을 읽습니다.
+    const activeContentTabRef = useRef(activeContentTab);
+    activeContentTabRef.current = activeContentTab;
+    const incomeConfigRef = useRef(incomeConfig);
+    incomeConfigRef.current = incomeConfig;
 
     useEffect(() => {
         if (selectedMainTab !== 'home' || activeContentTab !== 'bluecoinsDailySummary') {
@@ -743,7 +750,7 @@ useEffect(() => {
             if (hasCloudIncomeConfig) {
                 const localIncomeConfig = Array.isArray(localSettings.incomeConfig)
                     ? localSettings.incomeConfig
-                    : incomeConfig;
+                    : incomeConfigRef.current;
                 const cloudItemsByKey = new Map(
                     cloudSettings.incomeConfig
                         .filter(item => item?.key)
@@ -789,7 +796,7 @@ useEffect(() => {
             console.error('계정별 설정 로드 실패:', error);
         }
 
-        if (!user?.id || activeContentTab === 'dailyInspection') return undefined;
+        if (!user?.id || activeContentTabRef.current === 'dailyInspection') return undefined;
 
         const pendingSyncKey = `delivery_settings_pending_sync_${user.id}`;
 
@@ -986,12 +993,23 @@ useEffect(() => {
         saveAndApplyTheme();
     }, [isDarkMode]);
 
+    const resetForm = useCallback(() => {
+        setUnitPrice(favoriteUnitPrices.length === 1 ? favoriteUnitPrices[0].toString() : '');
+        setFormData({});
+        setFormType('income');
+        releaseEntryDraft();
+    }, [favoriteUnitPrices, releaseEntryDraft]);
+
+    const handleInputChange = useCallback((key, value) => {
+        setFormData(prev => ({ ...prev, [key]: value }));
+    }, []);
+
     useEffect(() => {
         if (selectedMainTab !== 'data' && entryToEdit) {
             setEntryToEdit(null);
             resetForm();
         }
-    }, [selectedMainTab, entryToEdit]);
+    }, [selectedMainTab, entryToEdit, resetForm]);
 
     // 탭 이동·로그인 상태 전환 시 광고 비노출 화면(홈/데이터/통계)에서는 Android/iOS 모두 배너를 확실히 숨깁니다.
     useEffect(() => {
@@ -1006,18 +1024,6 @@ useEffect(() => {
         const timerId = window.setTimeout(hideBannerNow, 400);
         return () => window.clearTimeout(timerId);
     }, [selectedMainTab, activeContentTab, isDailyInspectionPreviewOpen, isLoggedIn, isTopBannerVisible]);
-
-    const resetForm = () => {
-        
-        setUnitPrice(favoriteUnitPrices.length === 1 ? favoriteUnitPrices[0].toString() : '');
-        setFormData({});
-        setFormType('income');
-        releaseEntryDraft();
-    };
-
-    const handleInputChange = (key, value) => {
-        setFormData(prev => ({ ...prev, [key]: value }));
-    };
 
     const showMessage = (msg) => setModalState({ isOpen: true, content: msg, type: 'info', onConfirm: null });
     const showConfirmation = (msg, onConfirmAction) => setModalState({ isOpen: true, content: msg, type: 'confirm', onConfirm: onConfirmAction });
@@ -2431,6 +2437,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
     favoriteUnitPrices={isNewCustomerPriceSetup ? [] : favoriteUnitPrices}
     unitPriceSettingsRevision={unitPriceSettingsRevision}
     onDraftActivity={markEntryDraftActive}
+    isDraftActive={isEntryDraftActive}
     isNewCustomerPriceSetup={isNewCustomerPriceSetup}
     onOpenUnitPriceSettings={() => {
         setReturnToDataEntryAfterUnitPrice(true);

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
     AlertTriangle,
     ArrowLeft,
@@ -178,16 +178,16 @@ export default function UserGuidePhoneMockup({
     };
     const activeTab = activeBottomTabMap[pageId] || 'home';
 
-    const findActivePinTarget = (pin) => {
+    const findActivePinTarget = useCallback((pin) => {
         if (!screenRef.current || !pin) return null;
         return (
             screenRef.current.querySelector(`[data-guide-pin="${pin}"]`) ||
             screenRef.current.querySelector(`[data-guide-pin-badge="${pin}"]`)
         );
-    };
+    }, []);
 
     // 현재 선택된 번호 핀이 미리보기 폰 화면 위/아래 밖에 있는지 계산해 표시합니다.
-    const updatePinOffscreenState = () => {
+    const updatePinOffscreenState = useCallback(() => {
         const container = screenRef.current;
         if (!container || !activePin) {
             setPinScrollDirection(null);
@@ -207,9 +207,9 @@ export default function UserGuidePhoneMockup({
         } else {
             setPinScrollDirection(null);
         }
-    };
+    }, [activePin, findActivePinTarget]);
 
-    const scrollActivePinIntoView = () => {
+    const scrollActivePinIntoView = useCallback(() => {
         const container = screenRef.current;
         if (!container || !activePin) return;
         const target = findActivePinTarget(activePin);
@@ -230,7 +230,7 @@ export default function UserGuidePhoneMockup({
         } else {
             container.scrollTop = Math.max(0, desiredTop);
         }
-    };
+    }, [activePin, scale, findActivePinTarget]);
 
     useEffect(() => {
         if (!activePin) {
@@ -242,7 +242,7 @@ export default function UserGuidePhoneMockup({
             updatePinOffscreenState();
         }, 70);
         return () => clearTimeout(timerId);
-    }, [activePin, pageId, expanded, compareViewMode, searchSubView, inspectionSubView, accountSubView]);
+    }, [activePin, pageId, expanded, compareViewMode, searchSubView, inspectionSubView, accountSubView, scrollActivePinIntoView, updatePinOffscreenState]);
 
     const pinButton = (num, color = 'blue') => (
         <button

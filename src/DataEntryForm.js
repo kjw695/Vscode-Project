@@ -182,6 +182,7 @@ const DataEntryForm = ({
     entries,
     onGoToExpenseSettings,
     onDraftActivity = () => {},
+    isDraftActive = null,
     unitPriceSettingsRevision = 0
 }) => {
 
@@ -205,6 +206,8 @@ const DataEntryForm = ({
     const touchEndX = useRef(null);
     const resetTimeoutRef = useRef(null);
     const lastUnitPriceSettingsRevisionRef = useRef(unitPriceSettingsRevision);
+    const resetConfigRef = useRef({ favoriteUnitPrices, incomeConfig, expenseConfig });
+    resetConfigRef.current = { favoriteUnitPrices, incomeConfig, expenseConfig };
     const minSwipeDistance = 120;
 
     // ✨ 방어 로직: 탭 이동 후 2초가 되기 전에 입력을 시작(formData 변경)하면 데이터 삭제를 취소합니다.
@@ -284,23 +287,40 @@ const DataEntryForm = ({
     // [초기화] 값이 없으면 ''(빈칸)으로 설정
     useEffect(() => {
         if (!entryToEdit) {
-            setUnitPrice(favoriteUnitPrices?.length === 1 ? favoriteUnitPrices[0].toString() : '');
+            const resetConfig = resetConfigRef.current;
+            setUnitPrice(
+                resetConfig.favoriteUnitPrices?.length === 1
+                    ? resetConfig.favoriteUnitPrices[0].toString()
+                    : ''
+            );
             setFormType('income');
             setTimeout(() => {
-                if (handleInputChange) {
-                    const allConfigItems = [...(incomeConfig||[]), ...(expenseConfig||[])];
-                    allConfigItems.forEach(item => handleInputChange(item.key, ''));
-                }
+                const allConfigItems = [
+                    ...(resetConfigRef.current.incomeConfig || []),
+                    ...(resetConfigRef.current.expenseConfig || [])
+                ];
+                setFormData(previous => {
+                    const next = { ...previous };
+                    allConfigItems.forEach(item => {
+                        next[item.key] = '';
+                    });
+                    return next;
+                });
             }, 0);
         }
-    }, [entryToEdit]);
+    }, [entryToEdit, setFormData, setFormType, setUnitPrice]);
 
-    // ✨ [추가] 공통 단가가 딱 1개만 있으면 자동으로 선택 (2개 이상이면 무시)
+    // 공통 즐겨찾기 단가가 하나뿐일 때 자동 선택하되, 사용자가 입력 중이면 덮어쓰지 않습니다.
     useEffect(() => {
-        if (!entryToEdit && favoriteUnitPrices && favoriteUnitPrices.length === 1) {
+        if (
+            !entryToEdit &&
+            !isDraftActive?.() &&
+            Array.isArray(favoriteUnitPrices) &&
+            favoriteUnitPrices.length === 1
+        ) {
             setUnitPrice(favoriteUnitPrices[0].toString());
         }
-    }, [favoriteUnitPrices, entryToEdit, setUnitPrice]);
+    }, [favoriteUnitPrices, entryToEdit, setUnitPrice, isDraftActive]);
 
     useEffect(() => {
         const handleAndroidBack = () => setViewMode('form');

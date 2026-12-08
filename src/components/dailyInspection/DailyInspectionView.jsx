@@ -279,7 +279,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
   // 새 날짜 또는 계정의 화면을 열 때만 입력 보호 상태를 초기화합니다.
   formTouchedRef.current=false;
   refreshRequestIdRef.current+=1;
-  refreshRecords();
+  refreshRecordsRef.current?.();
   setSaveError('');setSaveNotice('');
  },[userId,date,authUser?.id]);
  useEffect(()=>{
@@ -326,7 +326,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
    if(minuteWheelRef.current)minuteWheelRef.current.scrollTop=minuteIndex*WHEEL_ROW_HEIGHT;
   });
   return ()=>window.cancelAnimationFrame(frame);
- },[isReminderSettingsOpen]);
+ },[isReminderSettingsOpen,reminderPeriod,reminderHour,reminderMinute]);
  useEffect(()=>{
   if(!selectedMonth)return;
   let active=true;

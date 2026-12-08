@@ -441,7 +441,8 @@ export default function Calendar({ onBack }) {
         selectedTeam,
         weekStartKey,
         scheduleKey,
-        savedRecord?.version
+        savedRecord?.version,
+        weekDates
     ]);
 
     const activeTeamEmployees = useMemo(function () {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ChevronLeft, Calendar, CreditCard, Tag, FileText, ChevronRight, ChevronUp, ChevronDown, CheckSquare } from 'lucide-react';
 
 
@@ -159,7 +159,7 @@ const [memo, setMemo] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     // ✨ 날짜 계산 로직 업그레이드 (n개월 동안 해당 요일이 몇 번 있는지 색출!)
-    const calculateDates = (startStr, durationMonths) => {
+    const calculateDates = useCallback((startStr, durationMonths) => {
         const dates = [];
         const start = new Date(startStr);
 
@@ -200,13 +200,13 @@ const [memo, setMemo] = useState('');
             }
         }
         return dates;
-    };
+    }, [isCustomDays, selectedDays]);
 
     const previewDates = useMemo(() => {
         const duration = Number(months);
         if (!startDate || !Number.isInteger(duration) || duration < 1 || duration > 120) return [];
         return calculateDates(startDate, duration);
-    }, [startDate, months, isCustomDays, selectedDays]);
+    }, [startDate, months, calculateDates]);
 
     const totalAmount = useMemo(() => {
         if (isCustomDays) return (Number(monthlyAmount) || 0) * previewDates.length;
