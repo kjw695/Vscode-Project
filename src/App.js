@@ -232,9 +232,12 @@ useEffect(() => {
 
     // 빠르게 완료되는 자동 동기화는 미전송 경고를 깜빡이지 않도록 잠시 기다린 뒤 표시합니다.
     const [showPendingSyncNotice, setShowPendingSyncNotice] = useState(false);
+    const [isPendingSyncDetailsOpen, setIsPendingSyncDetailsOpen] = useState(false);
+    const [isPendingSyncRunning, setIsPendingSyncRunning] = useState(false);
     useEffect(() => {
         if (!isLoggedIn || pendingSyncCount <= 0) {
             setShowPendingSyncNotice(false);
+            setIsPendingSyncDetailsOpen(false);
             return undefined;
         }
 
@@ -544,6 +547,21 @@ const [selectedMonth, setSelectedMonth] = useState(() => {
             ? `calc(${androidWindowInsets.statusBarTop}px + var(--deliverytracker-banner-height, 50px))`
             : `${androidWindowInsets.statusBarTop}px`)
         : undefined;
+
+    // 동기화 알림은 앱 콘텐츠의 시작 위치 바로 아래에 두어 상태 표시줄·광고 배너와 겹치지 않게 합니다.
+    const pendingSyncNoticeTop = isIOS
+        ? `calc(env(safe-area-inset-top) + ${
+            selectedMainTab === 'more' || activeContentTab === 'dailyInspection'
+                ? 66
+                : selectedMainTab === 'search'
+                    ? 36
+                    : 16
+        }px)`
+        : isAndroid
+            ? `calc(${androidWindowInsets.statusBarTop}px + ${isTopBannerVisible ? 'var(--deliverytracker-banner-height, 50px)' : '0px'} + 6px)`
+            : (selectedMainTab === 'more' || selectedMainTab === 'search' || activeContentTab === 'dailyInspection'
+                ? 'calc(var(--deliverytracker-top-banner-inset, 70px) + 6px)'
+                : '31.5px');
 
 
 // 초대 링크를 열면 팀 관리 화면으로 이동하고 코드를 전달합니다.
@@ -2155,19 +2173,91 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             }}
         >
             <SystemThemeManager isDarkMode={isDarkMode} />
-{/* ✨ 로그인(연동)된 상태에서만 미전송 데이터 경고 배지가 보이도록 조건 추가 */}
+{/* 로그인 계정에 미전송 데이터가 있을 때만 작은 동기화 표시를 노출합니다. */}
 {isLoggedIn && pendingSyncCount > 0 && showPendingSyncNotice && (
-    <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-[9999]">
-        <button 
-            onClick={async () => {
-                const result = await syncPendingData();
-                showMessage(result.message);
-            }}
-            className="bg-red-500 hover:bg-red-600 text-white px-5 py-2.5 rounded-full shadow-lg font-bold text-sm flex items-center justify-center gap-2 animate-bounce active:scale-95 transition-transform whitespace-nowrap"
+    <>
+        {isPendingSyncDetailsOpen && (
+            <button
+                type="button"
+                aria-label="동기화 안내 닫기"
+                onClick={() => setIsPendingSyncDetailsOpen(false)}
+                className="fixed inset-0 z-[9997] cursor-default bg-transparent"
+            />
+        )}
+        <div
+            className="fixed right-3 z-[9998]"
+            style={{ top: pendingSyncNoticeTop }}
         >
-            ⚠️ 미전송 데이터 {pendingSyncCount}건 (터치하여 동기화)
-        </button>
-    </div>
+            <button
+                type="button"
+                aria-label={`미전송 데이터 ${pendingSyncCount}건, 동기화 안내 열기`}
+                aria-expanded={isPendingSyncDetailsOpen}
+                onClick={() => setIsPendingSyncDetailsOpen((open) => !open)}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-yellow-500 bg-yellow-400 text-base font-black leading-none text-gray-900 shadow-md transition-transform active:scale-95"
+            >
+                !
+            </button>
+
+            {isPendingSyncDetailsOpen && (
+                <div
+                    role="dialog"
+                    aria-label="데이터 동기화 안내"
+                    className={`absolute right-0 top-10 w-[min(280px,calc(100vw-24px))] rounded-2xl border p-4 shadow-xl ${
+                        isDarkMode
+                            ? 'border-gray-700 bg-gray-900 text-gray-100'
+                            : 'border-gray-200 bg-white text-gray-900'
+                    }`}
+                >
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                        <p className="text-sm font-bold">동기화 확인</p>
+                        <button
+                            type="button"
+                            aria-label="닫기"
+                            onClick={() => setIsPendingSyncDetailsOpen(false)}
+                            className={`flex h-6 w-6 items-center justify-center rounded-full text-lg leading-none ${
+                                isDarkMode ? 'text-gray-400 hover:bg-gray-800' : 'text-gray-500 hover:bg-gray-100'
+                            }`}
+                        >
+                            ×
+                        </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                            <p className="text-xs font-semibold">서버 전송 대기</p>
+                            <p className={`mt-1 text-[11px] leading-relaxed ${
+                                isDarkMode ? 'text-gray-400' : 'text-gray-500'
+                            }`}>
+                                아직 서버에 저장되지 않은 데이터가 있습니다.
+                            </p>
+                        </div>
+                        <span className="shrink-0 rounded-lg bg-yellow-400 px-2.5 py-1.5 text-sm font-black tabular-nums text-gray-900">
+                            {pendingSyncCount.toLocaleString()}건
+                        </span>
+                    </div>
+
+                    <button
+                        type="button"
+                        disabled={isPendingSyncRunning}
+                        onClick={async () => {
+                            if (isPendingSyncRunning) return;
+                            setIsPendingSyncRunning(true);
+                            try {
+                                const result = await syncPendingData();
+                                showMessage(result.message);
+                                setIsPendingSyncDetailsOpen(false);
+                            } finally {
+                                setIsPendingSyncRunning(false);
+                            }
+                        }}
+                        className="mt-4 w-full rounded-xl bg-gray-900 px-3 py-2.5 text-xs font-bold text-yellow-400 transition-colors hover:bg-gray-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-yellow-400 dark:text-gray-900 dark:hover:bg-yellow-300"
+                    >
+                        {isPendingSyncRunning ? '동기화 중...' : '지금 동기화'}
+                    </button>
+                </div>
+            )}
+        </div>
+    </>
 )}
 
           <div 
