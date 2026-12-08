@@ -415,9 +415,27 @@ export const printDailyInspectionMonth = (records, year, month) => {
             };
             const preparePrint = async () => {
                 const images = Array.from(document.querySelectorAll('.signature-cell img, .signature-detail-image, .defect-signature-image'));
-                await Promise.all(images.map(async (image) => {
-                    await waitForImage(image);
-                    await cropSignatureImage(image);
+                // One month's rows commonly reuse the same saved signature. Crop each
+                // unique source once, then reuse the cropped data URL for all matching cells.
+                const imagesBySource = new Map();
+                images.forEach((image) => {
+                    const source = image.getAttribute('src') || image.src;
+                    if (!source) return;
+                    if (!imagesBySource.has(source)) imagesBySource.set(source, []);
+                    imagesBySource.get(source).push(image);
+                });
+                await Promise.all(Array.from(imagesBySource.values()).map(async (group) => {
+                    const firstImage = group[0];
+                    await waitForImage(firstImage);
+                    await cropSignatureImage(firstImage);
+                    const croppedSource = firstImage.src;
+                    await Promise.all(group.slice(1).map(async (image) => {
+                        if (image.src !== croppedSource) {
+                            image.dataset.signatureCropped = 'true';
+                            image.src = croppedSource;
+                            await waitForImage(image);
+                        }
+                    }));
                 }));
                 printReady = true;
                 window.__dailyInspectionPrintReady = true;
