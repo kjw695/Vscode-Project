@@ -76,3 +76,25 @@
 .admin-sticky-safe-header {
   top: max(28px, calc(env(safe-area-inset-top, 0px) + 8px)) !important;
 }
+
+/* 미전송 데이터 알림: 원형 버튼은 고정하고 안의 느낌표만 좌우로 움직입니다. */
+.pending-sync-alert-mark {
+  display: inline-block;
+  animation: pending-sync-alert-mark-sway 1.1s ease-in-out infinite;
+}
+
+@keyframes pending-sync-alert-mark-sway {
+  0%, 100% {
+    transform: translateX(-2px);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pending-sync-alert-mark {
+    animation: none;
+  }
+}
+
