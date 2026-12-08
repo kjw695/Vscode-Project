@@ -90,6 +90,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
  const [correctionReason,setCorrectionReason]=useState('');
  const [currentRecord,setCurrentRecord]=useState(null);
  const [monthRecords,setMonthRecords]=useState([]);
+ const [loadedMonth,setLoadedMonth]=useState('');
  const [selectedMonth,setSelectedMonth]=useState(String(date||'').slice(0,7));
  const [isMonthPickerOpen,setIsMonthPickerOpen]=useState(false);
  const [monthPickerYear,setMonthPickerYear]=useState(Number(String(date||'').slice(0,4))||new Date().getFullYear());
@@ -341,15 +342,23 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
  useEffect(()=>{
   if(!selectedMonth)return;
   let active=true;
+  setLoadedMonth('');
   const [year,month]=selectedMonth.split('-');
   const refreshMonth=async()=>{
    try{
     if(authUser?.id){
      const records=await listDailyInspectionRecordsFromServer(year,month);
-     if(active){setMonthRecords(records);return;}
+     if(active){
+      setMonthRecords(records);
+      setLoadedMonth(selectedMonth);
+      return;
+     }
     }
    }catch(error){console.warn('[DailyInspection] 서버 월별 기록 조회 실패:',error);}
-   if(active)setMonthRecords(listDailyInspectionRecords(userId,year,month));
+   if(active){
+    setMonthRecords(listDailyInspectionRecords(userId,year,month));
+    setLoadedMonth(selectedMonth);
+   }
   };
   refreshMonth();
   return()=>{active=false;};
@@ -825,7 +834,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
     </button>
     <button type="button" onClick={()=>changeSelectedMonth(1)} aria-label="다음 달" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${dark?'bg-slate-800 text-slate-200':'bg-white text-slate-700 shadow-sm'}`}><ChevronRight size={19}/></button>
    </div>
-   <button type="button" onClick={handlePrint} disabled={!selectedMonthRecordCount} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-800 px-3 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-blue-600"><Printer size={17}/> {selectedMonth.replace('-', '년 ')}월 PDF 미리보기 · 저장/공유</button>
+   <button type="button" onClick={handlePrint} disabled={!selectedMonthRecordCount||loadedMonth!==selectedMonth} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-800 px-3 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-blue-600"><Printer size={17}/> {loadedMonth!==selectedMonth?'기록 불러오는 중...':`${selectedMonth.replace('-', '년 ')}월 PDF 미리보기 · 저장/공유`}</button>
    <p className={`mt-2 text-center text-xs leading-5 ${mutedClass}`}>선택한 월의 점검 기록 {selectedMonthRecordCount}건을 공식 서식 PDF로 저장하거나 공유합니다.</p>
   </section>
 
