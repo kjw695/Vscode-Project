@@ -2,35 +2,35 @@
 //도구(dataHandlers): 재료 손질(CSV 변환)만 함.
 //사장님(App.js): 손님 응대(화면 표시)만 함.
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Home, BarChart2, List, MoreHorizontal, FileText } from 'lucide-react';
 import { Preferences } from '@capacitor/preferences';
 import { showToast } from './utils/toast';
 import { triggerHaptic } from './utils/haptics';
 import MessageModal from './components/common/MessageModal';
-import StatsDisplay from './StatsDisplay';
-import StatisticsComparePage from './components/statistics/StatisticsComparePage';
+const StatsDisplay = lazy(() => import('./StatsDisplay'));
+const StatisticsComparePage = lazy(() => import('./components/statistics/StatisticsComparePage'));
 import FilterModal from './components/DataScreen/FilterModal';
-import EntriesList from './components/DataScreen/EntriesList';
-import DataEntryForm from './DataEntryForm';
-import PrivacyPolicy from './components/more/PrivacyPolicy';
-import OpenSourceLicenses from './components/more/OpenSourceLicenses';
-import CalculatorPage from './CalculatorPage';
+const EntriesList = lazy(() => import('./components/DataScreen/EntriesList'));
+const DataEntryForm = lazy(() => import('./DataEntryForm'));
+const PrivacyPolicy = lazy(() => import('./components/more/PrivacyPolicy'));
+const OpenSourceLicenses = lazy(() => import('./components/more/OpenSourceLicenses'));
+const CalculatorPage = lazy(() => import('./CalculatorPage'));
 import { BrowserRouter as Router, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
-import MoreView from './components/more/MoreView';
-import AccountView from './components/more/AccountView';
-import UnitPriceView from './components/more/UnitPriceView';
-import PeriodView from './components/more/PeriodView';
-import DataSettingsView from './components/more/DataSettingsView';
-import UserGuideView from './components/more/UserGuideView';
-import LegalInfoView from './components/more/LegalInfoView';
-import ContactView from './components/more/ContactView';
+const MoreView = lazy(() => import('./components/more/MoreView'));
+const AccountView = lazy(() => import('./components/more/AccountView'));
+const UnitPriceView = lazy(() => import('./components/more/UnitPriceView'));
+const PeriodView = lazy(() => import('./components/more/PeriodView'));
+const DataSettingsView = lazy(() => import('./components/more/DataSettingsView'));
+const UserGuideView = lazy(() => import('./components/more/UserGuideView'));
+const LegalInfoView = lazy(() => import('./components/more/LegalInfoView'));
+const ContactView = lazy(() => import('./components/more/ContactView'));
 import { useProfitCalculations } from './hooks/useProfitCalculations';
-import ExpenseSettingsView from './components/more/ExpenseSettingsView';
+const ExpenseSettingsView = lazy(() => import('./components/more/ExpenseSettingsView'));
 import useAppBackButton from './hooks/useAppBackButton';
 import useKeyboardInset from './hooks/useKeyboardInset';
 import SystemThemeManager from './components/common/SystemThemeManager';
-import GoalSettingsView from './components/more/GoalSettingsView';
+const GoalSettingsView = lazy(() => import('./components/more/GoalSettingsView'));
 import { useDelivery } from './contexts/DeliveryContext';
 import { useMigrationOnLogin } from './hooks/useMigrationOnLogin';
 import { exportDataAsCsv, parseCsvData } from './utils/dataHandlers'; 
@@ -41,7 +41,7 @@ import {
     getStandaloneDayOffDates,
     normalizeDayOffDate,
 } from './utils/dayOffDetection';
-import InstallmentPage from './InstallmentPage'; // 👈 할부
+const InstallmentPage = lazy(() => import('./InstallmentPage')); // 할부 화면은 필요할 때 불러옵니다.
 // [추가] 로고 이미지 (경로는 실제 로고 경로에 맞게 조정 필요, 없으면 텍스트만 표시됨)
 import logoImage from './logo.png'; 
 import AdBanner from './AdBanner';
@@ -51,29 +51,29 @@ import LoadingOverlay from './components/common/LoadingOverlay';
 import { useAdReward } from './hooks/useAdReward';
 //검색기능
 import { Search as SearchIcon } from 'lucide-react'; // Search 이름 중복 방지
-import SearchView from './components/SearchView';
-import InsuranceView from './components/more/InsuranceView';
+const SearchView = lazy(() => import('./components/SearchView'));
+const InsuranceView = lazy(() => import('./components/more/InsuranceView'));
 // ✨ 앱 업데이트 자동 확인을 위한 플러그인 3개 추가!
 import { AppUpdate } from '@capawesome/capacitor-app-update';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import BluecoinsDailySummaryPreview from './components/BluecoinsDailySummaryPreview';
-import DailyInspectionView from './components/dailyInspection/DailyInspectionView';
+const DailyInspectionView = lazy(() => import('./components/dailyInspection/DailyInspectionView'));
 import { getDailyInspectionStoragePrefix, readDailyInspectionRecord } from './services/dailyInspectionService';
 import { readDailyInspectionRecordFromServer } from './services/dailyInspectionCloudService';
 import { syncPendingDailyInspectionRecords } from './services/dailyInspectionSyncService';
 import { getCampReturnNumberingStoragePrefix } from './services/campReturnNumberingService';
 import { fetchCloudSettings, saveCloudSettings } from './services/settingsCloudService';
 import { applyDevDemoSeed, clearDevDemoSeed } from './utils/devDemoSeed';
-import AverageItemsView from './components/more/AverageItemsView';
-import VolumeCalendarSettingsView from './components/more/VolumeCalendarSettingsView';
-import HomeLayoutSettingsView from './components/more/HomeLayoutSettingsView';
+const AverageItemsView = lazy(() => import('./components/more/AverageItemsView'));
+const VolumeCalendarSettingsView = lazy(() => import('./components/more/VolumeCalendarSettingsView'));
+const HomeLayoutSettingsView = lazy(() => import('./components/more/HomeLayoutSettingsView'));
 import { normalizeVolumeCalendarGroups, createDefaultVolumeCalendarGroups, resolveVolumeCalendarDisplayMode } from './utils/volumeCalendarGroups';
 import { getSelectedVolume } from './utils/volumeAverage';
 import { DEFAULT_HOME_SUMMARY_LAYOUT, normalizeHomeSummaryLayout, resolveHomeSummaryLayout } from './utils/homeSummaryLayout';
 import { createDefaultExpenseConfig, createDefaultIncomeConfig, normalizeFreshBagIncomeConfig } from './utils/freshBagIncomeConfig';
-import CampReturnNumberingView from './components/more/CampReturnNumberingView';
+const CampReturnNumberingView = lazy(() => import('./components/more/CampReturnNumberingView'));
 import { getAvailableGuestEntries, deleteAvailableGuestEntries, isGuestLedgerImportCardHidden } from './utils/guestLedgerImport';
 import {
     getUnclassifiedLegacyData,
@@ -93,14 +93,20 @@ import {
 import { useAuth } from './contexts/AuthContext';
 import { getAppSettingsStorageKey } from './utils/accountDataStorage';
 //팀관리
-import TeamManagementView from './components/team/TeamManagementView';
+const TeamManagementView = lazy(() => import('./components/team/TeamManagementView'));
 //관리자페이지
-import Main from './admin/Main';
+const Main = lazy(() => import('./admin/Main'));
 
 console.log("▶️ DayOffModal의 타입:", typeof DayOffModal);
 console.log("▶️ DayOffModal의 실제 값:", DayOffModal);
 console.log("🚨 용의자 명단 확인:", { SearchView, AverageItemsView });
 const NativeWindowInsets = registerPlugin('WindowInsets');
+
+const ScreenLoading = () => (
+    <div className="flex min-h-[160px] w-full items-center justify-center py-8 text-sm text-gray-500">
+        화면을 불러오는 중...
+    </div>
+);
 
 const getTodayLocal = () => {
     const now = new Date();
@@ -2110,7 +2116,11 @@ const handleTodayClick = () => {
     }
       // ✨ 2. 데이터가 완벽하게 불러와진 상태에서, 이 사람이 관리자인지 판별합니다!
    if (showAdminCenter) {
-        return <Main onBack={() => setShowAdminCenter(false)} />;
+        return (
+            <Suspense fallback={<div className="fixed inset-0 flex items-center justify-center bg-white text-sm text-gray-500">관리자 화면을 불러오는 중...</div>}>
+                <Main onBack={() => setShowAdminCenter(false)} />
+            </Suspense>
+        );
     }
 
 console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
@@ -2232,6 +2242,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                             </div>
                         )}
                         {activeContentTab === 'dailyInspection' && (
+                            <Suspense fallback={<ScreenLoading />}>
                             <DailyInspectionView
                                 date={todayInspectionDate}
                                 userId={user?.id}
@@ -2243,6 +2254,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                 onSaved={(record) => setTodayInspectionRecord(record ? { ...record, completed: true } : null)}
                                 onBack={() => setActiveContentTab('bluecoinsDailySummary')}
                             />
+                            </Suspense>
                         )}
 
                         {activeContentTab === 'bluecoinsDailySummary' && (
@@ -2313,6 +2325,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                     </button>
                                 </div>
                                 <div className={activeDataTab === 'entry' ? 'w-full block' : 'hidden'}>
+                                    <Suspense fallback={<ScreenLoading />}>
                                     <DataEntryForm
     entries={entries}                   
     handleSubmit={handleSubmit} 
@@ -2356,10 +2369,11 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         setIsExpenseSettingsModalOpen(true); // ✨ 탭 이동이 아니라 팝업으로 열어줍니다!
     }}
                                     />
+                                    </Suspense>
                                 </div>
                                 
                               <div className={activeDataTab === 'list' ? 'w-full block' : 'hidden'}>
-                                
+                                <Suspense fallback={<ScreenLoading />}>
                                     <EntriesList
                                         entries={finalFilteredEntries}
                                         organizationDayOffEntries={organizationDayOffEntriesForData}
@@ -2375,12 +2389,14 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                                         onOpenFilter={() => setIsFilterModalOpen(true)} 
                                         filterType={filters.type}
                                     />
+                                </Suspense>
                                 </div>
                             </div>
                         )}
 
                         {activeContentTab === 'statistics' && (
-    isStatisticsCompareOpen ? (
+    <Suspense fallback={<ScreenLoading />}>
+    {isStatisticsCompareOpen ? (
         <StatisticsComparePage
             entries={entries}
             itemLabels={itemLabels}
@@ -2395,10 +2411,12 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         />
     ) : (
         <StatsDisplay statisticsView={statisticsView} setStatisticsView={setStatisticsView} handleMonthChange={handleMonthChange} selectedYear={selectedYear} currentCalendarDate={currentCalendarDate} monthlyProfit={monthlyProfit} yearlyProfit={yearlyProfit} cumulativeProfit={cumulativeProfit} previousMonthlyProfit={previousMonthlyProfit} isDarkMode={isDarkMode} showMessage={showMessage} monthlyStatsSubTab={monthlyStatsSubTab} setMonthlyStatsSubTab={setMonthlyStatsSubTab} setSelectedYear={setSelectedYear} yearlyPeriod={yearlyPeriod} cumulativePeriod={cumulativePeriod} setSelectedMonth={setSelectedMonth} setCurrentCalendarDate={setCurrentCalendarDate} onProtectedTabClick={handleProtectedTabClick} selectedItemsForAverage={selectedItemsForAverage} onOpenCompare={() => handleProtectedTabClick('compare', () => setIsStatisticsCompareOpen(true))} />
-    )
+    )}
+    </Suspense>
 )}
 
 {activeContentTab === 'search' && (
+    <Suspense fallback={<ScreenLoading />}>
     <SearchView 
         entries={entries} 
         itemLabels={itemLabels} 
@@ -2407,9 +2425,11 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
         onEdit={handleEdit} 
         onDelete={handleDelete} 
     />
+    </Suspense>
 )}
 
                         {activeContentTab === 'adminSettings' && (
+                            <Suspense fallback={<ScreenLoading />}>
                             <div className={`${isAndroid
                                 ? (moreSubView === 'userGuide'
                                     ? 'px-1.5 pb-1.5 pt-1 sm:px-4 sm:pb-4 sm:pt-1'
@@ -2573,6 +2593,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
   />
 )}
                             </div>
+                            </Suspense>
                         )}
                     </>
                 )}
@@ -2710,6 +2731,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
             
             {/* ✨ 입력창 위에 전체화면으로 덮어씌워지는 항목 관리 팝업 */}
             {isExpenseSettingsModalOpen && (
+                <Suspense fallback={<ScreenLoading />}>
                 <div 
                     className={`fixed inset-0 z-[9999] w-full h-full ${isDarkMode ? 'bg-[#111827]' : 'bg-gray-50'}`}
                     style={{ paddingTop: '25.5px' }} /* ✨ 알림바(상태바) 겹침 방지용 보호 구역 추가! */
@@ -2731,6 +2753,7 @@ console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
                         }} 
                     />
                 </div>
+                </Suspense>
             )}
 
             <LoadingOverlay 
@@ -2871,6 +2894,7 @@ function CalculatorPageWrapper() {
     };
 
     return (
+        <Suspense fallback={<ScreenLoading />}>
         <CalculatorPage 
             date={date}
             currentRound={currentRound}
@@ -2880,6 +2904,7 @@ function CalculatorPageWrapper() {
             onBack={() => navigate(-1)} 
             onApply={handleApply} 
         />
+        </Suspense>
     );
 }
 
@@ -2906,12 +2931,14 @@ function InstallmentPageWrapper() {
     };
 
     return (
+        <Suspense fallback={<ScreenLoading />}>
         <InstallmentPage 
             expenseConfig={expenseConfig || []}
             isDarkMode={isDarkMode}
             onBack={() => navigate(-1)} 
             onApply={handleApply} 
         />
+        </Suspense>
     );
 }
 

@@ -1225,6 +1225,7 @@ const BluecoinsDailySummaryPreview = ({
                 `}</style>
                 <section
                     ref={reportSectionRef}
+                    role="region"
                     aria-label={`${selectedDateLabel} 상세 내역`}
                     className={`relative z-10 mx-auto mt-2 w-full max-w-2xl flex flex-col overflow-hidden rounded-2xl border p-3 shadow-lg ${dark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'}`}
                     style={{
