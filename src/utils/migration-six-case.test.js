@@ -142,7 +142,6 @@ describe('미분류 장부 6건 격리 자동화 테스트', () => {
     expect(dayOffs).toHaveLength(2);
     expect(normalEntries.filter((entry) => entry.type === 'income')).toHaveLength(3);
     expect(normalEntries.filter((entry) => entry.type === 'expense')).toHaveLength(1);
-    // 중복 수익 2건(각 1,400원) + 단독 수익 1건(700원)
     expect(totals.income).toBe(3500);
     expect(totals.expense).toBe(1500);
   });

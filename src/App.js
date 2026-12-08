@@ -1166,7 +1166,7 @@ useEffect(() => {
                         throw new Error('저장된 단가 및 앱 설정을 초기화하지 못했습니다.');
                     }
 
-                    // 공통 즐겨찾기 단가와 입력값은 모두 비웁니다. 기본 700원은 자동 등록하지 않습니다.
+                    // 공통 즐겨찾기 단가와 입력값은 모두 비웁니다.
                     setFavoriteUnitPrices([]);
                     setAdminFavoritePricesInput('');
                     setUnitPrice('');
