@@ -470,6 +470,12 @@ const DataEntryForm = ({
         setUnitPrice(numValue);
     };
 
+    // 설정 화면 이동은 데이터 입력이 아니므로 작성 중 상태로 표시하지 않습니다.
+    const handleDraftActivityCapture = (event) => {
+        if (event.target?.closest?.('[data-entry-draft-ignore="true"]')) return;
+        onDraftActivity();
+    };
+
     const handleItemQtyChange = (key, value) => {
         const numValue = unformatNumber(value);
         updateNumericValidation(`qty:${key}`, numValue);
@@ -823,9 +829,9 @@ if (viewMode === 'installment') return (
         <form
             onSubmit={onFormSubmit}
             className={`w-full h-full flex flex-col pb-20 font-sans overflow-y-auto ${isDarkMode ? 'bg-gray-800' : 'bg-slate-50'}`}
-            onClickCapture={onDraftActivity}
-            onChangeCapture={onDraftActivity}
-            onFocusCapture={onDraftActivity}
+            onClickCapture={handleDraftActivityCapture}
+            onChangeCapture={handleDraftActivityCapture}
+            onFocusCapture={handleDraftActivityCapture}
             onTouchStart={onTouchStart}
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
@@ -953,6 +959,7 @@ if (viewMode === 'installment') return (
                                 {isNewCustomerPriceSetup ? (
                                     <button
                                         type="button"
+                                        data-entry-draft-ignore="true"
                                         onClick={(e) => {
                                             e.preventDefault();
                                             e.stopPropagation();
