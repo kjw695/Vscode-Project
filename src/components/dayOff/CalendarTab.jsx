@@ -78,6 +78,7 @@ export default function CalendarTab({
     });
 
     const [selectionOverrides, setSelectionOverrides] = useState({});
+    const [isSavingDayOffChanges, setIsSavingDayOffChanges] = useState(false);
     
     // ✨ 교환 프로세스 전용 상태들
     const [exchangeStep, setExchangeStep] = useState(0); 
@@ -661,19 +662,46 @@ export default function CalendarTab({
     const toRemove = Object.keys(existingDayOffs).filter(date => !selectedDates.includes(date));
     const hasChanges = toAdd.length > 0 || toRemove.length > 0;
 
-    const handleProcessSave = () => {
-        if (!hasChanges) return;
-        toAdd.forEach(dateStr => {
-            saveEntry({
-                type: 'income', date: dateStr, memo: '[휴무]', round: 0,
-                customItems: [{ key: 'dayOff', name: '휴무', amount: 0, count: 1, type: 'income', unitPrice: 0 }]
-            });
-        });
-        toRemove.forEach(dateStr => {
-            if (deleteEntry) deleteEntry(existingDayOffs[dateStr]);
-        });
-        showMessage(`✅ 휴무 업데이트 완료`);
-        onClose();
+    const handleProcessSave = async () => {
+        if (!hasChanges || isSavingDayOffChanges) return;
+        setIsSavingDayOffChanges(true);
+
+        try {
+            const operations = [
+                ...toAdd.map(dateStr => Promise.resolve().then(() => saveEntry({
+                    type: 'income',
+                    date: dateStr,
+                    memo: '[휴무]',
+                    round: 0,
+                    customItems: [{ key: 'dayOff', name: '휴무', amount: 0, count: 1, type: 'income', unitPrice: 0 }]
+                }))),
+                ...toRemove.map(dateStr => Promise.resolve().then(() => {
+                    if (!deleteEntry) {
+                        throw new Error('휴무 취소 기능을 사용할 수 없습니다.');
+                    }
+                    return deleteEntry(existingDayOffs[dateStr]);
+                }))
+            ];
+
+            const results = await Promise.allSettled(operations);
+            const failedCount = results.filter(result =>
+                result.status === 'rejected' ||
+                result.value?.success === false
+            ).length;
+
+            if (failedCount > 0) {
+                showMessage(`휴무 변경 ${failedCount}건을 처리하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해주세요.`);
+                return;
+            }
+
+            showMessage('✅ 휴무 업데이트 완료');
+            onClose();
+        } catch (error) {
+            console.error('휴무 업데이트 처리 실패:', error);
+            showMessage(error?.message || '휴무 업데이트에 실패했습니다. 다시 시도해주세요.');
+        } finally {
+            setIsSavingDayOffChanges(false);
+        }
     };
 
     // ✨ 달력 렌더링 배열 생성
@@ -1129,10 +1157,14 @@ export default function CalendarTab({
         ) : (
                     <button 
                         onClick={handleProcessSave} 
-                        disabled={!hasChanges}
-                        className={`w-full py-3 rounded-lg font-bold text-sm shadow-md transition-all ${hasChanges ? 'bg-indigo-600 text-white' : 'bg-gray-300 text-gray-500'}`}
+                        disabled={!hasChanges || isSavingDayOffChanges}
+                        className={`w-full py-3 rounded-lg font-bold text-sm shadow-md transition-all ${hasChanges && !isSavingDayOffChanges ? 'bg-indigo-600 text-white' : 'bg-gray-300 text-gray-500'}`}
                     >
-                        {toAdd.length > 0 || toRemove.length > 0 ? '변경사항 저장하기' : '변경사항 없음'}
+                        {isSavingDayOffChanges
+                            ? '저장 중...'
+                            : toAdd.length > 0 || toRemove.length > 0
+                                ? '변경사항 저장하기'
+                                : '변경사항 없음'}
                     </button>
                 )}
             </div>
