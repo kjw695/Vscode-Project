@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 
 // This suite checks App startup and primary tab navigation only.
@@ -208,19 +208,21 @@ describe('App main navigation smoke tests', () => {
         expect(await screen.findByTestId('app-home-screen')).toBeInTheDocument();
 
         fireEvent.click(within(navigation).getByText('데이터'));
-        expect(screen.getByText('공통 단가 (원)')).toBeInTheDocument();
-        expect(document.getElementById('input-deliveryCount')).toBeInTheDocument();
+        expect(await screen.findByText('공통 단가 (원)')).toBeInTheDocument();
+        await waitFor(() => {
+            expect(document.getElementById('input-deliveryCount')).toBeInTheDocument();
+        });
 
         fireEvent.click(within(navigation).getByText('통계'));
-        expect(screen.getByTestId('app-statistics-screen')).toBeInTheDocument();
+        expect(await screen.findByTestId('app-statistics-screen')).toBeInTheDocument();
 
         fireEvent.click(within(navigation).getByText('검색'));
-        expect(screen.getByTestId('app-search-screen')).toBeInTheDocument();
+        expect(await screen.findByTestId('app-search-screen')).toBeInTheDocument();
 
         fireEvent.click(within(navigation).getByText('더보기'));
-        expect(screen.getByTestId('app-more-screen')).toBeInTheDocument();
+        expect(await screen.findByTestId('app-more-screen')).toBeInTheDocument();
 
         fireEvent.click(within(navigation).getByText('홈'));
-        expect(screen.getByTestId('app-home-screen')).toBeInTheDocument();
+        expect(await screen.findByTestId('app-home-screen')).toBeInTheDocument();
     });
 });
