@@ -1,4 +1,10 @@
+import { TextEncoder } from 'util';
 import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes, WEEKLY_EXCEL_HEADERS } from './weeklyScheduleExcel';
+
+// Jest(jsdom) 환경에서 브라우저 내장 TextEncoder를 사용할 수 있도록 보강합니다.
+if (typeof global.TextEncoder === 'undefined') {
+    global.TextEncoder = TextEncoder;
+}
 
 describe('weekly schedule Excel export', () => {
     const weekDates = Array.from({ length: 7 }, (_, index) => new Date(2026, 11, 6 + index));

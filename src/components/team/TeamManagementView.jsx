@@ -607,10 +607,11 @@ const handleCopyCode = async (code) => {
                                 <p className="text-xs text-gray-400 mb-4">팀을 직접 만들고 팀원들을 초대하여 휴무 조율을 시작하세요.</p>
                                 <input 
                                     type="text"
-                                    placeholder="팀 이름 입력 (예: 서울 1캠프 A조)"
+                                    placeholder="팀 생성 기능 준비중입니다"
                                     value={teamNameInput}
                                     onChange={(e) => setTeamNameInput(e.target.value)}
-                                    className={`w-full px-3 py-2.5 rounded-xl text-xs border mb-3 ${isDarkMode ? 'bg-gray-900 border-gray-700 text-white' : 'bg-gray-50 border-gray-300'}`}
+                                    disabled
+                                    className={`w-full px-3 py-2.5 rounded-xl text-xs border mb-3 cursor-not-allowed opacity-60 ${isDarkMode ? 'bg-gray-900 border-gray-700 text-white' : 'bg-gray-50 border-gray-300'}`}
                                 />
                                 {/* 팀 생성 기능은 준비 중이므로 버튼을 임시 비활성화합니다.
                                 <button 
