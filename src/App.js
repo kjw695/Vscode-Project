@@ -99,9 +99,6 @@ const Main = lazy(() => import('./admin/Main'));
 //팀관리
 //관리자페이지
 
-console.log("▶️ DayOffModal의 타입:", typeof DayOffModal);
-console.log("▶️ DayOffModal의 실제 값:", DayOffModal);
-console.log("🚨 용의자 명단 확인:", { SearchView, AverageItemsView });
 const NativeWindowInsets = registerPlugin('WindowInsets');
 
 const ScreenLoading = () => (
@@ -2137,9 +2134,6 @@ const handleTodayClick = () => {
         );
     }
 
-console.log("🚨 [로딩 완료 후] 현재 유저 ID:", user?.id);
-    console.log("🚨 [로딩 완료 후] 가져온 프로필:", profile);
-    console.log("🚨 [로딩 완료 후] 조직 ID(organization_id):", profile?.organization_id);
     return (
         <div 
             className={`fixed inset-0 w-full h-full font-sans flex flex-col items-center 

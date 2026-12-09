@@ -108,6 +108,8 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
  const [monthRecords,setMonthRecords]=useState([]);
  const [loadedMonth,setLoadedMonth]=useState('');
  const [selectedMonth,setSelectedMonth]=useState(String(date||'').slice(0,7));
+ const selectedMonthRef=useRef(selectedMonth);
+ selectedMonthRef.current=selectedMonth;
  const [isMonthPickerOpen,setIsMonthPickerOpen]=useState(false);
  const [monthPickerYear,setMonthPickerYear]=useState(Number(String(date||'').slice(0,4))||new Date().getFullYear());
  const [reminderTime,setReminderTime]=useState('07:00');
@@ -346,9 +348,11 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
 
  useEffect(()=>{
   if(!isReminderSettingsOpen)return undefined;
-  const periodIndex=2*PERIOD_OPTIONS.length+(reminderPeriod==='오후'?1:0);
-  const hourIndex=2*HOUR_OPTIONS.length+(reminderHour-1);
-  const minuteIndex=2*MINUTE_OPTIONS.length+reminderMinute;
+  // 모달이 열릴 때만 저장된 알림 시간 위치로 휠을 초기화해 스크롤 중 위치가 튀지 않도록 합니다.
+  const parts=getTimePickerParts(reminderTime);
+  const periodIndex=2*PERIOD_OPTIONS.length+(parts.period==='오후'?1:0);
+  const hourIndex=2*HOUR_OPTIONS.length+(parts.hour-1);
+  const minuteIndex=2*MINUTE_OPTIONS.length+parts.minute;
   setWheelScrollIndexes({period:periodIndex,hour:hourIndex,minute:minuteIndex});
   const frame=window.requestAnimationFrame(()=>{
    if(periodWheelRef.current)periodWheelRef.current.scrollTop=periodIndex*WHEEL_ROW_HEIGHT;
@@ -356,7 +360,7 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
    if(minuteWheelRef.current)minuteWheelRef.current.scrollTop=minuteIndex*WHEEL_ROW_HEIGHT;
   });
   return ()=>window.cancelAnimationFrame(frame);
- },[isReminderSettingsOpen,reminderPeriod,reminderHour,reminderMinute]);
+ },[isReminderSettingsOpen,reminderTime]);
  useEffect(()=>{
   if(!selectedMonth)return;
   let active=true;
@@ -589,15 +593,23 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
    if(!record)throw new Error('점검 기록을 저장하지 못했습니다.');
    try{saveSavedTransportCompanyName(userId,normalizedCompanyName);}catch(storageError){console.warn('[DailyInspection] 운송사업자명 자동 저장 실패:',storageError);}
 
-   // 기록 저장 완료를 기다리는 추가 조회 대신 기기 이력을 먼저 반영합니다.
-   const [selectedYear,selectedMonthNumber]=selectedMonth.split('-');
-   setMonthRecords(listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber));
+   // 기록 저장 완료를 기다리는 추가 조회 대신 기존 월별 목록에 기기 이력과 저장 결과를 먼저 병합합니다.
+   const targetMonth=selectedMonth;
+   const [selectedYear,selectedMonthNumber]=targetMonth.split('-');
+   const localMonthRecords=listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber);
+   setMonthRecords(prev=>mergeDailyInspectionRecords([prev,localMonthRecords,[record]],targetMonth));
    if(authUser?.id&&record.storageMode==='server'){
     listDailyInspectionRecordsFromServer(selectedYear,selectedMonthNumber)
-     .then(cloudRecords=>setMonthRecords(cloudRecords))
+     .then(cloudRecords=>{
+      if(selectedMonthRef.current!==targetMonth)return;
+      const latestLocalRecords=listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber);
+      setMonthRecords(mergeDailyInspectionRecords([cloudRecords,latestLocalRecords,[record]],targetMonth));
+     })
      .catch(listError=>{
       console.warn('[DailyInspection] 저장 후 월별 서버 기록 조회 실패:',listError);
-      setMonthRecords(listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber));
+      if(selectedMonthRef.current!==targetMonth)return;
+      const latestLocalRecords=listDailyInspectionRecords(userId,selectedYear,selectedMonthNumber);
+      setMonthRecords(prev=>mergeDailyInspectionRecords([prev,latestLocalRecords,[record]],targetMonth));
      });
    }
 
