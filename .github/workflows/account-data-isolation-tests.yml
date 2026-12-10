@@ -3,18 +3,11 @@ name: Account Data Isolation Tests
 on:
   push:
     branches:
-      - feature/account-data-isolation
-      - feature/account-data-isolation-tests
-      - feature/confirmed-schedule-change-integrated
-      - feature/personal-data-reset-release-20261128
-      - fix/daily-inspection-offline-two-year-20261206
-      - fix/daily-inspection-save-pdf-20261206
-      - fix/daily-inspection-kakao-defect-pdf-20261206
-      - fix/daily-inspection-profile-link-20261207
+      - main
   pull_request:
     branches:
-      - feature/account-data-isolation
-      - feature/shared-company-admin-data
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read

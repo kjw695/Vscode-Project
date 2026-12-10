@@ -3,22 +3,10 @@ name: Android Build Verification
 on:
   push:
     branches:
-      - security-audit
-      - feature/account-data-isolation
-      - feature/shared-company-admin-data
-      - release/prelaunch-hardening
-      - feature/personal-data-reset-release-20261128
-      - feature/daily-inspection-mobile-pdf-share
-      - feature/confirmed-schedule-change-integrated
-      - fix/daily-inspection-offline-two-year-20261206
-      - fix/daily-inspection-save-pdf-20261206
-      - fix/daily-inspection-kakao-defect-pdf-20261206
-      - release/prelaunch-hardening
+      - main
   pull_request:
     branches:
-      - security-audit
-      - feature/account-data-isolation
-      - feature/shared-company-admin-data
+      - main
   workflow_dispatch:
 
 permissions:
