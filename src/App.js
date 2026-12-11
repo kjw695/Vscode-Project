@@ -39,7 +39,13 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import BluecoinsDailySummaryPreview from './components/BluecoinsDailySummaryPreview';
-import { getDailyInspectionStoragePrefix, readDailyInspectionRecord } from './services/dailyInspectionService';
+import {
+    clearDailyInspectionLocalRecords,
+    getDailyInspectionStoragePrefix,
+    hydrateDailyInspectionStorage,
+    readDailyInspectionRecord,
+} from './services/dailyInspectionService';
+import { flushPendingIndexedDbWrites } from './utils/indexedDbStorage';
 import { readDailyInspectionRecordFromServer } from './services/dailyInspectionCloudService';
 import { syncPendingDailyInspectionRecords } from './services/dailyInspectionSyncService';
 import { getCampReturnNumberingStoragePrefix } from './services/campReturnNumberingService';
@@ -309,7 +315,11 @@ useEffect(() => {
 
             const promptKey = `deliverytracker:legacy-data-prompt:v2:${user.id}`;
             try {
-                if (localStorage.getItem(promptKey) === 'shown') return;
+                if (localStorage.getItem(promptKey) === 'shown') {
+                    // 이미 팝업이 열려 있는 동안 IndexedDB 게스트 장부가 뒤이어 적재되면 요약 건수만 최신화합니다.
+                    setLegacyImportPromptSummary((prev) => (prev ? summary : prev));
+                    return;
+                }
                 localStorage.setItem(promptKey, 'shown');
             } catch (error) {
                 console.warn('[GuestImport] 첫 로그인 안내 상태 저장 실패:', error);
@@ -1228,7 +1238,9 @@ useEffect(() => {
                 try {
                     await deletePersonalData();
 
-                    // 점검표의 계정별 오프라인 기록과 저장된 서명/회사명 캐시를 함께 제거합니다.
+                    // 점검표의 계정별(또는 게스트) IndexedDB 카드·서명 및 localStorage 캐시를 모두 제거합니다.
+                    const targetInspectionOwner = user?.id || 'guest';
+                    clearDailyInspectionLocalRecords(targetInspectionOwner);
                     const inspectionPrefix = getDailyInspectionStoragePrefix(user?.id || null);
                     const inspectionKeys = [];
                     for (let index = 0; index < localStorage.length; index += 1) {
@@ -1236,6 +1248,9 @@ useEffect(() => {
                         if (key && key.startsWith(inspectionPrefix)) inspectionKeys.push(key);
                     }
                     inspectionKeys.forEach((key) => localStorage.removeItem(key));
+
+                    // 새로고침 직전 모든 IndexedDB 비동기 삭제 트랜잭션이 디스크에 반영되도록 대기합니다.
+                    await flushPendingIndexedDbWrites();
 
                     // 반품 채번은 기록만 삭제하고, 사용자 프로필과 기사 정보는 유지합니다.
                     const campPrefix = getCampReturnNumberingStoragePrefix(user?.id || null);
@@ -1966,6 +1981,7 @@ const handleTodayClick = () => {
                     console.warn('[DailyInspection] 오늘 서버 점검 기록 조회 실패. 기기 기록을 확인합니다.', error);
                 }
             }
+            await hydrateDailyInspectionStorage(user?.id);
             if (isActive) {
                 setTodayInspectionRecord(readDailyInspectionRecord(user?.id, todayInspectionDate));
             }

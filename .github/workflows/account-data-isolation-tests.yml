@@ -40,6 +40,11 @@ jobs:
           CI: 'true'
         run: npm test -- --watchAll=false --runInBand src/utils/migration.test.js
 
+      - name: Run IndexedDB card storage and lossless migration tests
+        env:
+          CI: 'true'
+        run: npm test -- --watchAll=false --runInBand src/utils/indexedDbStorage.test.js
+
       - name: Run account switching regression test
         env:
           CI: 'true'

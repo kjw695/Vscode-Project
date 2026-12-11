@@ -5,6 +5,7 @@ import {
     getDeliveryEntriesStorageKey,
     getAppSettingsStorageKey,
     getMigrationStateStorageKey,
+    hydrateDeliveryStorageForOwner,
     readJsonStorage,
     writeJsonStorage,
 } from './accountDataStorage';
@@ -164,6 +165,7 @@ export async function migrateLocalDataToServer(userId) {
 
         if (error) throw new Error(`현재 계정 서버 데이터 확인 실패: ${error.message}`);
 
+        await hydrateDeliveryStorageForOwner(userId);
         const accountKey = getDeliveryEntriesStorageKey(userId);
         const accountEntries = readJsonStorage(accountKey, []);
         const existingBucket = readJsonStorage(UNCLASSIFIED_KEY, null);

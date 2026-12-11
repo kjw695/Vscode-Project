@@ -1,4 +1,5 @@
 import {
+    hydrateDailyInspectionStorage,
     listPendingDailyInspectionRecords,
     markDailyInspectionRecordSynced,
     readSavedDriverSignature,
@@ -30,6 +31,8 @@ export const syncPendingDailyInspectionRecords = (userId, authUserId) => {
     if (existingPromise) return existingPromise;
 
     const syncWork = (async () => {
+        // 백그라운드 동기화 시에도 IndexedDB 점검 카드가 먼저 적재되도록 보장합니다.
+        await hydrateDailyInspectionStorage(userId);
         let syncedCount = 0;
         let blockedCount = 0;
         const pendingRecords = listPendingDailyInspectionRecords(userId)

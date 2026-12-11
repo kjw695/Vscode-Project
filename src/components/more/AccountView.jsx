@@ -22,6 +22,8 @@ import {
     cleanupAccountLegacyData,
 } from '../../utils/migration';
 import { getAvailableGuestEntries, isGuestLedgerImportCardHidden, setGuestLedgerImportCardHidden } from '../../utils/guestLedgerImport';
+import { removeDeliveryEntriesForOwner } from '../../utils/accountDataStorage';
+import { flushPendingIndexedDbWrites } from '../../utils/indexedDbStorage';
 
 const maskName = (name) => {
     if (!name) return '-';
@@ -331,6 +333,8 @@ const handleEditClick = () => {
                   return;
               }
           }
+          // 새로고침 전에 IndexedDB 동기화 상태 기록이 완전히 커밋되도록 보장합니다.
+          await flushPendingIndexedDbWrites();
           // Defer mode deliberately keeps this account's local pending queue.
           await signOut();
           window.location.reload();
@@ -377,9 +381,10 @@ const handleEditClick = () => {
         // cleanup must not make the account appear to still exist.
         console.error('[Account] 계정별 백업 정리 실패:', cleanupError);
       }
-      localStorage.removeItem(`deliveryEntries:v2:user:${user.id}`);
+      removeDeliveryEntriesForOwner(user.id);
       localStorage.removeItem(`appSettings:v2:user:${user.id}`);
       clearDailyInspectionLocalRecords(user.id);
+      await flushPendingIndexedDbWrites();
       await clearDailyInspectionReminder(user.id);
       const campReturnPrefix = getCampReturnNumberingStoragePrefix(user.id);
       Object.keys(localStorage).forEach((key) => {

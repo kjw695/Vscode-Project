@@ -3,7 +3,15 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { isDuplicateEntry } from '../utils/calculator';
 import { supabase } from '../lib/supabaseClient';
 import { useAuth } from './AuthContext';
-import { getDeliveryEntriesStorageKey, readJsonStorage } from '../utils/accountDataStorage';
+import {
+    getDeliveryEntriesStorageKey,
+    hydrateDeliveryStorageForOwner,
+    readJsonStorage,
+    removeDeliveryEntriesForOwner,
+    writeJsonStorage,
+} from '../utils/accountDataStorage';
+import { flushPendingIndexedDbWrites, sortEntriesByDateDesc } from '../utils/indexedDbStorage';
+import { hydrateDailyInspectionStorage } from '../services/dailyInspectionService';
 import { cleanupAccountLegacyData, clearDeviceLegacyData } from '../utils/migration';
 import { fetchAllUserEntries } from '../utils/entriesPagination';
 import {
@@ -108,8 +116,8 @@ export function DeliveryProvider({ children }) {
     };
 
     const syncToStorage = useCallback((data, ownerId = currentOwnerRef.current) => {
-        const sorted = [...data].sort((a, b) => new Date(b.date) - new Date(a.date));
-        localStorage.setItem(getDeliveryEntriesStorageKey(ownerId), JSON.stringify(sorted));
+        // IndexedDB 카드형 저장소에 변경된 항목(Delta)만 반영하며 미지원 환경에서는 localStorage로 폴백합니다.
+        writeJsonStorage(getDeliveryEntriesStorageKey(ownerId), sortEntriesByDateDesc(data));
     }, []);
 
     // A local record can be deleted while its INSERT is still in flight.
@@ -160,11 +168,20 @@ export function DeliveryProvider({ children }) {
             setIsDataLoaded(false);
             setIsLoading(true);
             try {
-                // 1. 기기에 저장된 데이터(미전송 데이터 포함) 먼저 불러오기
-                const saved = localStorage.getItem(getDeliveryEntriesStorageKey(ownerId));
-                let localData = saved ? JSON.parse(saved) : [];
-                localData = Array.isArray(localData)
-                    ? localData.filter(entry => entry.ownerId === ownerId)
+                // 1. 기기에 저장된 데이터(IndexedDB 카드 저장소 + 구형 localStorage 자동 이관분) 먼저 불러오기
+                const hydratedEntries = await hydrateDeliveryStorageForOwner(ownerId);
+                // 일상점검 저장소도 백그라운드에서 미리 적재해 화면 진입 시 즉시 조회되도록 합니다.
+                hydrateDailyInspectionStorage(ownerId).catch(() => {});
+                if (!isMounted || currentOwnerRef.current !== ownerId) return;
+
+                if (ownerId && typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('deliverytracker:guest-ledger-updated', {
+                        detail: { userId: ownerId }
+                    }));
+                }
+
+                let localData = Array.isArray(hydratedEntries)
+                    ? hydratedEntries.filter(entry => entry.ownerId === ownerId)
                     : [];
                 updateLastIdRefs(localData);
 
@@ -512,7 +529,8 @@ export function DeliveryProvider({ children }) {
                 if (currentOwnerRef.current !== ownerId) {
                     let accountEntries = [];
                     try {
-                        accountEntries = JSON.parse(localStorage.getItem(storageKey) || '[]');
+                        const savedAccount = readJsonStorage(storageKey, []);
+                        accountEntries = Array.isArray(savedAccount) ? savedAccount : [];
                     } catch (storageError) {
                         console.warn('[Delivery] 계정별 장부 읽기 실패:', storageError);
                     }
@@ -567,7 +585,7 @@ export function DeliveryProvider({ children }) {
             let currentEntries = prev;
             if (currentOwnerRef.current !== ownerId) {
                 try {
-                    const saved = JSON.parse(localStorage.getItem(getDeliveryEntriesStorageKey(ownerId)) || '[]');
+                    const saved = readJsonStorage(getDeliveryEntriesStorageKey(ownerId), []);
                     currentEntries = Array.isArray(saved) ? saved : [];
                 } catch (storageError) {
                     console.warn('[Delivery] 일괄 저장 전 로컬 데이터 읽기 실패:', storageError);
@@ -639,7 +657,8 @@ export function DeliveryProvider({ children }) {
                     const accountKey = getDeliveryEntriesStorageKey(user.id);
                     let accountEntries = [];
                     try {
-                        accountEntries = JSON.parse(localStorage.getItem(accountKey) || '[]');
+                        const savedAccount = readJsonStorage(accountKey, []);
+                        accountEntries = Array.isArray(savedAccount) ? savedAccount : [];
                     } catch (storageError) {
                         console.warn('[Delivery] 일괄 저장 후 계정 데이터 확인 실패:', storageError);
                     }
@@ -716,7 +735,7 @@ export function DeliveryProvider({ children }) {
             ].sort((a, b) => new Date(b.date) - new Date(a.date));
 
             // 가장 중요한 계정별 원본을 먼저 기록합니다. 이 저장이 실패하면 게스트 원본은 건드리지 않습니다.
-            localStorage.setItem(accountKey, JSON.stringify(nextAccountEntries));
+            writeJsonStorage(accountKey, nextAccountEntries);
 
             const importedBySourceId = new Map(
                 batch.importedEntries.map((entry) => [String(entry.guestSourceId), entry])
@@ -741,12 +760,12 @@ export function DeliveryProvider({ children }) {
                 ...safeBackupEntries.filter((entry) => !sourceIds.has(String(entry?.sourceId))),
                 ...archiveRows
             ];
-            localStorage.setItem(GUEST_ENTRIES_IMPORT_BACKUP_KEY, JSON.stringify(nextBackupEntries));
+            writeJsonStorage(GUEST_ENTRIES_IMPORT_BACKUP_KEY, nextBackupEntries);
 
             const remainingGuestEntries = safeGuestEntries.filter((entry) =>
                 !sourceIds.has(String(entry?.id))
             );
-            localStorage.setItem(GUEST_ENTRIES_STORAGE_KEY, JSON.stringify(remainingGuestEntries));
+            writeJsonStorage(GUEST_ENTRIES_STORAGE_KEY, remainingGuestEntries);
 
             // 홈·데이터 관리 화면의 미합산 장부 배너 숫자를 즉시 다시 계산하도록 알립니다.
             if (typeof window !== 'undefined') {
@@ -955,6 +974,7 @@ export function DeliveryProvider({ children }) {
             const latestFinalValue = readJsonStorage(accountKey, []);
             currentEntries = Array.isArray(latestFinalValue) ? latestFinalValue : [];
             if (currentOwnerRef.current === user.id) setEntries(currentEntries);
+            await flushPendingIndexedDbWrites();
 
             return {
                 success: failedCount === 0,
@@ -1083,8 +1103,9 @@ export function DeliveryProvider({ children }) {
                 }
                 const accountKey = getDeliveryEntriesStorageKey(ownerId);
                 try {
-                    const saved = JSON.parse(localStorage.getItem(accountKey) || '[]');
-                    syncToStorage(saved.filter(entry => !uniqueIds.some(id => String(id) === String(entry.id))), ownerId);
+                    const saved = readJsonStorage(accountKey, []);
+                    const safeSaved = Array.isArray(saved) ? saved : [];
+                    syncToStorage(safeSaved.filter(entry => !uniqueIds.some(id => String(id) === String(entry.id))), ownerId);
                 } catch (storageError) {
                     console.warn('[Delivery] 일괄 삭제 후 로컬 저장 실패:', storageError);
                 }
@@ -1159,12 +1180,13 @@ export function DeliveryProvider({ children }) {
             try {
                 if (isLoggedIn && user) {
                     await supabase.from('entries').delete().eq('user_id', user.id);
-                    localStorage.removeItem(getDeliveryEntriesStorageKey(user.id));
+                    removeDeliveryEntriesForOwner(user.id);
                     if (currentOwnerRef.current === user.id) setEntries([]);
                 } else {
-                    lastSRef.current = 0; lastZRef.current = 0; localStorage.removeItem(getDeliveryEntriesStorageKey(null));
+                    lastSRef.current = 0; lastZRef.current = 0; removeDeliveryEntriesForOwner(null);
                     if (currentOwnerRef.current === null) setEntries([]);
                 }
+                await flushPendingIndexedDbWrites();
             } catch (err) { alert(err.message); } finally { setIsLoading(false); }
         }
     }, [isLoggedIn, user]);
@@ -1180,7 +1202,7 @@ export function DeliveryProvider({ children }) {
             }
 
             const ownerId = isLoggedIn && user?.id ? user.id : null;
-            localStorage.removeItem(getDeliveryEntriesStorageKey(ownerId));
+            removeDeliveryEntriesForOwner(ownerId);
 
             if (ownerId) {
                 try {
@@ -1193,10 +1215,11 @@ export function DeliveryProvider({ children }) {
             } else {
                 // Guest deletion must not remove backup markers owned by a
                 // previously signed-in account on this device.
-                localStorage.removeItem(GUEST_ENTRIES_STORAGE_KEY);
+                removeDeliveryEntriesForOwner(null);
                 clearDeviceLegacyData();
             }
 
+            await flushPendingIndexedDbWrites();
             lastSRef.current = 0;
             lastZRef.current = 0;
             setEntries([]);

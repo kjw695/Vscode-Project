@@ -1,4 +1,5 @@
 import { GUEST_ENTRIES_STORAGE_KEY } from './guestLedgerImport';
+import { readJsonStorage, writeJsonStorage } from './accountDataStorage';
 
 const UNCLASSIFIED_KEY = 'legacy_unclassified:v2';
 
@@ -123,7 +124,7 @@ export function applyDevDemoSeed(userId = null) {
 
     let existingGuests = [];
     try {
-        const parsed = JSON.parse(localStorage.getItem(GUEST_ENTRIES_STORAGE_KEY) || '[]');
+        const parsed = readJsonStorage(GUEST_ENTRIES_STORAGE_KEY, []);
         if (Array.isArray(parsed)) {
             existingGuests = parsed.filter((entry) => !demoIds.has(entry?.id));
         }
@@ -131,9 +132,9 @@ export function applyDevDemoSeed(userId = null) {
         existingGuests = [];
     }
 
-    localStorage.setItem(
+    writeJsonStorage(
         GUEST_ENTRIES_STORAGE_KEY,
-        JSON.stringify([...demoGuests, ...existingGuests])
+        [...demoGuests, ...existingGuests]
     );
 
     const demoLegacy = buildDemoUnclassifiedEntries();
@@ -156,10 +157,10 @@ export function applyDevDemoSeed(userId = null) {
 export function clearDevDemoSeed() {
     const demoGuestIds = new Set(buildDemoGuestEntries().map((entry) => entry.id));
     try {
-        const parsed = JSON.parse(localStorage.getItem(GUEST_ENTRIES_STORAGE_KEY) || '[]');
+        const parsed = readJsonStorage(GUEST_ENTRIES_STORAGE_KEY, []);
         if (Array.isArray(parsed)) {
             const remaining = parsed.filter((entry) => !demoGuestIds.has(entry?.id));
-            localStorage.setItem(GUEST_ENTRIES_STORAGE_KEY, JSON.stringify(remaining));
+            writeJsonStorage(GUEST_ENTRIES_STORAGE_KEY, remaining);
         }
     } catch (_) {}
 

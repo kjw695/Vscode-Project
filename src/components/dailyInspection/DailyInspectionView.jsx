@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ClipboardCheck, Printer, History, CalendarDays, ChevronLeft, ChevronRight, Bell, X } from 'lucide-react';
-import { listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, savePendingDailyInspectionProfileIdentity, clearPendingDailyInspectionProfileIdentity, listAllLocalDailyInspectionRecords, markDailyInspectionRecordSynced, isDailyInspectionLegacyMigrationComplete, markDailyInspectionLegacyMigrationComplete } from '../../services/dailyInspectionService';
+import { hydrateDailyInspectionStorage, listDailyInspectionRecords, readDailyInspectionRecord, saveDailyInspectionRecord, readSavedDriverSignature, saveSavedDriverSignature, readSavedTransportCompanyName, saveSavedTransportCompanyName, readSavedDriverIdentity, saveSavedDriverIdentity, savePendingDailyInspectionProfileIdentity, clearPendingDailyInspectionProfileIdentity, listAllLocalDailyInspectionRecords, markDailyInspectionRecordSynced, isDailyInspectionLegacyMigrationComplete, markDailyInspectionLegacyMigrationComplete } from '../../services/dailyInspectionService';
 import { readLatestDailyInspectionSignatureFromServer, saveDailyInspectionSignatureToServer, readDailyInspectionRecordFromServer, listDailyInspectionRecordsFromServer, listRecentDailyInspectionDatesFromServer, saveDailyInspectionRecordToServer, saveDailyInspectionProfileIdentityToServer, getDeviceDateKey, getDeviceDateYearsAgo } from '../../services/dailyInspectionCloudService';
 import { syncPendingDailyInspectionRecords, waitForDailyInspectionSync } from '../../services/dailyInspectionSyncService';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -191,6 +191,9 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
 
  const refreshRecords=async()=>{
   const refreshRequestId=++refreshRequestIdRef.current;
+  // IndexedDB 점검·서명 카드를 먼저 적재해 localStorage 정리 이후에도 기기 기록을 즉시 표시합니다.
+  await hydrateDailyInspectionStorage(userId);
+  if(refreshRequestId!==refreshRequestIdRef.current)return;
   // 기기 기록은 서버 요청 전에 즉시 표시합니다. 이미 입력을 시작했다면 화면의 값을 건드리지 않습니다.
   const localLatest=readDailyInspectionRecord(userId,date);
   const cachedCompanyName=readSavedTransportCompanyName(userId);
@@ -367,6 +370,8 @@ const DailyInspectionView=({onBack,onSaved,date,userId,profile,isDarkMode,isAndr
   setLoadedMonth('');
   const [year,month]=selectedMonth.split('-');
   const refreshMonth=async()=>{
+   await hydrateDailyInspectionStorage(userId);
+   if(!active)return;
    try{
     if(authUser?.id){
      const records=await listDailyInspectionRecordsFromServer(year,month);

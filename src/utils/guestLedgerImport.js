@@ -1,4 +1,4 @@
-import { getDeliveryEntriesStorageKey, readJsonStorage } from './accountDataStorage';
+import { getDeliveryEntriesStorageKey, readJsonStorage, writeJsonStorage } from './accountDataStorage';
 
 export const GUEST_ENTRIES_STORAGE_KEY = getDeliveryEntriesStorageKey(null);
 export const GUEST_ENTRIES_IMPORT_BACKUP_KEY = 'deliveryEntries:v2:guest:imported-backup';
@@ -85,7 +85,7 @@ export function deleteAvailableGuestEntries(userId) {
     ));
     const deletedCount = allGuestEntries.length - remainingEntries.length;
 
-    localStorage.setItem(GUEST_ENTRIES_STORAGE_KEY, JSON.stringify(remainingEntries));
+    writeJsonStorage(GUEST_ENTRIES_STORAGE_KEY, remainingEntries);
     if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('deliverytracker:guest-ledger-updated'));
     }
