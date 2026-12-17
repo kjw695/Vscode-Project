@@ -876,7 +876,49 @@ export default function Calendar({
                 reservedExternalDaysByEmployee: reservedExternalDaysByEmployee
             });
 
-            setGeneratedSchedule(result.schedule || {});
+            // 겸직 지원자는 대타할 고정기사 배정이 실제로 있는 날에만 출근(주황색 백업)으로 유지하고,
+            // 대타 배정이 없는 날에는 '대기/근무' 대신 자동으로 휴무(미투입) 처리합니다.
+            const supportMembers = activeTeamEmployees.filter(function (emp) {
+                return Boolean(emp._isSupportMember);
+            });
+            const cleanedSchedule = Object.assign({}, result.schedule || {});
+            if (supportMembers.length > 0) {
+                Object.keys(cleanedSchedule).forEach(function (dateKey) {
+                    const dayRec = cleanedSchedule[dateKey];
+                    if (!dayRec) return;
+                    const subsList = Array.isArray(dayRec.subs) ? dayRec.subs : [];
+                    const offIds = Array.isArray(dayRec.offEmployeeIds) ? dayRec.offEmployeeIds.slice() : [];
+                    const subOffNames = Array.isArray(dayRec.subOffs) ? dayRec.subOffs.slice() : [];
+                    let changed = false;
+
+                    supportMembers.forEach(function (supEmp) {
+                        const isAssignedBackupToday = subsList.some(function (subItem) {
+                            return String(subItem.subId) === String(supEmp.id);
+                        });
+                        if (!isAssignedBackupToday) {
+                            const alreadyInOffIds = offIds.some(function (id) {
+                                return String(id) === String(supEmp.id);
+                            });
+                            if (!alreadyInOffIds) {
+                                offIds.push(supEmp.id);
+                                if (supEmp.name && subOffNames.indexOf(supEmp.name) < 0) {
+                                    subOffNames.push(supEmp.name);
+                                }
+                                changed = true;
+                            }
+                        }
+                    });
+
+                    if (changed) {
+                        cleanedSchedule[dateKey] = Object.assign({}, dayRec, {
+                            offEmployeeIds: offIds,
+                            subOffs: subOffNames
+                        });
+                    }
+                });
+            }
+
+            setGeneratedSchedule(cleanedSchedule);
             setWarnings(result.warnings || []);
             setWarningsAcknowledged(false);
             setScheduleStatus('generated');
