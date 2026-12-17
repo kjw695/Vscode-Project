@@ -764,7 +764,19 @@ export default function Calendar({
                 getEmployeeRoute(employee, routes).toLowerCase().includes(normalisedSearch);
             const type = getEmployeeType(employee);
             const matchesType = employeeTypeFilter === 'all' || employeeTypeFilter === type;
-            return matchesName && matchesType;
+            if (!matchesName || !matchesType) return false;
+
+            // 예비 인원은 해당 주에 실제 출근(배정)이 있는 경우에만 메인 주간 근무표에 표시합니다.
+            // (단, 직무 필터에서 '예비 인원'을 직접 선택한 경우에는 목록을 확인할 수 있도록 표시합니다.)
+            if (type === 'standby' && employeeTypeFilter !== 'standby') {
+                if (!isScheduleGenerated) return false;
+                const workedAnyDayInWeek = weekDates.some(function (date) {
+                    const info = getCellStatus(employee, date, generatedSchedule, year, month);
+                    return info.status === 'work' || info.status === 'backup';
+                });
+                if (!workedAnyDayInWeek) return false;
+            }
+            return true;
         });
 
         // 예비 인원은 어떤 정렬 기준에서도 항상 맨 뒤에 배치합니다.
@@ -816,7 +828,7 @@ export default function Calendar({
             const standbyB = getEmployeeType(b) === 'standby' ? 1 : 0;
             return standbyA - standbyB;
         });
-    }, [activeTeamEmployees, search, routes, employeeTypeFilter, sortOrder]);
+    }, [activeTeamEmployees, search, routes, employeeTypeFilter, sortOrder, isScheduleGenerated, weekDates, generatedSchedule, year, month]);
 
     const handleJumpToToday = function () {
         const today = new Date();
