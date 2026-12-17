@@ -84,10 +84,12 @@ export default function UncoveredRouteAssignModal({
             .map((rt) => rt.trim())
             .filter(Boolean);
 
-        const extraRoutes = (Array.isArray(dayRecord?.extraRouteAssignments) ? dayRecord.extraRouteAssignments : [])
-            .filter((item) => item && String(item.assigneeId) === String(emp.id))
+        const extraItems = (Array.isArray(dayRecord?.extraRouteAssignments) ? dayRecord.extraRouteAssignments : [])
+            .filter((item) => item && String(item.assigneeId) === String(emp.id));
+        const extraRoutes = extraItems
             .map((item) => String(item.routeName || '').trim())
             .filter(Boolean);
+        const isOffDaySupportOnly = extraItems.length > 0 && extraItems.every((item) => Boolean(item.assigneeWasOff));
 
         const ownedRoutes = (!emp._isSupportMember && emp.type !== 'standby')
             ? (allTeamRoutes || [])
@@ -101,20 +103,21 @@ export default function UncoveredRouteAssignModal({
             emp.employee_type === 'substitute' ||
             emp.type === 'standby';
 
-        if (isBackupOrSupport) {
+        if (isBackupOrSupport || isOffDaySupportOnly) {
             const activeRoutes = Array.from(new Set(isOffToday ? [] : [...subRoutes, ...extraRoutes]));
             if (activeRoutes.length > 0) {
                 return {
                     routeText: activeRoutes.join(', '),
-                    sortRouteKey: activeRoutes[0]
+                    sortRouteKey: activeRoutes[0],
+                    wasOffOriginally: isOffDaySupportOnly
                 };
             }
             if (!isOffToday) {
-                return { routeText: '대기 근무', sortRouteKey: '' };
+                return { routeText: '대기 근무', sortRouteKey: '', wasOffOriginally: false };
             }
-            if (emp._isSupportMember) return { routeText: '겸직 지원', sortRouteKey: '' };
-            if (emp.type === 'standby') return { routeText: '예비 인원', sortRouteKey: '' };
-            return { routeText: '배정 노선 없음', sortRouteKey: '' };
+            if (emp._isSupportMember) return { routeText: '겸직 지원', sortRouteKey: '', wasOffOriginally: false };
+            if (emp.type === 'standby') return { routeText: '예비 인원', sortRouteKey: '', wasOffOriginally: false };
+            return { routeText: '배정 노선 없음', sortRouteKey: '', wasOffOriginally: false };
         }
 
         const combinedFixedRoutes = Array.from(new Set([
@@ -124,10 +127,11 @@ export default function UncoveredRouteAssignModal({
         if (combinedFixedRoutes.length > 0) {
             return {
                 routeText: combinedFixedRoutes.join(', '),
-                sortRouteKey: combinedFixedRoutes[0]
+                sortRouteKey: combinedFixedRoutes[0],
+                wasOffOriginally: false
             };
         }
-        return { routeText: '노선 미지정', sortRouteKey: '' };
+        return { routeText: '노선 미지정', sortRouteKey: '', wasOffOriginally: false };
     };
 
     // 좌측 직원 목록을 근무자 / 휴무자 / 예비 인원 3그룹으로 분류하고 기본 노선순으로 정렬합니다. (휴무 본인 제외)
@@ -145,7 +149,7 @@ export default function UncoveredRouteAssignModal({
                 ? isOffEmployeeFn(dayRecord, emp)
                 : false;
             const externalCamp = externalBusyTeamByEmployeeDate[String(emp.id) + '__' + dateKey] || '';
-            const { routeText, sortRouteKey } = getEmpRouteInfo(emp, isOffToday);
+            const { routeText, sortRouteKey, wasOffOriginally } = getEmpRouteInfo(emp, isOffToday);
 
             const enriched = {
                 employee: emp,
@@ -154,6 +158,7 @@ export default function UncoveredRouteAssignModal({
                 loginId: emp.accountUsername || '',
                 routeText,
                 sortRouteKey,
+                wasOffOriginally,
                 isStandby,
                 isSupport: Boolean(emp._isSupportMember),
                 isSub: emp.type === 'sub' || emp.employee_type === 'substitute',
@@ -268,7 +273,7 @@ export default function UncoveredRouteAssignModal({
                 targetBaseName: targetBaseEmployee.name,
                 assigneeId: cand.employee.id,
                 assigneeName: cand.name,
-                assigneeWasOff: cand.isOffToday || cand.isStandby
+                assigneeWasOff: cand.isOffToday || cand.isStandby || cand.wasOffOriginally
             });
         });
 

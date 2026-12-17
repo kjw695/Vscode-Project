@@ -138,4 +138,50 @@ describe('weekly schedule Excel export', () => {
         expect(standbyDay1[5]).toBe('출근');
         expect(standbyDay1[7]).toBe('605B');
     });
+
+    test('exports only assigned extra route when an OFF fixed driver covers an uncovered route', () => {
+        const firstDayKey = dateKey(weekDates[0]);
+        const scheduleWithOffFixedSupport = Object.fromEntries(weekDates.map((date) => {
+            const key = dateKey(date);
+            if (key === firstDayKey) {
+                return [key, {
+                    offEmployeeIds: ['base-off-a'],
+                    subs: [{ subId: 'sub-1', subName: '백업1', targetBaseId: 'base-off-b', targetBaseName: '이영희', routeName: '606A' }],
+                    extraRouteAssignments: [
+                        {
+                            routeName: '605A',
+                            targetBaseId: 'base-off-a',
+                            targetBaseName: '김철수',
+                            assigneeId: 'base-off-b',
+                            assigneeName: '이영희',
+                            assigneeWasOff: true
+                        }
+                    ]
+                }];
+            }
+            return [key, { offEmployeeIds: ['sub-1'], subs: [] }];
+        }));
+
+        const rows = buildWeeklyScheduleExportRows({
+            employees: [
+                { id: 'base-off-a', name: '김철수', type: 'base', accountUsername: 'driver_a', excelRotations: ['1회전'] },
+                { id: 'base-off-b', name: '이영희', type: 'base', accountUsername: 'driver_b', excelRotations: ['1회전'] },
+                { id: 'sub-1', name: '백업1', type: 'sub', accountUsername: 'sub_1', excelRotations: ['1회전'] }
+            ],
+            routes: [
+                { name: '605A', assigned_emp_id: 'base-off-a' },
+                { name: '606A', assigned_emp_id: 'base-off-b' }
+            ],
+            schedule: scheduleWithOffFixedSupport,
+            weekDates,
+            team: { shift: 'day' },
+            businessRegistrationNumber: '1234567890',
+            campName: '청주1'
+        });
+
+        const driverBDay1 = rows.find((r) => r[0] === firstDayKey && r[4] === 'driver_b');
+        // 원래 휴무였던 고정 기사(606A)가 빈 노선(605A) 지원으로 출근하면 본인 고정 노선(606A)은 제외되고 605A만 출력됩니다.
+        expect(driverBDay1[5]).toBe('출근');
+        expect(driverBDay1[7]).toBe('605A');
+    });
 });

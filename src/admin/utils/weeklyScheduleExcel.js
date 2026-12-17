@@ -37,14 +37,12 @@ function normalizeCommaList(value) {
     )).join(',');
 }
 
-function getExtraAssignedRoutesForEmployee(record, employee) {
+function getExtraAssignedItemsForEmployee(record, employee) {
     if (!record || !employee || !Array.isArray(record.extraRouteAssignments)) return [];
     return record.extraRouteAssignments
         .filter(function (item) {
             return item && String(item.assigneeId || '') === String(employee.id) && item.routeName;
-        })
-        .map(function (item) { return String(item.routeName).trim(); })
-        .filter(Boolean);
+        });
 }
 
 function isEmployeeOff(record, employee) {
@@ -169,10 +167,18 @@ export function buildWeeklyScheduleExportRows(options) {
             let routeValue = '';
 
             if (isWorking) {
-                const extraRoutes = getExtraAssignedRoutesForEmployee(record, employee);
-                const baseRouteTokens = isBackup
-                    ? String(assignment?.routeName || '').split(',')
-                    : getEmployeeRoutes(employee, routes).split(',');
+                const extraItems = getExtraAssignedItemsForEmployee(record, employee);
+                const extraRoutes = extraItems
+                    .map(function (item) { return String(item.routeName).trim(); })
+                    .filter(Boolean);
+                // 원래 휴무였던 고정 기사가 빈 노선 지원으로만 출근한 경우 본인 고정 노선은 제외하고 지원 노선만 출력합니다.
+                const isOffDaySupportOnly = extraItems.length > 0 &&
+                    extraItems.every(function (item) { return Boolean(item.assigneeWasOff); });
+                const baseRouteTokens = isOffDaySupportOnly
+                    ? []
+                    : (isBackup
+                        ? String(assignment?.routeName || '').split(',')
+                        : getEmployeeRoutes(employee, routes).split(','));
                 routeValue = normalizeCommaList(baseRouteTokens.concat(extraRoutes));
                 if (!rotation) {
                     errors.push((employee.name || loginId) + ': ' + allowedRotations.join(', ') + ' 중 회전을 설정해주세요.');

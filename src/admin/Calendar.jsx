@@ -1425,7 +1425,8 @@ export default function Calendar({
                     targetBaseId: String(targetBaseEmployee.id),
                     targetBaseName: String(targetBaseEmployee.name || ''),
                     assigneeId: String(item.assigneeId),
-                    assigneeName: String(item.assigneeName || '')
+                    assigneeName: String(item.assigneeName || ''),
+                    assigneeWasOff: Boolean(item.assigneeWasOff)
                 };
             });
 
@@ -1838,14 +1839,17 @@ export default function Calendar({
 
         const isBackupStandby = getEmployeeType(employee) === 'sub';
         const isSupportOrReserve = isBackupStandby || employee.type === 'standby' || Boolean(employee._isSupportMember);
-        if (isSupportOrReserve && extraRouteNames.length > 0) {
+        // 원래 휴무였던 고정 기사가 빈 노선 지원으로만 출근한 경우 본인 고정 노선은 빼고 지원 노선만 표시합니다.
+        const isOffDaySupportOnly = extraAssigned.length > 0 &&
+            extraAssigned.every(function (item) { return Boolean(item.assigneeWasOff); });
+        if ((isSupportOrReserve || isOffDaySupportOnly) && extraRouteNames.length > 0) {
             const targetNames = Array.from(new Set(extraAssigned.map(function (item) { return item.targetBaseName; }).filter(Boolean)));
             const extraRoutesLabel = extraRouteNames.join(', ');
             return (
                 <button
                     type="button"
                     onClick={function () { handleToggleOff(employee, date); }}
-                    title={'빈 노선 추가 지원: ' + extraRoutesLabel + ' (누르면 휴무 지정)'}
+                    title={(isOffDaySupportOnly ? '휴무일 추가 지원: ' : '빈 노선 추가 지원: ') + extraRoutesLabel + ' (누르면 휴무 지정)'}
                     className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
                 >
                     <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
