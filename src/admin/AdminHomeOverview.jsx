@@ -88,7 +88,7 @@ export default function AdminHomeOverview({
     const metrics = useMemo(() => {
         const activeEmployees = employees.filter((emp) => emp.active !== false);
         const baseEmployees = activeEmployees.filter(
-            (emp) => emp.type !== 'sub' && emp.employee_type !== 'substitute'
+            (emp) => emp.type !== 'sub' && emp.employee_type !== 'substitute' && emp.type !== 'standby'
         );
         const subEmployees = activeEmployees.filter(
             (emp) => emp.type === 'sub' || emp.employee_type === 'substitute'

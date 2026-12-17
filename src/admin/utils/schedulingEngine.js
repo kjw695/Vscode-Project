@@ -56,6 +56,7 @@ export function generateWeeklySchedule(options = {}) {
         substitutePermissions: options.substitutePermissions || [],
         fixedDaysOff: options.fixedDaysOff || [],
         substituteWorkHistory: options.substituteWorkHistory || [],
+        externalBusyDatesByEmployee: options.externalBusyDatesByEmployee || {},
         // 격주 패턴은 월이 바뀌어도 초기화하지 않고 주차를 연속해서 계산합니다.
         weekIndexOffset: getStableWeekIndex(sunday)
     });
@@ -67,6 +68,7 @@ function generateScheduleForWeeks(options) {
     const substitutePermissions = options.substitutePermissions || [];
     const fixedDaysOff = options.fixedDaysOff || [];
     const substituteWorkHistory = options.substituteWorkHistory || [];
+    const externalBusyDatesByEmployee = options.externalBusyDatesByEmployee || {};
     const weekIndexOffset = Number(options.weekIndexOffset || 0);
 
     const activeEmployees = employees.filter(function (employee) {
@@ -78,11 +80,37 @@ function generateScheduleForWeeks(options) {
     const substitutes = activeEmployees.filter(function (employee) {
         return getEmployeeType(employee) === 'sub';
     });
+    const standbyEmployees = activeEmployees.filter(function (employee) {
+        return getEmployeeType(employee) === 'standby';
+    });
 
     const allDateKeys = new Set([].concat.apply([], weeks));
     const scheduleResult = {};
     const warnings = [];
     const allOffs = {};
+
+    // 예비 인원(간부·사장·비상 대기 인원)은 자동 배차에서 제외하고 기본 전일 휴무로 둡니다.
+    standbyEmployees.forEach(function (employee) {
+        allDateKeys.forEach(function (dateKey) {
+            if (!allOffs[dateKey]) allOffs[dateKey] = [];
+            if (!containsId(allOffs[dateKey], employee.id)) {
+                allOffs[dateKey].push(employee.id);
+            }
+        });
+    });
+
+    // 타 캠프(겸직)에 이미 출근이 확정·저장된 날짜는 이중 배정을 막기 위해 현재 캠프에서 출근 불가(휴무) 처리합니다.
+    activeEmployees.forEach(function (employee) {
+        const busyDates = externalBusyDatesByEmployee[String(employee.id)];
+        if (!Array.isArray(busyDates) || busyDates.length === 0) return;
+        busyDates.forEach(function (dateKey) {
+            if (!allDateKeys.has(dateKey)) return;
+            if (!allOffs[dateKey]) allOffs[dateKey] = [];
+            if (!containsId(allOffs[dateKey], employee.id)) {
+                allOffs[dateKey].push(employee.id);
+            }
+        });
+    });
 
     fixedDaysOff.forEach(function (off) {
         if (!off || !off.date || off.employee_id == null) return;
@@ -147,10 +175,21 @@ function generateScheduleForWeeks(options) {
     // 백업 직원의 휴무부터 배치해 대체 가능 인원을 먼저 확보합니다.
     const patternOrder = substitutes.concat(baseEmployees);
     patternOrder.forEach(function (employee) {
+        const externalBusySet = new Set(
+            Array.isArray(externalBusyDatesByEmployee[String(employee.id)])
+                ? externalBusyDatesByEmployee[String(employee.id)]
+                : []
+        );
+
         weeks.forEach(function (weekDates, weekIndex) {
-            const workDays = getWorkDaysForWeek(employee, weekIndexOffset + weekIndex);
+            const rawWorkDays = getWorkDaysForWeek(employee, weekIndexOffset + weekIndex);
+            // 타 캠프(겸직)에서 이번 주 이미 근무하는 일수만큼 현재 캠프의 목표 근무일수를 차감하여 주간 휴무일을 보장합니다.
+            const externalWorkDaysInWeek = weekDates.filter(function (dateKey) {
+                return externalBusySet.has(dateKey);
+            }).length;
+            const workDays = Math.max(0, rawWorkDays - externalWorkDaysInWeek);
             const targetOffCount = Math.max(0, weekDates.length - Math.min(workDays, weekDates.length));
-            if (workDays >= 7) {
+            if (rawWorkDays >= 7) {
                 warnings.push(
                     '[휴무 없음 경고] ' + employee.name + ': ' + weekDates[0] +
                     ' 주간은 격주 6일 패턴에 따라 7일 근무 기준(휴무 0일)이 됩니다. ' +
@@ -293,6 +332,7 @@ function generateScheduleForWeeks(options) {
 
 function getEmployeeType(employee) {
     const rawType = String(employee.type || employee.employee_type || employee.employeeType || '').toLowerCase();
+    if (rawType === 'standby' || rawType === 'reserve' || rawType === '예비') return 'standby';
     if (rawType === 'sub' || rawType === 'substitute' || rawType === 'backup' || rawType === '대체') return 'sub';
     if (rawType === 'base' || rawType === 'fixed' || rawType === 'fixed_employee' || rawType === '고정') return 'base';
     return 'base';

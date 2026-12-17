@@ -506,10 +506,82 @@ export default function Calendar({
     ]);
 
     const activeTeamEmployees = useMemo(function () {
-        return employees.filter(function (employee) {
-            return employee.active !== false && String(employee.team_id) === String(selectedTeam);
+        const primary = [];
+        const supporting = [];
+        employees.forEach(function (employee) {
+            if (employee.active === false) return;
+            if (String(employee.team_id) === String(selectedTeam)) {
+                primary.push(employee);
+                return;
+            }
+            if (
+                Array.isArray(employee.supportTeamIds) &&
+                employee.supportTeamIds.some(function (supId) { return String(supId) === String(selectedTeam); })
+            ) {
+                supporting.push(Object.assign({}, employee, { _isSupportMember: true }));
+            }
         });
+        return primary.concat(supporting);
     }, [employees, selectedTeam]);
+
+    // 같은 주차에 다른 캠프(겸직 팀)에서 이미 출근이 잡혀 있는 날짜를 집계하여
+    // 이중 배정 방지 및 주간 총 근무일수(휴무일) 차감 계산에 활용합니다.
+    const externalBusyInfo = useMemo(function () {
+        const datesByEmployee = {};
+        const teamLabelByEmployeeDate = {};
+        if (!selectedTeam || !weekStartKey || activeTeamEmployees.length === 0) {
+            return { datesByEmployee, teamLabelByEmployeeDate };
+        }
+
+        const relevantEmpIds = new Set(activeTeamEmployees.map(function (emp) { return String(emp.id); }));
+        const weekDateKeys = weekDates.map(function (d) { return formatDate(d); });
+
+        teams.forEach(function (otherTeam) {
+            if (String(otherTeam.id) === String(selectedTeam)) return;
+            let otherRecord = null;
+            try {
+                const raw = localStorage.getItem('my_schedule_' + String(otherTeam.id) + '_' + weekStartKey);
+                if (raw) otherRecord = JSON.parse(raw);
+            } catch (err) {
+                return;
+            }
+            const otherSchedule = otherRecord && otherRecord.schedule;
+            if (!otherSchedule || typeof otherSchedule !== 'object') return;
+
+            const otherLabel = otherTeam.excelCampName || otherTeam.name || '타 캠프';
+            weekDateKeys.forEach(function (dateKey) {
+                const dayRecord = otherSchedule[dateKey];
+                if (!dayRecord) return;
+
+                activeTeamEmployees.forEach(function (emp) {
+                    const empIdStr = String(emp.id);
+                    if (!relevantEmpIds.has(empIdStr)) return;
+
+                    // 해당 직원이 otherTeam의 주 소속이거나 겸직 팀 목록에 포함된 경우에만 출근 여부를 판정합니다.
+                    const belongsToOther = String(emp.team_id) === String(otherTeam.id) ||
+                        (Array.isArray(emp.supportTeamIds) &&
+                            emp.supportTeamIds.some(function (id) { return String(id) === String(otherTeam.id); }));
+                    if (!belongsToOther) return;
+
+                    const isAssignedSubInOther = Array.isArray(dayRecord.subs) &&
+                        dayRecord.subs.some(function (item) { return String(item.subId) === empIdStr; });
+                    const isOffInOther = isOffRecord(dayRecord, emp);
+                    const isPrimaryInOther = String(emp.team_id) === String(otherTeam.id);
+
+                    const workedInOther = isAssignedSubInOther || (isPrimaryInOther && !isOffInOther && emp.type !== 'standby');
+                    if (workedInOther) {
+                        if (!datesByEmployee[empIdStr]) datesByEmployee[empIdStr] = [];
+                        if (datesByEmployee[empIdStr].indexOf(dateKey) < 0) {
+                            datesByEmployee[empIdStr].push(dateKey);
+                        }
+                        teamLabelByEmployeeDate[empIdStr + '__' + dateKey] = otherLabel;
+                    }
+                });
+            });
+        });
+
+        return { datesByEmployee, teamLabelByEmployeeDate };
+    }, [activeTeamEmployees, selectedTeam, teams, weekDates, weekStartKey]);
 
     const teamRoutes = useMemo(function () {
         return routes.filter(function (route) {
@@ -673,7 +745,14 @@ export default function Calendar({
         setScheduleStatus('processing');
         try {
             const teamEmployeesWithRoutes = activeTeamEmployees.map(function (employee) {
+                // 겸직(지원) 직원은 '타 캠프 자동배차 포함'이 켜져 있을 때만 백업 후보(sub)로 참여하고,
+                // 꺼져 있으면 자동 배차에서 제외(standby)되어 수동 배정용으로 대기합니다.
+                const effectiveType = employee._isSupportMember
+                    ? (employee.includeSupportInAutoSchedule ? 'sub' : 'standby')
+                    : employee.type;
                 return Object.assign({}, employee, {
+                    type: effectiveType,
+                    team_id: selectedTeam,
                     route: getEmployeeRoute(employee, routes)
                 });
             });
@@ -682,7 +761,8 @@ export default function Calendar({
                 employees: teamEmployeesWithRoutes,
                 substitutePermissions: substitutePermissions || [],
                 fixedDaysOff: fixedDaysOff || [],
-                substituteWorkHistory: substituteWorkHistory || []
+                substituteWorkHistory: substituteWorkHistory || [],
+                externalBusyDatesByEmployee: externalBusyInfo.datesByEmployee
             });
 
             setGeneratedSchedule(result.schedule || {});
@@ -1285,19 +1365,40 @@ export default function Calendar({
         }
 
         if (info.status === 'off') {
+            const externalCampName = externalBusyInfo.teamLabelByEmployeeDate[String(employee.id) + '__' + formatDate(date)] || '';
+            if (externalCampName) {
+                return (
+                    <button
+                        type="button"
+                        onClick={function () { handleToggleOff(employee, date); }}
+                        title={externalCampName + ' 캠프에 출근 예정 (누르면 수동 변경)'}
+                        className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-1 text-left transition hover:bg-indigo-100 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                    >
+                        <span className="w-full truncate text-center text-[9px] font-black text-indigo-800 md:text-left md:text-xs">
+                            타 캠프
+                        </span>
+                        {isDetailed && (
+                            <span className="hidden w-full truncate text-[10px] font-semibold text-indigo-600 md:block">
+                                {externalCampName} 출근
+                            </span>
+                        )}
+                    </button>
+                );
+            }
+            const isStandbyOff = employee.type === 'standby';
             return (
                 <button
                     type="button"
                     onClick={function () { handleToggleOff(employee, date); }}
-                    title="누르면 근무로 변경"
+                    title={isStandbyOff ? '예비 인원 대기 중 (누르면 비상 투입으로 변경)' : '누르면 근무로 변경'}
                     className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-left transition hover:bg-slate-200/80 md:min-h-[44px] md:px-2.5 md:py-1.5"
                 >
                     <span className="w-full text-center text-[9px] font-black text-slate-600 md:text-left md:text-xs">
-                        휴무
+                        {isStandbyOff ? '대기' : '휴무'}
                     </span>
                     {isDetailed && (
                         <span className="hidden w-full truncate text-[10px] font-medium text-slate-400 md:block">
-                            종일 휴무
+                            {isStandbyOff ? '예비 (엑셀 제외)' : '종일 휴무'}
                         </span>
                     )}
                 </button>
@@ -1614,6 +1715,7 @@ export default function Calendar({
                                     <option value="all">직무 · 전체 ({activeTeamEmployees.length}명)</option>
                                     <option value="base">직무 · 고정 기사</option>
                                     <option value="sub">직무 · 백업 기사</option>
+                                    <option value="standby">직무 · 예비 인원</option>
                                 </select>
 
                                 <select
@@ -1821,7 +1923,9 @@ export default function Calendar({
                                     </thead>
                                     <tbody>
                                         {filteredEmployees.map(function (employee) {
-                                            const isBackupType = getEmployeeType(employee) === 'sub';
+                                            const isStandbyType = employee.type === 'standby';
+                                            const isSupportVisitor = Boolean(employee._isSupportMember);
+                                            const isBackupType = !isStandbyType && (isSupportVisitor || getEmployeeType(employee) === 'sub');
                                             const routeText = getEmployeeRoute(employee, routes);
                                             const weeklyDays = getEmployeeWeeklyWorkDays(employee);
                                             const patternText = String(employee.pattern || employee.work_pattern || '주 5일');
@@ -1831,18 +1935,24 @@ export default function Calendar({
                                                     <th
                                                         scope="row"
                                                         className={'sticky left-0 z-20 border-b border-r border-slate-200 px-2 py-2 text-left md:px-4 md:py-2.5 ' + (
-                                                            isBackupType ? 'bg-amber-50/70' : 'bg-white'
+                                                            isStandbyType ? 'bg-slate-50/90' : isBackupType ? 'bg-amber-50/70' : 'bg-white'
                                                         )}
                                                         style={{ left: 0 }}
                                                     >
                                                         <div className="hidden items-center gap-1.5 text-[10px] font-semibold text-slate-400 md:flex">
                                                             <span className={'rounded px-1.5 py-0.5 font-extrabold ' + (
-                                                                isBackupType ? 'bg-teal-100 text-teal-800' : 'bg-blue-50 text-[#1b4994]'
+                                                                isSupportVisitor
+                                                                    ? 'bg-indigo-100 text-indigo-800'
+                                                                    : isStandbyType
+                                                                        ? 'bg-slate-200 text-slate-700'
+                                                                        : isBackupType
+                                                                            ? 'bg-teal-100 text-teal-800'
+                                                                            : 'bg-blue-50 text-[#1b4994]'
                                                             )}>
-                                                                {isBackupType ? '백업' : '고정'}
+                                                                {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
                                                             </span>
                                                             <span className="max-w-[105px] truncate text-slate-500" title={routeText}>
-                                                                {routeText}
+                                                                {isStandbyType ? '비상 대기' : routeText}
                                                             </span>
                                                             <span>· {patternText}</span>
                                                         </div>

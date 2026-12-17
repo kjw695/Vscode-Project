@@ -762,8 +762,9 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
         });
     });
 
-    // 각 loginId의 주 소속 캠프 결정 (근무일수 및 전체 행 수가 가장 많은 캠프)
+    // 각 loginId의 주 소속 캠프 및 겸직(지원) 캠프 결정 (근무일수 및 전체 행 수가 가장 많은 캠프가 주 소속)
     const primaryCampByLoginId = new Map();
+    const supportCampKeysByLoginId = new Map();
     const crossCampNotesByLoginId = new Map();
 
     driverCampStats.forEach((perCampMap, loginId) => {
@@ -778,11 +779,17 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
         });
         primaryCampByLoginId.set(loginId, sortedCamps[0].campKey);
         if (sortedCamps.length > 1) {
-            const extraSummary = sortedCamps
-                .slice(1)
+            const extraCamps = sortedCamps.slice(1);
+            supportCampKeysByLoginId.set(
+                loginId,
+                extraCamps.map((item) => item.campKey)
+            );
+            const extraSummary = extraCamps
                 .map((item) => `${item.campName} ${item.workDates.size}일`)
                 .join(', ');
             crossCampNotesByLoginId.set(loginId, `타 캠프 지원 감지 (${extraSummary})`);
+        } else {
+            supportCampKeysByLoginId.set(loginId, []);
         }
     });
 
@@ -885,6 +892,7 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
 
         let campBaseCount = 0;
         let campSubCount = 0;
+        let campStandbyCount = 0;
 
         campEntry.drivers.forEach((driverStat, loginId) => {
             // 다른 캠프가 주 소속인 지원 기사는 중복 직원 생성을 막기 위해 주 소속 캠프에서만 직원으로 등록합니다.
@@ -900,8 +908,9 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
             if (ownedRoutes.length > 0) {
                 inferredType = 'base';
             } else if (driverStat.workingDays === 0) {
-                inferredType = 'base';
-                noteBadge = noteBadge ? `${noteBadge} · 기간 내 전일 휴무` : '기간 내 전일 휴무 (확인 필요)';
+                // 기간 내 전일 휴무자는 고정/백업이 아닌 '예비 인원(standby)'으로 자동 분류합니다.
+                inferredType = 'standby';
+                noteBadge = noteBadge ? `${noteBadge} · 기간 내 전일 휴무 (예비 인원)` : '기간 내 전일 휴무 (예비 인원)';
             } else if (coreRoutes.length > 0 && driverStat.routeSignatures.size === 1 && driverStat.workingDays >= Math.min(3, totalObservedCampDays)) {
                 inferredType = 'base';
                 const sharedNote = `공동 운행 (${coreRoutes.join(', ')})`;
@@ -911,6 +920,7 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
             }
 
             if (inferredType === 'base') campBaseCount += 1;
+            else if (inferredType === 'standby') campStandbyCount += 1;
             else campSubCount += 1;
 
             const lowerLoginId = loginId.toLowerCase();
@@ -921,10 +931,11 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
                     : existingEmpByName.get(lowerLoginId)) ||
                 null;
 
+            // 신규 직원은 관리자가 바로 실명을 타이핑할 수 있도록 빈칸으로 두고, 기존/가입 직원만 실명을 채웁니다.
             const defaultDisplayName = matchedExistingEmp?.name ||
                 matchedMember?.member_name ||
                 matchedMember?.name ||
-                loginId;
+                '';
 
             const allowedRotations = campEntry.shift === 'night'
                 ? ['D1', 'D2', 'F3']
@@ -935,6 +946,8 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
                 : (Array.isArray(matchedExistingEmp?.excelRotations) && matchedExistingEmp.excelRotations.length > 0
                     ? matchedExistingEmp.excelRotations
                     : allowedRotations);
+
+            const detectedSupportCampKeys = supportCampKeysByLoginId.get(loginId) || [];
 
             proposedEmployees.push({
                 key: `emp_${loginId}`,
@@ -951,6 +964,8 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
                 offDays: driverStat.offDays,
                 pattern: matchedExistingEmp?.pattern || inferWeeklyPatternLabel(driverStat.workingDays, totalObservedCampDays),
                 excelRotations: fallbackRotations,
+                supportCampKeys: detectedSupportCampKeys,
+                includeSupportInAutoSchedule: Boolean(matchedExistingEmp?.includeSupportInAutoSchedule),
                 existingEmployeeId: matchedExistingEmp ? matchedExistingEmp.id : null,
                 matchedMemberId: matchedMember ? String(matchedMember.member_id) : null,
                 matchedMemberName: matchedMember?.member_name || matchedMember?.name || null,
@@ -992,9 +1007,10 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
             teamName: defaultTeamName,
             existingTeamId: matchedTeam ? matchedTeam.id : null,
             isExistingUpdate: Boolean(matchedTeam),
-            employeeCount: campBaseCount + campSubCount,
+            employeeCount: campBaseCount + campSubCount + campStandbyCount,
             baseCount: campBaseCount,
             subCount: campSubCount,
+            standbyCount: campStandbyCount,
             routeCount: campEntry.allRouteNames.size,
             dateStart: Array.from(campEntry.dates).sort()[0] || '',
             dateEnd: Array.from(campEntry.dates).sort().slice(-1)[0] || ''
@@ -1097,8 +1113,20 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
         const targetTeamId = resolvedTeamIdByCampKey.get(empPlan.campKey);
         if (targetTeamId === undefined) return;
 
-        const cleanName = String(empPlan.displayName || empPlan.loginId).trim() || empPlan.loginId;
+        const cleanName = String(empPlan.displayName || '').trim() || empPlan.loginId;
         const lowerLoginId = String(empPlan.loginId || '').trim().toLowerCase();
+        const normalizedType = empPlan.type === 'sub'
+            ? 'sub'
+            : empPlan.type === 'standby'
+                ? 'standby'
+                : 'base';
+
+        // 겸직/지원 캠프 키 목록을 실제 팀 ID 배열로 변환합니다. (주 소속 팀은 제외)
+        const resolvedSupportTeamIds = Array.from(new Set(
+            (Array.isArray(empPlan.supportCampKeys) ? empPlan.supportCampKeys : [])
+                .map((supCampKey) => resolvedTeamIdByCampKey.get(supCampKey))
+                .filter((id) => id !== undefined && String(id) !== String(targetTeamId))
+        ));
 
         const existingIndex = empPlan.existingEmployeeId != null
             ? nextEmployees.findIndex((emp) => String(emp.id) === String(empPlan.existingEmployeeId))
@@ -1109,15 +1137,22 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
         if (existingIndex >= 0) {
             const prevEmp = nextEmployees[existingIndex];
             const nameChangedByAdmin = cleanName !== (empPlan.matchedMemberName || prevEmp.name);
+            const mergedSupportTeamIds = Array.from(new Set([
+                ...(Array.isArray(prevEmp.supportTeamIds) ? prevEmp.supportTeamIds : []),
+                ...resolvedSupportTeamIds
+            ])).filter((id) => String(id) !== String(targetTeamId));
+
             const updatedEmp = {
                 ...prevEmp,
                 name: cleanName,
                 nameManuallyEdited: prevEmp.nameManuallyEdited || nameChangedByAdmin,
                 accountUsername: empPlan.loginId,
-                type: empPlan.type === 'sub' ? 'sub' : 'base',
+                type: normalizedType,
                 team_id: targetTeamId,
+                supportTeamIds: mergedSupportTeamIds,
+                includeSupportInAutoSchedule: Boolean(empPlan.includeSupportInAutoSchedule),
                 pattern: empPlan.pattern || prevEmp.pattern || '주 5일',
-                target: empPlan.type === 'sub' ? (prevEmp.target || '전지역 백업') : '',
+                target: normalizedType === 'sub' ? (prevEmp.target || '전지역 백업') : '',
                 excelRotations: Array.isArray(empPlan.excelRotations) ? empPlan.excelRotations : prevEmp.excelRotations,
                 active: true
             };
@@ -1135,10 +1170,12 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
                 accountUsername: empPlan.loginId,
                 name: cleanName,
                 nameManuallyEdited: Boolean(empPlan.matchedMemberName && cleanName !== empPlan.matchedMemberName),
-                type: empPlan.type === 'sub' ? 'sub' : 'base',
+                type: normalizedType,
                 team_id: targetTeamId,
+                supportTeamIds: resolvedSupportTeamIds,
+                includeSupportInAutoSchedule: Boolean(empPlan.includeSupportInAutoSchedule),
                 pattern: empPlan.pattern || '주 5일',
-                target: empPlan.type === 'sub' ? '전지역 백업' : '',
+                target: normalizedType === 'sub' ? '전지역 백업' : '',
                 vehicle_number: '',
                 excelRotations: Array.isArray(empPlan.excelRotations) ? empPlan.excelRotations : [],
                 active: true,
@@ -1167,9 +1204,9 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
 
     // 노선 병합 (팀 내 노선명 중복 방지 및 담당 기사 연결)
     const nextRoutes = prevRoutes.map((route) => {
-        // 이번에 백업으로 설정된 직원이 기존에 배정되어 있던 노선이 있다면 해제합니다.
+        // 이번에 백업 또는 예비 인원으로 설정된 직원이 기존에 배정되어 있던 노선이 있다면 해제합니다.
         const assignedEmp = nextEmployees.find((emp) => String(emp.id) === String(route.assigned_emp_id));
-        if (assignedEmp && assignedEmp.type === 'sub') {
+        if (assignedEmp && (assignedEmp.type === 'sub' || assignedEmp.type === 'standby')) {
             return { ...route, assigned_emp_id: null };
         }
         return { ...route };
@@ -1237,9 +1274,12 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
             const teamObj = resolvedTeamObjByCampKey.get(weekGroup.campKey);
             if (teamId === undefined || !teamObj) return;
 
-            const teamEmployees = nextEmployees.filter(
-                (emp) => emp.active !== false && String(emp.team_id) === String(teamId)
-            );
+            const teamEmployees = nextEmployees.filter((emp) => {
+                if (emp.active === false) return false;
+                if (String(emp.team_id) === String(teamId)) return true;
+                return Array.isArray(emp.supportTeamIds) &&
+                    emp.supportTeamIds.some((supId) => String(supId) === String(teamId));
+            });
             const teamRoutes = nextRoutes.filter((rt) => String(rt.team_id) === String(teamId));
 
             const routeOwnerMap = new Map();
@@ -1275,14 +1315,22 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
                 teamEmployees.forEach((emp) => {
                     const loginKey = String(emp.accountUsername || emp.username || '').trim().toLowerCase();
                     const empRow = loginKey ? rowByDateAndLogin.get(`${dateKey}__${loginKey}`) : null;
-                    if (!empRow) return;
+                    const isSupportingVisitor = String(emp.team_id) !== String(teamId);
+                    if (!empRow) {
+                        // 타 캠프 겸직 지원자가 해당 날짜에 이 캠프로 출근하지 않았으면 이 캠프 기준 휴무(미투입)로 표시합니다.
+                        if (isSupportingVisitor || emp.type === 'standby') {
+                            offEmployeeIds.push(emp.id);
+                            subOffs.push(emp.name);
+                        }
+                        return;
+                    }
 
-                    const isSub = emp.type === 'sub' || emp.employee_type === 'substitute';
+                    const isSubOrVisitor = isSupportingVisitor || emp.type === 'sub' || emp.employee_type === 'substitute';
                     if (!empRow.isWorking) {
                         offEmployeeIds.push(emp.id);
-                        if (isSub) subOffs.push(emp.name);
+                        if (isSubOrVisitor || emp.type === 'standby') subOffs.push(emp.name);
                         else offs.push(emp.name);
-                    } else if (isSub && empRow.routes.length > 0) {
+                    } else if (isSubOrVisitor && empRow.routes.length > 0) {
                         const matchedOwner = empRow.routes
                             .map((rtName) => routeOwnerMap.get(rtName.toLowerCase()))
                             .find(Boolean) || null;

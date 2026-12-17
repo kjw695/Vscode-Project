@@ -185,7 +185,7 @@ export default function BackupDemandAnalysis({ onBack, embedded = false }) {
     ), [employees, selectedTeamId]);
 
     const employeeRows = useMemo(() => teamEmployees
-        .filter((employee) => getEmployeeType(employee) === 'base')
+        .filter((employee) => getEmployeeType(employee) === 'base' && employee.type !== 'standby')
         .map((employee) => {
             const routeNames = getRouteNames(employee, routes, selectedTeamId);
             return {

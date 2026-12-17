@@ -28,7 +28,17 @@ import {
     splitCommaTokens
 } from './utils/weeklyScheduleImport';
 
-const PATTERN_OPTIONS = ['주 6일', '주 5일', '주 4일', '주 3일', '주 2일', '주 1일'];
+const PATTERN_OPTIONS = [
+    '주 6일',
+    '주 5일',
+    '주 4일',
+    '주 3일',
+    '주 2일',
+    '주 1일',
+    '격주 5일',
+    '격주 4일',
+    '격주 3일'
+];
 
 function formatBizNumberDisplay(digits) {
     const clean = String(digits || '').replace(/[^0-9]/g, '');
@@ -61,6 +71,8 @@ export default function ScheduleImportWizardModal({
     } = useAdminData();
 
     const fileInputRef = useRef(null);
+    const nameInputRefs = useRef({});
+    const routeInputRefs = useRef({});
     const [step, setStep] = useState('upload');
     const [isDragging, setIsDragging] = useState(false);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -178,12 +190,35 @@ export default function ScheduleImportWizardModal({
                     if (patch.routeInputText !== undefined) {
                         merged.assignedRoutes = splitCommaTokens(patch.routeInputText);
                     }
-                    if (patch.type === 'sub') {
+                    if (patch.type === 'sub' || patch.type === 'standby') {
                         merged.assignedRoutes = [];
                     } else if (patch.type === 'base' && merged.assignedRoutes.length === 0 && merged.routeInputText) {
                         merged.assignedRoutes = splitCommaTokens(merged.routeInputText);
                     }
                     return merged;
+                })
+            };
+        });
+    };
+
+    // 겸직(지원) 캠프 토글: 주 소속 외 다른 캠프 중복 선택 지원
+    const toggleEmployeeSupportCamp = (empKey, targetCampKey) => {
+        setPlan((prev) => {
+            if (!prev) return prev;
+            return {
+                ...prev,
+                employees: prev.employees.map((emp) => {
+                    if (emp.key !== empKey) return emp;
+                    const current = Array.isArray(emp.supportCampKeys) ? emp.supportCampKeys : [];
+                    const exists = current.includes(targetCampKey);
+                    const nextSupport = exists
+                        ? current.filter((key) => key !== targetCampKey)
+                        : [...current, targetCampKey];
+                    return {
+                        ...emp,
+                        supportCampKeys: nextSupport,
+                        includeSupportInAutoSchedule: nextSupport.length === 0 ? false : emp.includeSupportInAutoSchedule
+                    };
                 })
             };
         });
@@ -195,9 +230,33 @@ export default function ScheduleImportWizardModal({
         return plan.employees.filter((emp) => emp.campKey === campFilter);
     }, [campFilter, plan?.employees]);
 
+    // 이름칸·담당노선칸에서 Tab 또는 Enter 입력 시 바로 다음 직원(Shift+Tab은 이전 직원)의 동일 열 입력칸으로 포커스를 이동합니다.
+    const handleVerticalInputKeyDown = (event, columnType, currentEmpKey) => {
+        if (event.key !== 'Tab' && event.key !== 'Enter') return;
+        const candidates = columnType === 'route'
+            ? visibleEmployees.filter((emp) => emp.type === 'base')
+            : visibleEmployees;
+        const currentIdx = candidates.findIndex((emp) => emp.key === currentEmpKey);
+        if (currentIdx < 0) return;
+
+        const direction = event.shiftKey ? -1 : 1;
+        const nextEmp = candidates[currentIdx + direction];
+        if (!nextEmp) return;
+
+        const refMap = columnType === 'route' ? routeInputRefs.current : nameInputRefs.current;
+        const nextInput = refMap[nextEmp.key];
+        if (nextInput) {
+            event.preventDefault();
+            nextInput.focus();
+            if (typeof nextInput.select === 'function') {
+                nextInput.select();
+            }
+        }
+    };
+
     const selectedStats = useMemo(() => {
         if (!plan) {
-            return { selectedTeams: 0, selectedEmployees: 0, baseCount: 0, subCount: 0, routeCount: 0 };
+            return { selectedTeams: 0, selectedEmployees: 0, baseCount: 0, subCount: 0, standbyCount: 0, routeCount: 0 };
         }
         const activeCampKeys = new Set(
             plan.teams.filter((t) => t.selected !== false).map((t) => t.campKey)
@@ -222,6 +281,7 @@ export default function ScheduleImportWizardModal({
             selectedEmployees: activeEmps.length,
             baseCount: activeEmps.filter((e) => e.type === 'base').length,
             subCount: activeEmps.filter((e) => e.type === 'sub').length,
+            standbyCount: activeEmps.filter((e) => e.type === 'standby').length,
             routeCount: routeSet.size
         };
     }, [plan]);
@@ -515,7 +575,7 @@ export default function ScheduleImportWizardModal({
                                         </span>
                                     </div>
                                     <p className="mt-1 text-xs text-slate-500">
-                                        선택됨: <strong>팀 {selectedStats.selectedTeams}개</strong> · <strong>직원 {selectedStats.selectedEmployees}명</strong> (고정 {selectedStats.baseCount} / 백업 {selectedStats.subCount}) · <strong>노선 {selectedStats.routeCount}개</strong>
+                                        선택됨: <strong>팀 {selectedStats.selectedTeams}개</strong> · <strong>직원 {selectedStats.selectedEmployees}명</strong> (고정 {selectedStats.baseCount} / 백업 {selectedStats.subCount} / 예비 {selectedStats.standbyCount}) · <strong>노선 {selectedStats.routeCount}개</strong>
                                     </p>
                                 </div>
                                 <button
@@ -641,7 +701,7 @@ export default function ScheduleImportWizardModal({
                                             감지된 직원 및 고정·백업 자동 분류 ({plan.employees.length}명)
                                         </h3>
                                         <p className="mt-0.5 text-[11px] text-slate-500">
-                                            표시 이름을 실명으로 바꾸거나, 고정/백업 구분 및 담당 노선을 바로 조정할 수 있습니다.
+                                            이름칸·노선칸에서 <kbd className="rounded border border-slate-300 bg-slate-100 px-1 py-0.5 text-[10px] font-bold">Tab</kbd> 또는 <kbd className="rounded border border-slate-300 bg-slate-100 px-1 py-0.5 text-[10px] font-bold">Enter</kbd>를 누르면 바로 다음 직원 칸으로 이동합니다.
                                         </p>
                                     </div>
 
@@ -732,13 +792,55 @@ export default function ScheduleImportWizardModal({
                                                                 {emp.noteBadge}
                                                             </p>
                                                         )}
+                                                        {/* 타 캠프 겸직(지원) 중복 선택 및 자동 배차 포함 여부 */}
+                                                        {plan.teams.length > 1 && (
+                                                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                                                {plan.teams
+                                                                    .filter((t) => t.campKey !== emp.campKey)
+                                                                    .map((otherTeam) => {
+                                                                        const isChecked = (emp.supportCampKeys || []).includes(otherTeam.campKey);
+                                                                        return (
+                                                                            <label
+                                                                                key={otherTeam.campKey}
+                                                                                className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                                                                                    isChecked
+                                                                                        ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                                                        : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300'
+                                                                                }`}
+                                                                            >
+                                                                                <input
+                                                                                    type="checkbox"
+                                                                                    checked={isChecked}
+                                                                                    onChange={() => toggleEmployeeSupportCamp(emp.key, otherTeam.campKey)}
+                                                                                    className="h-3 w-3 rounded border-slate-300 text-indigo-600"
+                                                                                />
+                                                                                <span>{otherTeam.campName} 겸직</span>
+                                                                            </label>
+                                                                        );
+                                                                    })}
+                                                                {(emp.supportCampKeys || []).length > 0 && (
+                                                                    <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-slate-600">
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={Boolean(emp.includeSupportInAutoSchedule)}
+                                                                            onChange={(e) => updateEmployeePlan(emp.key, { includeSupportInAutoSchedule: e.target.checked })}
+                                                                            className="h-3 w-3 rounded border-slate-300 text-[#1b4994]"
+                                                                        />
+                                                                        <span>타 캠프 자동배차 포함</span>
+                                                                    </label>
+                                                                )}
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td className="px-3 py-2.5">
                                                         <input
+                                                            ref={(node) => { nameInputRefs.current[emp.key] = node; }}
                                                             type="text"
                                                             value={emp.displayName}
                                                             onChange={(e) => updateEmployeePlan(emp.key, { displayName: e.target.value })}
-                                                            className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-[#1b4994]"
+                                                            onKeyDown={(e) => handleVerticalInputKeyDown(e, 'name', emp.key)}
+                                                            placeholder={`이름 입력 (${emp.loginId})`}
+                                                            className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-800 placeholder:font-normal placeholder:text-slate-400 outline-none focus:border-[#1b4994] focus:ring-1 focus:ring-blue-200"
                                                         />
                                                     </td>
                                                     <td className="px-3 py-2.5">
@@ -748,22 +850,32 @@ export default function ScheduleImportWizardModal({
                                                             className={`w-full rounded-lg border px-2 py-1.5 text-xs font-extrabold outline-none ${
                                                                 emp.type === 'base'
                                                                     ? 'border-blue-200 bg-blue-50 text-[#1b4994]'
-                                                                    : 'border-amber-200 bg-amber-50 text-amber-800'
+                                                                    : emp.type === 'standby'
+                                                                        ? 'border-slate-300 bg-slate-100 text-slate-700'
+                                                                        : 'border-amber-200 bg-amber-50 text-amber-800'
                                                             }`}
                                                         >
                                                             <option value="base">고정 기사</option>
                                                             <option value="sub">백업 기사</option>
+                                                            <option value="standby">예비 인원</option>
                                                         </select>
                                                     </td>
                                                     <td className="px-3 py-2.5">
                                                         {emp.type === 'base' ? (
                                                             <input
+                                                                ref={(node) => { routeInputRefs.current[emp.key] = node; }}
                                                                 type="text"
                                                                 value={emp.routeInputText}
                                                                 onChange={(e) => updateEmployeePlan(emp.key, { routeInputText: e.target.value })}
+                                                                onKeyDown={(e) => handleVerticalInputKeyDown(e, 'route', emp.key)}
                                                                 placeholder="예: 016A, 016B"
-                                                                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#1b4994]"
+                                                                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#1b4994] focus:ring-1 focus:ring-blue-200"
                                                             />
+                                                        ) : emp.type === 'standby' ? (
+                                                            <div className="text-[11px] text-slate-500">
+                                                                <span className="font-extrabold text-slate-700">예비 인원</span>
+                                                                <span className="ml-1">(자동배차·엑셀 기본 제외, 수동 투입 시 반영)</span>
+                                                            </div>
                                                         ) : (
                                                             <div className="text-[11px] text-amber-800">
                                                                 <span className="font-extrabold">전지역 백업</span>

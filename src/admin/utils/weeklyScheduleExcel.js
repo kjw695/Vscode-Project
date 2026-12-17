@@ -113,15 +113,32 @@ export function buildWeeklyScheduleExportRows(options) {
 
     const rows = [WEEKLY_EXCEL_HEADERS.slice()];
     employees.filter(function (employee) { return employee.active !== false; }).forEach(function (employee) {
+        const rawEmpType = String(employee.type || employee.employee_type || employee.employeeType || '').toLowerCase();
+        const isStandby = rawEmpType === 'standby' || rawEmpType === 'reserve' || rawEmpType === '예비';
+        const isSupportingVisitor = Boolean(employee._isSupportMember);
+
+        // 예비 인원 또는 타 캠프 겸직 지원자가 해당 주에 단 하루도 출근하지 않았다면 엑셀 출력에서 자동 제외합니다.
+        if (isStandby || isSupportingVisitor) {
+            const workedAnyDayInWeek = weekDates.some(function (date) {
+                const record = schedule[localDateString(date)];
+                return Boolean(record && !isEmployeeOff(record, employee));
+            });
+            if (!workedAnyDayInWeek) {
+                return;
+            }
+        }
+
         const loginId = getEmployeeLoginId(employee);
         if (!loginId) {
             errors.push((employee.name || '이름 없는 직원') + ': 업로드 아이디가 없습니다.');
             return;
         }
 
-        const isBackup = String(employee.type || employee.employee_type || employee.employeeType || '').toLowerCase() === 'sub' ||
-            String(employee.type || employee.employee_type || employee.employeeType || '').toLowerCase() === 'substitute' ||
-            String(employee.type || employee.employee_type || employee.employeeType || '').toLowerCase() === 'backup';
+        const isBackup = isSupportingVisitor ||
+            isStandby ||
+            rawEmpType === 'sub' ||
+            rawEmpType === 'substitute' ||
+            rawEmpType === 'backup';
         const rotation = getRotationValue(employee, allowedRotations);
 
         weekDates.forEach(function (date) {

@@ -2,7 +2,8 @@
 // 근무표 엑셀(.xlsx) 및 CSV 역분석·자동 분류·멱등 병합 단위 테스트
 
 import { TextDecoder, TextEncoder } from 'util';
-import { createWeeklyScheduleXlsxBytes } from './weeklyScheduleExcel';
+import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes } from './weeklyScheduleExcel';
+import { generateWeeklySchedule } from './schedulingEngine';
 import {
     analyzeImportedScheduleRows,
     applyImportedSchedulePlan,
@@ -215,10 +216,15 @@ describe('weeklyScheduleImport 역분석 및 자동 분류 엔진', () => {
         expect(byId.dlrakeka1.type).toBe('base');
         expect(byId.dlrakeka1.assignedRoutes).toEqual(['601A']);
 
-        // 다중 캠프 기사(zbdz7239)는 근무일이 더 많은 청주1을 주 소속으로 배정
+        // 다중 캠프 기사(zbdz7239)는 근무일이 더 많은 청주1을 주 소속으로, 천안1을 겸직 캠프로 자동 감지
         expect(byId.zbdz7239.campName).toBe('청주1');
         expect(byId.zbdz7239.type).toBe('base');
+        expect(byId.zbdz7239.supportCampKeys).toEqual(['천안1__WAVE2']);
         expect(byId.zbdz7239.noteBadge).toContain('천안1');
+
+        // 기간 내 전일 휴무자(hks9058)는 예비 인원(standby)으로 자동 분류되고, 신규 직원 표시 이름은 빈칸으로 시작
+        expect(byId.hks9058.type).toBe('standby');
+        expect(byId.wjddn32.displayName).toBe('');
     });
 
     test('다운로드용 .xlsx 생성 바이트를 다시 업로드 파서로 읽어도 완벽히 역분석된다', async () => {
@@ -283,5 +289,54 @@ describe('weeklyScheduleImport 역분석 및 자동 분류 엔진', () => {
         expect(secondApplied.nextTeams).toHaveLength(2);
         expect(secondApplied.nextEmployees).toHaveLength(19);
         expect(secondApplied.nextRoutes).toHaveLength(firstApplied.nextRoutes.length);
+
+        // 겸직 캠프(supportTeamIds)가 실제 팀 ID로 정상 연결되었는지 확인
+        const cheonanTeam = firstApplied.nextTeams.find((t) => t.excelCampName === '천안1');
+        const zbdzEmp = firstApplied.nextEmployees.find((e) => e.accountUsername === 'zbdz7239');
+        expect(zbdzEmp.supportTeamIds).toContain(cheonanTeam.id);
+    });
+
+    test('타 캠프 출근일 연동 시 주간 휴무일을 보장하고, 예비 인원은 미출근 주에 엑셀 출력에서 제외된다', () => {
+        // 1. 크로스캠프 연동: 주 6일 직원이 타 캠프에서 2일 출근 시 현재 캠프에서는 4일 출근 + 3일(타캠프2+휴무1) 오프 보장
+        const crossCampResult = generateWeeklySchedule({
+            weekStart: '2024-11-24',
+            employees: [
+                { id: 'E1', name: '김겸직', team_id: 'T_CJ', type: 'base', pattern: '주 6일', active: true },
+                { id: 'E_STANDBY', name: '김사장', team_id: 'T_CJ', type: 'standby', pattern: '주 5일', active: true }
+            ],
+            externalBusyDatesByEmployee: {
+                E1: ['2024-11-26', '2024-11-29']
+            }
+        });
+        const scheduleKeys = Object.keys(crossCampResult.schedule).sort();
+        const e1OffDates = scheduleKeys.filter((d) => crossCampResult.schedule[d].offEmployeeIds.includes('E1'));
+        expect(e1OffDates).toContain('2024-11-26');
+        expect(e1OffDates).toContain('2024-11-29');
+        expect(e1OffDates).toHaveLength(3); // 타 캠프 2일 + 주간 휴무 1일 = 총 3일 비출근 -> 청주 4일 + 천안 2일 = 주 6일 준수
+
+        // 예비 인원(E_STANDBY)은 전일 휴무(자동 배차 제외)
+        const standbyOffDates = scheduleKeys.filter((d) => crossCampResult.schedule[d].offEmployeeIds.includes('E_STANDBY'));
+        expect(standbyOffDates).toHaveLength(7);
+
+        // 2. 엑셀 출력: 전일 휴무인 예비 인원은 엑셀에서 제외됨
+        const weekDates = scheduleKeys.map((key) => {
+            const [y, m, d] = key.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        });
+        const exportRows = buildWeeklyScheduleExportRows({
+            employees: [
+                { id: 'E1', name: '김겸직', type: 'base', accountUsername: 'zbdz7239', excelRotations: ['1회전', '2회전'] },
+                { id: 'E_STANDBY', name: '김사장', type: 'standby', accountUsername: 'boss01', excelRotations: ['1회전', '2회전'] }
+            ],
+            routes: [{ name: '712B', assigned_emp_id: 'E1' }],
+            schedule: crossCampResult.schedule,
+            weekDates,
+            team: { shift: 'day' },
+            businessRegistrationNumber: '8011400958',
+            campName: '청주1'
+        });
+        // 헤더 1행 + 김겸직 7행 = 8행 (예비 인원 boss01은 0일 출근이므로 제외)
+        expect(exportRows).toHaveLength(8);
+        expect(exportRows.some((r) => r[4] === 'boss01')).toBe(false);
     });
 });

@@ -138,7 +138,7 @@ function AdminDashboard({ onBack }) {
         );
         const activeEmployees = employees.filter((emp) => emp.active !== false);
         const unassignedBase = activeEmployees.filter(
-            (emp) => emp.type !== 'sub' && emp.employee_type !== 'substitute' && (!emp.team_id || !assignedEmpIds.has(String(emp.id)))
+            (emp) => emp.type !== 'sub' && emp.employee_type !== 'substitute' && emp.type !== 'standby' && (!emp.team_id || !assignedEmpIds.has(String(emp.id)))
         ).length;
         const unpairedBiweekly = activeEmployees.filter(
             (emp) => String(emp.pattern || emp.work_pattern || '').includes('격주') && !emp.biweeklyPairId

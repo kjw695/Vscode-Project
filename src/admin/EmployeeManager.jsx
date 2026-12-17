@@ -85,39 +85,58 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
     const [fixedOffWeekdaysLongWeek, setFixedOffWeekdaysLongWeek] = useState([]);
     const [editType, setEditType] = useState('base');
     const [editTeamId, setEditTeamId] = useState(teams[0]?.id || '');
+    const [editSupportTeamIds, setEditSupportTeamIds] = useState([]);
+    const [editIncludeSupportInAutoSchedule, setEditIncludeSupportInAutoSchedule] = useState(false);
     const [editRouteIds, setEditRouteIds] = useState([]);
     const [isRouteListOpen, setIsRouteListOpen] = useState(false);
     const [routeListFilter, setRouteListFilter] = useState('all');
     const [isBiweeklyPairManagerOpen, setIsBiweeklyPairManagerOpen] = useState(false);
     const [excelRotations, setExcelRotations] = useState([]);
 
-    const baseEmployees = employees.filter((employee) => employee.type !== 'sub' && employee.employee_type !== 'substitute');
-    const backupEmployees = employees.filter((employee) => employee.type === 'sub' || employee.employee_type === 'substitute');
+    const getNormalizedEmployeeType = (employee) => {
+        const raw = String(employee?.type || employee?.employee_type || '').toLowerCase();
+        if (raw === 'sub' || raw === 'substitute' || raw === 'backup') return 'sub';
+        if (raw === 'standby' || raw === 'reserve') return 'standby';
+        return 'base';
+    };
+
+    const baseEmployees = employees.filter((employee) => getNormalizedEmployeeType(employee) === 'base');
+    const backupEmployees = employees.filter((employee) => getNormalizedEmployeeType(employee) === 'sub');
+    const standbyEmployees = employees.filter((employee) => getNormalizedEmployeeType(employee) === 'standby');
     const employeeRows = useMemo(() => employees.map((employee) => {
-        const type = employee.type === 'sub' || employee.employee_type === 'substitute' ? 'sub' : 'base';
+        const type = getNormalizedEmployeeType(employee);
         const assignedRoutes = routes.filter((route) => String(route.assigned_emp_id) === String(employee.id));
+        const supportTeamNames = (Array.isArray(employee.supportTeamIds) ? employee.supportTeamIds : [])
+            .map((supId) => teams.find((team) => String(team.id) === String(supId)))
+            .filter(Boolean)
+            .map((team) => team.name || getTeamLabel(team));
         return {
             employee,
             type,
             assignedRoutes,
+            supportTeamNames,
             teamName: getTeamLabel(teams.find((team) => String(team.id) === String(employee.team_id))),
             isInactive: employee.active === false
         };
     }), [employees, routes, teams]);
     const filteredEmployeeRows = useMemo(() => {
         const keyword = search.trim().toLowerCase();
-        return employeeRows.filter(({ employee, type, assignedRoutes, isInactive, teamName }) => {
+        return employeeRows.filter(({ employee, type, assignedRoutes, supportTeamNames, isInactive, teamName }) => {
             const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
-            const matchesSearch = !keyword || [employee.name, teamName, ...assignedRoutes.map((route) => route.name)]
+            const matchesSearch = !keyword || [employee.name, teamName, ...supportTeamNames, ...assignedRoutes.map((route) => route.name)]
                 .filter(Boolean)
                 .some((value) => String(value).toLowerCase().includes(keyword));
+            const matchesTeam = teamFilter === 'all' ||
+                String(teamFilter) === String(employee.team_id) ||
+                (Array.isArray(employee.supportTeamIds) && employee.supportTeamIds.some((id) => String(id) === String(teamFilter)));
             return matchesSearch &&
                 (employeeTypeFilter === 'all' || employeeTypeFilter === type) &&
-                (teamFilter === 'all' || String(teamFilter) === String(employee.team_id)) &&
+                matchesTeam &&
                 (assignmentFilter === 'all' ||
                     (assignmentFilter === 'unassigned' && isUnassignedBase) ||
                     (assignmentFilter === 'assigned' && type === 'base' && assignedRoutes.length > 0) ||
                     (assignmentFilter === 'backup' && type === 'sub') ||
+                    (assignmentFilter === 'standby' && type === 'standby') ||
                     (assignmentFilter === 'inactive' && isInactive));
         });
     }, [employeeRows, search, employeeTypeFilter, teamFilter, assignmentFilter]);
@@ -160,9 +179,15 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
             normalizeWeekdays(savedFixedOffByWeek.longWeek).length > 0));
         const match = String(safeEmployee.pattern).match(/[1-6]/);
         setWorkDays(match ? Number(match[0]) : 5);
-        setEditType(safeEmployee.type);
+        setEditType(getNormalizedEmployeeType(safeEmployee));
         const initialTeamId = safeEmployee.accountMember ? (safeEmployee.team_id ?? '') : (safeEmployee.team_id || teams[0]?.id || '');
         setEditTeamId(initialTeamId);
+        setEditSupportTeamIds(
+            Array.isArray(safeEmployee.supportTeamIds)
+                ? safeEmployee.supportTeamIds.map(String).filter((id) => id !== String(initialTeamId))
+                : []
+        );
+        setEditIncludeSupportInAutoSchedule(Boolean(safeEmployee.includeSupportInAutoSchedule));
         const initialRotations = getExcelRotationOptions(teams.find((team) => String(team.id) === String(initialTeamId)));
         setExcelRotations(initialRotations.filter((rotation) => Array.isArray(safeEmployee.excelRotations) && safeEmployee.excelRotations.includes(rotation)));
         const assignedRouteIds = routes
@@ -192,12 +217,18 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
     };
 
     const handleOpenAdd = () => {
-        const defaultType = employeeTypeFilter === 'sub' ? 'sub' : 'base';
+        const defaultType = employeeTypeFilter === 'sub'
+            ? 'sub'
+            : employeeTypeFilter === 'standby'
+                ? 'standby'
+                : 'base';
         setSelectedEmployee({
             id: null,
             name: '',
             type: defaultType,
             team_id: teams[0]?.id || '',
+            supportTeamIds: [],
+            includeSupportInAutoSchedule: false,
             pattern: DEFAULT_PATTERN,
             target: '',
             active: true
@@ -208,6 +239,8 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
         setFixedOffWeekdays([]);
         setFixedOffWeekdaysShortWeek([]);
         setFixedOffWeekdaysLongWeek([]);
+        setEditSupportTeamIds([]);
+        setEditIncludeSupportInAutoSchedule(false);
         setEditType(defaultType);
         setEditTeamId(teams[0]?.id || '');
         setExcelRotations([]);
@@ -258,6 +291,15 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                 ? name !== String(selectedEmployee.accountDisplayName || selectedEmployee.name || '').trim()
                 : selectedEmployee.nameManuallyEdited,
             team_id: newTeamId,
+            supportTeamIds: editSupportTeamIds
+                .filter((id) => String(id) !== String(newTeamId))
+                .map((id) => {
+                    const matchedTeam = teams.find((team) => String(team.id) === String(id));
+                    return matchedTeam ? matchedTeam.id : id;
+                }),
+            includeSupportInAutoSchedule: editSupportTeamIds.filter((id) => String(id) !== String(newTeamId)).length > 0
+                ? Boolean(editIncludeSupportInAutoSchedule)
+                : false,
             type: newType,
             pattern: finalPattern,
             biweeklyPairId: preserveBiweeklyPair ? selectedEmployee.biweeklyPairId : null,
@@ -330,7 +372,7 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                 String(route.team_id) === String(newTeamId) ||
                 String(route.team_id) === String(selectedEmployee.team_id);
 
-            if (assignedToThisEmployee && (newType === 'sub' || belongsToEditedTeam)) {
+            if (assignedToThisEmployee && (newType === 'sub' || newType === 'standby' || belongsToEditedTeam)) {
                 return { ...route, assigned_emp_id: null };
             }
             return route;
@@ -435,6 +477,10 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                 <span className="text-xs font-bold text-amber-700">백업 직원</span>
                                 <span className="text-base font-black tabular-nums text-amber-800">{backupEmployees.length}명</span>
                             </div>
+                            <div className="flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2">
+                                <span className="text-xs font-bold text-slate-600">예비 인원</span>
+                                <span className="text-base font-black tabular-nums text-slate-800">{standbyEmployees.length}명</span>
+                            </div>
                             <div className="flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2">
                                 <span className="text-xs font-bold text-rose-700">노선 배정 필요</span>
                                 <span className="text-base font-black tabular-nums text-rose-700">{unassignedBaseCount}명</span>
@@ -458,10 +504,10 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                             />
                         </div>
                         <select value={employeeTypeFilter} onChange={(event) => setEmployeeTypeFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]">
-                            <option value="all">전체 직군</option><option value="base">고정</option><option value="sub">백업</option>
+                            <option value="all">전체 직군</option><option value="base">고정</option><option value="sub">백업</option><option value="standby">예비</option>
                         </select>
                         <select value={assignmentFilter} onChange={(event) => setAssignmentFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]">
-                            <option value="all">전체 상태</option><option value="unassigned">배정 필요</option><option value="assigned">배정 완료</option><option value="backup">백업</option><option value="inactive">비활성</option>
+                            <option value="all">전체 상태</option><option value="unassigned">배정 필요</option><option value="assigned">배정 완료</option><option value="backup">백업</option><option value="standby">예비 인원</option><option value="inactive">비활성</option>
                         </select>
                         <span className="ml-auto text-xs font-bold text-slate-500">검색 결과 {filteredEmployeeRows.length}명</span>
                     </div>
@@ -484,7 +530,7 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {filteredEmployeeRows.map(({ employee, type, assignedRoutes, teamName, isInactive }) => {
+                                    {filteredEmployeeRows.map(({ employee, type, assignedRoutes, supportTeamNames, teamName, isInactive }) => {
                                         const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
                                         const routeNames = assignedRoutes.length > 0 ? assignedRoutes.map((route) => route.name).join(', ') : '미배정';
                                         return (
@@ -512,29 +558,48 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                                     </div>
                                                 </td>
                                                 <td className="px-4 py-3">
-                                                    <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-extrabold ${type === 'base' ? 'bg-blue-50 text-[#1b4994]' : 'bg-amber-50 text-amber-800'}`}>
-                                                        {type === 'base' ? '고정 기사' : '백업 기사'}
+                                                    <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
+                                                        type === 'base'
+                                                            ? 'bg-blue-50 text-[#1b4994]'
+                                                            : type === 'standby'
+                                                                ? 'bg-slate-200/80 text-slate-700'
+                                                                : 'bg-amber-50 text-amber-800'
+                                                    }`}>
+                                                        {type === 'base' ? '고정 기사' : type === 'standby' ? '예비 인원' : '백업 기사'}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3 font-semibold text-slate-700">{teamName}</td>
+                                                <td className="px-4 py-3">
+                                                    <div className="font-semibold text-slate-700">{teamName}</div>
+                                                    {supportTeamNames.length > 0 && (
+                                                        <div className="mt-1 flex flex-wrap gap-1">
+                                                            {supportTeamNames.map((supName) => (
+                                                                <span key={supName} className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                                                                    겸직: {supName}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </td>
                                                 <td className="px-4 py-3 text-slate-600">
                                                     {type === 'base' ? (
                                                         <span className="inline-flex items-center gap-1 font-semibold">
                                                             <Truck size={13} className="shrink-0 text-slate-400" />
                                                             {routeNames}
                                                         </span>
+                                                    ) : type === 'standby' ? (
+                                                        <span className="text-slate-400">평소 대기 · 비상 투입용</span>
                                                     ) : (
                                                         <span className="text-amber-800">{employee.target || '전지역 백업'}</span>
                                                     )}
                                                 </td>
                                                 <td className="px-4 py-3">
                                                     <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">
-                                                        {employee.pattern || employee.work_pattern || DEFAULT_PATTERN}
+                                                        {type === 'standby' ? '비상 투입' : (employee.pattern || employee.work_pattern || DEFAULT_PATTERN)}
                                                     </span>
                                                 </td>
                                                 <td className="px-4 py-3">
-                                                    <span className={'inline-flex rounded-full px-2.5 py-1 text-[11px] font-black ' + (isInactive ? 'bg-slate-100 text-slate-500' : isUnassignedBase ? 'bg-rose-50 text-rose-700' : type === 'sub' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>
-                                                        {isInactive ? (employee.accountMember && employee.organizationMember === false ? '팀 탈퇴' : '비활성') : isUnassignedBase ? '배정 필요' : type === 'sub' ? '백업' : '배정 완료'}
+                                                    <span className={'inline-flex rounded-full px-2.5 py-1 text-[11px] font-black ' + (isInactive ? 'bg-slate-100 text-slate-500' : isUnassignedBase ? 'bg-rose-50 text-rose-700' : type === 'standby' ? 'bg-slate-100 text-slate-600' : type === 'sub' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>
+                                                        {isInactive ? (employee.accountMember && employee.organizationMember === false ? '팀 탈퇴' : '비활성') : isUnassignedBase ? '배정 필요' : type === 'standby' ? '예비 대기' : type === 'sub' ? '백업' : '배정 완료'}
                                                     </span>
                                                 </td>
                                                 <td className="px-4 py-3 text-right">
@@ -674,9 +739,64 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                     <select name="type" value={editType} onChange={(event) => setEditType(event.target.value)} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-3 text-sm font-semibold outline-none focus:border-indigo-500">
                                         <option value="base">고정</option>
                                         <option value="sub">백업</option>
+                                        <option value="standby">예비</option>
                                     </select>
                                 </div>
                             </div>
+
+                            {/* 겸직 · 지원 가능 팀 설정 (A안: 주 소속 팀 외 다른 캠프 중복 선택) */}
+                            {teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 && (
+                                <section className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h3 className="text-xs font-black text-slate-800">겸직 · 지원 가능 팀 (선택)</h3>
+                                        <span className="text-[10px] font-bold text-indigo-700">{editSupportTeamIds.length}개 선택</span>
+                                    </div>
+                                    <p className="mt-0.5 text-[11px] leading-4 text-slate-500">
+                                        청주·천안 등 여러 캠프를 함께 지원하는 직원은 추가 캠프를 체크하세요. 타 캠프 출근일과 주간 총 근무일수가 자동으로 연동됩니다.
+                                    </p>
+                                    <div className="mt-2 flex flex-wrap gap-1.5">
+                                        {teams
+                                            .filter((team) => String(team.id) !== String(editTeamId))
+                                            .map((team) => {
+                                                const teamIdStr = String(team.id);
+                                                const checked = editSupportTeamIds.includes(teamIdStr);
+                                                return (
+                                                    <label
+                                                        key={team.id}
+                                                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                                                            checked
+                                                                ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                                                        }`}
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={checked}
+                                                            onChange={() => setEditSupportTeamIds((prev) =>
+                                                                checked
+                                                                    ? prev.filter((id) => id !== teamIdStr)
+                                                                    : [...prev, teamIdStr]
+                                                            )}
+                                                            className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                                                        />
+                                                        <span>{getTeamLabel(team)}</span>
+                                                    </label>
+                                                );
+                                            })}
+                                    </div>
+                                    {editSupportTeamIds.length > 0 && (
+                                        <label className="mt-2.5 flex cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={editIncludeSupportInAutoSchedule}
+                                                onChange={(e) => setEditIncludeSupportInAutoSchedule(e.target.checked)}
+                                                className="h-4 w-4 rounded border-slate-300 text-[#1b4994]"
+                                            />
+                                            <span>겸직 팀 자동 근무표 생성 시 백업 후보에 자동 포함</span>
+                                        </label>
+                                    )}
+                                </section>
+                            )}
 
                             <div>
                                 <label className="mb-1 block text-xs font-black text-gray-600">차량번호</label>

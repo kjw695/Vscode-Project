@@ -558,7 +558,8 @@ export function DataProvider({ children }) {
 
         if (
             (oldEmployee && String(oldEmployee.team_id) !== String(updatedEmployee.team_id)) ||
-            updatedEmployee.type === 'sub'
+            updatedEmployee.type === 'sub' ||
+            updatedEmployee.type === 'standby'
         ) {
             updateRoutes((previous) => previous.map((route) =>
                 String(route.assigned_emp_id) === String(updatedEmployee.id)
