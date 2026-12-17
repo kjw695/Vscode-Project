@@ -1412,7 +1412,7 @@ export default function Calendar({
         setRouteAssignTarget({ dateKey, employee });
     };
 
-    const handleApplyUncoveredRouteAssignments = function ({ dateKey, targetBaseEmployee, assignments }) {
+    const handleApplyUncoveredRouteAssignments = function ({ dateKey, targetBaseEmployee, assignments, swapReturnBase }) {
         if (!dateKey || !targetBaseEmployee) return;
         const existingRecord = generatedSchedule[dateKey];
         if (!existingRecord) return;
@@ -1432,6 +1432,13 @@ export default function Calendar({
 
         const assigneeIdSet = new Set(cleanAssignments.map(function (item) { return String(item.assigneeId); }));
         const assigneeNameSet = new Set(cleanAssignments.map(function (item) { return String(item.assigneeName); }));
+        // 휴무 고정 기사 복귀 스왑이 선택된 경우, 해당 고정 기사도 휴무 해제(본인 노선 출근 복귀) 대상에 포함합니다.
+        if (swapReturnBase && swapReturnBase.restoredBaseId) {
+            assigneeIdSet.add(String(swapReturnBase.restoredBaseId));
+            if (swapReturnBase.restoredBaseName) {
+                assigneeNameSet.add(String(swapReturnBase.restoredBaseName));
+            }
+        }
 
         // 기존 분할 배정에서 해당 휴무 고정 기사의 기록을 새 배정 결과로 교체합니다.
         const retainedExtras = (Array.isArray(existingRecord.extraRouteAssignments) ? existingRecord.extraRouteAssignments : [])
@@ -1440,10 +1447,15 @@ export default function Calendar({
             });
         const nextExtras = retainedExtras.concat(cleanAssignments);
 
-        // 기존 subs에 해당 고정 기사의 전체 백업 배정이 있었다면 분할 배정과 충돌하지 않도록 정리합니다.
+        // 기존 subs에서 대상 고정 기사 및 복귀 스왑된 고정 기사의 대타 기록을 정리합니다.
         const nextSubs = (Array.isArray(existingRecord.subs) ? existingRecord.subs : [])
             .filter(function (subItem) {
-                return String(subItem.targetBaseId || '') !== String(targetBaseEmployee.id);
+                const subTargetId = String(subItem.targetBaseId || '');
+                if (subTargetId === String(targetBaseEmployee.id)) return false;
+                if (swapReturnBase && swapReturnBase.restoredBaseId && subTargetId === String(swapReturnBase.restoredBaseId)) {
+                    return false;
+                }
+                return true;
             });
 
         // 배정받은 직원 중 휴무/대기 상태였던 인원은 해당 날짜의 휴무 목록에서 자동 해제(출근 전환)합니다.
@@ -2640,6 +2652,8 @@ export default function Calendar({
                 targetBaseEmployee={routeAssignTarget ? routeAssignTarget.employee : null}
                 targetRouteNames={routeAssignTarget ? getEmployeeRouteList(routeAssignTarget.employee, teamRoutes) : []}
                 dayRecord={routeAssignTarget ? generatedSchedule[routeAssignTarget.dateKey] : null}
+                weekSchedule={generatedSchedule}
+                weekDates={weekDates}
                 teamEmployees={activeTeamEmployees}
                 allTeamRoutes={teamRoutes}
                 externalBusyTeamByEmployeeDate={externalBusyInfo.teamLabelByEmployeeDate}

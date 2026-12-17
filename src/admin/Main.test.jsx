@@ -129,11 +129,11 @@ describe('택배메이트 관리자 홈페이지(Shiftee 스타일 레이아웃)
 
         const nav = await screen.findByLabelText('관리자 주 메뉴');
 
-        // 1. 주간 근무표 전환 및 Shiftee 스타일 [오늘]·[다운로드]·정렬 필터 확인
+        // 1. 주간 근무표 전환 및 Shiftee 스타일 [오늘]·[다운로드]·직무 필터 확인
         fireEvent.click(within(nav).getByText('주간 근무표'));
         expect(await screen.findByText('다운로드')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '오늘' })).toBeInTheDocument();
-        expect(screen.getByLabelText('직원 정렬 기준')).toBeInTheDocument();
+        expect(screen.getByLabelText('직무 구분 필터')).toBeInTheDocument();
         expect(screen.getByText('홍길동')).toBeInTheDocument();
 
         // 2. 월간 달력형 하위 메뉴 전환 확인

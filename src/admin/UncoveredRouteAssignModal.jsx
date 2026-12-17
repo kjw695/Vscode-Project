@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     AlertTriangle,
+    ArrowLeftRight,
     CheckCircle2,
     Search,
     Truck,
@@ -11,6 +12,24 @@ import {
 } from 'lucide-react';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+function formatDateKeyLocal(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function parsePatternInfo(emp) {
+    const raw = String(emp?.pattern || emp?.work_pattern || '주 5일').trim();
+    const match = raw.match(/(\d+(?:\.\d+)?)/);
+    const expectedWorkDays = match ? Number(match[1]) : 5;
+    const compactLabel = raw.replace(/\s+/g, '');
+    return {
+        expectedWorkDays: Number.isFinite(expectedWorkDays) ? expectedWorkDays : 5,
+        compactLabel: compactLabel || '주5일'
+    };
+}
 
 function formatDateWithWeekday(dateKey) {
     if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || '';
@@ -29,6 +48,8 @@ export default function UncoveredRouteAssignModal({
     targetBaseEmployee,
     targetRouteNames = [],
     dayRecord,
+    weekSchedule = {},
+    weekDates = [],
     teamEmployees = [],
     allTeamRoutes = [],
     externalBusyTeamByEmployeeDate = {},
@@ -38,9 +59,11 @@ export default function UncoveredRouteAssignModal({
     onRestoreBaseToWork
 }) {
     const [activeGroup, setActiveGroup] = useState('working'); // 'working' | 'off' | 'standby'
+    const [offSubFilter, setOffSubFilter] = useState('all'); // 'all' | 'base' | 'sub'
     const [search, setSearch] = useState('');
     const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
     const [routeAssigneeMap, setRouteAssigneeMap] = useState({});
+    const [pendingSwap, setPendingSwap] = useState(null);
 
     // 모달이 열릴 때 기존 dayRecord의 extraRouteAssignments / subs 상태를 초기값으로 복원합니다.
     useEffect(() => {
@@ -74,6 +97,8 @@ export default function UncoveredRouteAssignModal({
         setSearch('');
         setSelectedEmployeeId('');
         setActiveGroup('working');
+        setOffSubFilter('all');
+        setPendingSwap(null);
     }, [dayRecord, isOpen, targetBaseEmployee, targetRouteNames]);
 
     // 직원별 당일 실제 운행 노선(백업 대타·추가 지원 포함)과 정렬 키를 계산합니다.
@@ -134,11 +159,24 @@ export default function UncoveredRouteAssignModal({
         return { routeText: '노선 미지정', sortRouteKey: '', wasOffOriginally: false };
     };
 
-    // 좌측 직원 목록을 근무자 / 휴무자 / 예비 인원 3그룹으로 분류하고 기본 노선순으로 정렬합니다. (휴무 본인 제외)
+    // 좌측 직원 목록을 근무자 / 휴무자 / 예비 인원 3그룹으로 분류합니다. (휴무 본인 제외)
     const groupedCandidates = useMemo(() => {
         const working = [];
         const off = [];
         const standby = [];
+
+        const calcWeeklyRestDays = (emp) => {
+            if (!Array.isArray(weekDates) || weekDates.length === 0) return null;
+            return weekDates.reduce((count, dt) => {
+                const dKey = dt instanceof Date ? formatDateKeyLocal(dt) : String(dt || '');
+                if (!dKey) return count;
+                const rec = weekSchedule ? weekSchedule[dKey] : null;
+                const isOffHere = typeof isOffEmployeeFn === 'function' ? isOffEmployeeFn(rec, emp) : false;
+                // 겸직 기사가 타 캠프에 출근한 날은 근무일로 보고, 완전 휴무일만 집계합니다.
+                const isExternalWork = Boolean(externalBusyTeamByEmployeeDate[String(emp.id) + '__' + dKey]);
+                return (isOffHere && !isExternalWork) ? count + 1 : count;
+            }, 0);
+        };
 
         (teamEmployees || []).forEach((emp) => {
             if (!emp || !targetBaseEmployee) return;
@@ -150,6 +188,19 @@ export default function UncoveredRouteAssignModal({
                 : false;
             const externalCamp = externalBusyTeamByEmployeeDate[String(emp.id) + '__' + dateKey] || '';
             const { routeText, sortRouteKey, wasOffOriginally } = getEmpRouteInfo(emp, isOffToday);
+            const patternInfo = parsePatternInfo(emp);
+            const weeklyRestDays = calcWeeklyRestDays(emp);
+            const expectedRestDays = Math.max(0, 7 - patternInfo.expectedWorkDays);
+            const hasExtraRest = weeklyRestDays !== null && weeklyRestDays > expectedRestDays;
+            const isSevenDayRisk = weeklyRestDays !== null && weeklyRestDays <= 1;
+
+            const isSubType = emp.type === 'sub' || emp.employee_type === 'substitute';
+            const isFixedOffWithBackup = isOffToday && !isStandby && !emp._isSupportMember && !isSubType;
+            const coveringSub = isFixedOffWithBackup
+                ? (Array.isArray(dayRecord?.subs) ? dayRecord.subs : []).find(
+                    (s) => String(s.targetBaseId || '') === String(emp.id) && s.subId
+                ) || null
+                : null;
 
             const enriched = {
                 employee: emp,
@@ -161,9 +212,14 @@ export default function UncoveredRouteAssignModal({
                 wasOffOriginally,
                 isStandby,
                 isSupport: Boolean(emp._isSupportMember),
-                isSub: emp.type === 'sub' || emp.employee_type === 'substitute',
+                isSub: isSubType,
                 isOffToday,
-                externalCamp
+                externalCamp,
+                patternLabel: patternInfo.compactLabel,
+                weeklyRestDays,
+                hasExtraRest,
+                isSevenDayRisk,
+                coveringSub
             };
 
             if (isStandby) {
@@ -188,16 +244,42 @@ export default function UncoveredRouteAssignModal({
             return a.name.localeCompare(b.name, 'ko');
         };
 
+        // 휴무자 탭: 초록색(여유) 배지 최우선 → 주간 휴무일수 많은 순 → 노선순/이름순
+        const compareOffCandidates = (a, b) => {
+            if (a.hasExtraRest !== b.hasExtraRest) return a.hasExtraRest ? -1 : 1;
+            const restA = a.weeklyRestDays === null ? -1 : a.weeklyRestDays;
+            const restB = b.weeklyRestDays === null ? -1 : b.weeklyRestDays;
+            if (restA !== restB) return restB - restA;
+            return compareByRoute(a, b);
+        };
+
         working.sort(compareByRoute);
-        off.sort(compareByRoute);
+        off.sort(compareOffCandidates);
         standby.sort(compareByRoute);
 
         return { working, off, standby };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [teamEmployees, targetBaseEmployee, dayRecord, dateKey, externalBusyTeamByEmployeeDate, allTeamRoutes]);
+    }, [teamEmployees, targetBaseEmployee, dayRecord, weekSchedule, weekDates, dateKey, externalBusyTeamByEmployeeDate, allTeamRoutes]);
+
+    const offSubCounts = useMemo(() => {
+        const list = groupedCandidates.off || [];
+        let baseCount = 0;
+        let subCount = 0;
+        list.forEach((item) => {
+            if (item.isSub || item.isSupport) subCount += 1;
+            else baseCount += 1;
+        });
+        return { all: list.length, base: baseCount, sub: subCount };
+    }, [groupedCandidates.off]);
 
     const visibleCandidates = useMemo(() => {
-        const list = groupedCandidates[activeGroup] || [];
+        let list = groupedCandidates[activeGroup] || [];
+        if (activeGroup === 'off' && offSubFilter !== 'all') {
+            list = list.filter((item) => {
+                const isBackupLike = item.isSub || item.isSupport;
+                return offSubFilter === 'sub' ? isBackupLike : !isBackupLike;
+            });
+        }
         const keyword = search.trim().toLowerCase();
         if (!keyword) return list;
         return list.filter((item) =>
@@ -205,7 +287,7 @@ export default function UncoveredRouteAssignModal({
                 .filter(Boolean)
                 .some((val) => String(val).toLowerCase().includes(keyword))
         );
-    }, [activeGroup, groupedCandidates, search]);
+    }, [activeGroup, groupedCandidates, offSubFilter, search]);
 
     const candidateById = useMemo(() => {
         const map = new Map();
@@ -260,6 +342,40 @@ export default function UncoveredRouteAssignModal({
         });
     };
 
+    const handleActivateReturnSwap = (offFixedCand) => {
+        if (!offFixedCand || !offFixedCand.coveringSub) return;
+        const movedSubId = String(offFixedCand.coveringSub.subId);
+        const movedSubName = String(offFixedCand.coveringSub.subName || '백업 기사');
+        setPendingSwap({
+            restoredBaseId: offFixedCand.idStr,
+            restoredBaseName: offFixedCand.name,
+            restoredRouteText: offFixedCand.routeText,
+            movedSubId,
+            movedSubName
+        });
+        // 대타 백업이 빈 노선 전체를 기본으로 넘겨받도록 채워 두고, 우측에서 일부만 해제·분할할 수 있게 합니다.
+        const nextMap = {};
+        targetRouteNames.forEach((rt) => {
+            nextMap[rt] = movedSubId;
+        });
+        setRouteAssigneeMap(nextMap);
+    };
+
+    const handleCancelReturnSwap = () => {
+        if (!pendingSwap) return;
+        const movedSubId = pendingSwap.movedSubId;
+        setRouteAssigneeMap((prev) => {
+            const next = { ...prev };
+            Object.keys(next).forEach((rt) => {
+                if (String(next[rt]) === String(movedSubId)) {
+                    delete next[rt];
+                }
+            });
+            return next;
+        });
+        setPendingSwap(null);
+    };
+
     const handleSave = () => {
         const assignments = [];
         targetRouteNames.forEach((routeName) => {
@@ -281,7 +397,8 @@ export default function UncoveredRouteAssignModal({
             dateKey,
             targetBaseEmployee,
             targetRouteNames,
-            assignments
+            assignments,
+            swapReturnBase: pendingSwap
         });
     };
 
@@ -373,6 +490,30 @@ export default function UncoveredRouteAssignModal({
                             ))}
                         </div>
 
+                        {/* 휴무자 탭 전용 직군 서브 필터 (전체 / 고정 / 백업) */}
+                        {activeGroup === 'off' && (
+                            <div className="mt-2 flex items-center gap-1.5">
+                                {[
+                                    ['all', `전체 (${offSubCounts.all})`],
+                                    ['base', `고정 (${offSubCounts.base})`],
+                                    ['sub', `백업 (${offSubCounts.sub})`]
+                                ].map(([subKey, subLabel]) => (
+                                    <button
+                                        key={subKey}
+                                        type="button"
+                                        onClick={() => setOffSubFilter(subKey)}
+                                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                                            offSubFilter === subKey
+                                                ? 'border-[#1b4994] bg-[#1b4994] text-white'
+                                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                                        }`}
+                                    >
+                                        {subLabel}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
                         {/* 직원 검색 */}
                         <label className="mt-2.5 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 focus-within:border-[#1b4994]">
                             <Search size={14} className="shrink-0 text-slate-400" />
@@ -413,7 +554,7 @@ export default function UncoveredRouteAssignModal({
                                                 : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50'
                                         }`}
                                     >
-                                        <div className="min-w-0">
+                                        <div className="min-w-0 flex-1">
                                             <div className="flex flex-wrap items-center gap-1.5">
                                                 <span className="text-xs font-black text-slate-900">{item.name}</span>
                                                 <span className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
@@ -435,13 +576,28 @@ export default function UncoveredRouteAssignModal({
                                             </div>
                                             <p className="mt-0.5 truncate text-[11px] text-slate-500">
                                                 {item.routeText}
-                                                {item.isOffToday && !item.isStandby && !item.externalCamp ? ' · 휴무 중 (배정 시 출근 전환)' : ''}
+                                                {item.coveringSub ? ` · 현재 ${item.coveringSub.subName} 대타 중` : ''}
                                                 {item.isStandby ? ' · 비상 투입 시 출근 전환' : ''}
                                             </p>
                                         </div>
-                                        {isSelected && (
-                                            <UserCheck size={16} className="shrink-0 text-[#1b4994]" />
-                                        )}
+                                        <div className="flex shrink-0 items-center gap-1.5">
+                                            {activeGroup === 'off' && item.weeklyRestDays !== null && (
+                                                <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-black whitespace-nowrap ${
+                                                    item.hasExtraRest
+                                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                        : item.isSevenDayRisk
+                                                            ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                                            : 'border-slate-200 bg-slate-100 text-slate-600'
+                                                }`}>
+                                                    <span>{item.patternLabel} · 휴무 {item.weeklyRestDays}일</span>
+                                                    {item.hasExtraRest && <span className="rounded bg-emerald-600 px-1 text-[9px] text-white">여유</span>}
+                                                    {!item.hasExtraRest && item.isSevenDayRisk && <span className="rounded bg-rose-600 px-1 text-[9px] text-white">주7일 주의</span>}
+                                                </span>
+                                            )}
+                                            {isSelected && (
+                                                <UserCheck size={16} className="shrink-0 text-[#1b4994]" />
+                                            )}
+                                        </div>
                                     </button>
                                 );
                             })}
@@ -461,6 +617,68 @@ export default function UncoveredRouteAssignModal({
                                 </span>
                             )}
                         </div>
+
+                        {/* 활성화된 고정 기사 복귀 + 백업 스왑 안내 배너 */}
+                        {pendingSwap && (
+                            <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50/90 p-3 text-xs">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <p className="flex items-center gap-1.5 font-black text-indigo-900">
+                                            <ArrowLeftRight size={14} className="shrink-0 text-indigo-600" />
+                                            고정 복귀 · 백업 자동 이동 예정
+                                        </p>
+                                        <p className="mt-1 text-[11px] leading-relaxed text-indigo-800">
+                                            • <strong>{pendingSwap.restoredBaseName}</strong> → 본인 노선(<strong>{pendingSwap.restoredRouteText}</strong>) 출근 복귀<br />
+                                            • <strong>{pendingSwap.movedSubName}</strong> → 아래 빈 노선 전체 기본 배정 (일부 해제·분할 가능)
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleCancelReturnSwap}
+                                        className="shrink-0 rounded-lg border border-indigo-300 bg-white px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
+                                    >
+                                        취소
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* 대타 백업이 있는 휴무 고정 기사 선택 시 2가지 방식 선택 카드 */}
+                        {selectedCandidate && selectedCandidate.coveringSub && (
+                            <div className="mb-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3">
+                                <p className="text-[11px] font-black text-[#0d2a5c]">
+                                    {selectedCandidate.name}({selectedCandidate.routeText}) 투입 방식 선택
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-slate-600">
+                                    현재 <strong>{selectedCandidate.coveringSub.subName}</strong> 백업이 {selectedCandidate.routeText}을(를) 대타 중입니다.
+                                </p>
+                                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (pendingSwap) handleCancelReturnSwap();
+                                            handleAssignAllRemaining();
+                                        }}
+                                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-left text-[11px] font-bold text-slate-800 transition hover:border-[#1b4994] hover:bg-blue-50"
+                                    >
+                                        <span className="block font-black text-[#1b4994]">① 빈 노선 직접 지원</span>
+                                        <span className="mt-0.5 block text-[10px] font-medium text-slate-500">
+                                            {selectedCandidate.name}이(가) 빈 노선 직접 운행
+                                        </span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleActivateReturnSwap(selectedCandidate)}
+                                        className="rounded-lg border border-indigo-400 bg-indigo-600 px-2.5 py-2 text-left text-[11px] font-bold text-white shadow-sm transition hover:bg-indigo-700"
+                                    >
+                                        <span className="block font-black">② 본인 노선 복귀 → 백업 이동</span>
+                                        <span className="mt-0.5 block text-[10px] font-medium text-indigo-100">
+                                            {selectedCandidate.routeText} 복귀 · {selectedCandidate.coveringSub.subName}이 빈 노선 투입
+                                        </span>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
 
                         {/* 일괄 배정 퀵 버튼 */}
                         <div className="mb-3 flex flex-wrap gap-1.5">
