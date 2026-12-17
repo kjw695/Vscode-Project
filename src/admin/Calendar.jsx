@@ -2466,73 +2466,73 @@ export default function Calendar({
                     />
                 )}
 
-                {/* 선택 팀 요약 지표 카드 */}
+                {/* 선택 팀 요약 지표 바 (데스크톱·태블릿 1줄 컴팩트 배치, 모바일만 자동 줄바꿈) */}
                 {!isSelectedTeamCollapsed && (
-                    <section className="grid w-full grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-                        <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
-                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                    <section className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
+                            <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-500">
                                 <Users size={14} className="shrink-0 text-[#1b4994]" />
-                                <span className="truncate">팀 활성 인원</span>
+                                <span className="truncate">팀 인원</span>
                             </div>
-                            <div className="mt-1 text-lg font-black text-slate-900 sm:text-xl">
+                            <div className="shrink-0 text-base font-black text-slate-900">
                                 {activeTeamEmployees.length}
-                                <span className="ml-0.5 text-xs font-semibold text-slate-400">명</span>
+                                <span className="ml-0.5 text-[11px] font-semibold text-slate-400">명</span>
                             </div>
                         </div>
-                        <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
-                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                        <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
+                            <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-500">
                                 <CalendarDays size={14} className="shrink-0 text-rose-500" />
-                                <span className="truncate">기준일 휴무 ({formatDate(currentDate).slice(5)})</span>
+                                <span className="truncate">휴무 ({formatDate(currentDate).slice(5)})</span>
                             </div>
-                            <div className="mt-1 text-lg font-black text-rose-600 sm:text-xl">
+                            <div className="shrink-0 text-base font-black text-rose-600">
                                 {getRecordOffCount(currentRecord)}
-                                <span className="ml-0.5 text-xs font-semibold text-slate-400">명</span>
+                                <span className="ml-0.5 text-[11px] font-semibold text-slate-400">명</span>
                             </div>
                         </div>
                         <button
                             type="button"
                             onClick={function () { setRouteAuditModal('uncovered'); }}
-                            className={'min-w-0 rounded-xl border px-3 py-2.5 text-left shadow-sm transition sm:px-4 sm:py-3 ' + (
+                            className={'flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left shadow-sm transition ' + (
                                 (isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length) > 0
                                     ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100/70'
                                     : 'border-slate-200 bg-white hover:bg-slate-50'
                             )}
                         >
-                            <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-500">
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                    <Truck size={14} className="shrink-0 text-amber-500" />
-                                    <span className="truncate">{isScheduleGenerated ? '주간 미배정 노선' : '팀 미배정 노선'}</span>
+                            <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                                <Truck size={14} className="shrink-0 text-amber-500" />
+                                <span className="truncate">{isScheduleGenerated ? '미배정 노선' : '팀 미배정'}</span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                <span className="text-base font-black text-amber-600">
+                                    {isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length}
+                                    <span className="ml-0.5 text-[11px] font-semibold text-slate-400">개</span>
                                 </span>
                                 {(isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length) > 0 && (
-                                    <span className="shrink-0 rounded bg-amber-600 px-1.5 py-0.5 text-[9px] font-black text-white">보기</span>
+                                    <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[9px] font-black text-white">보기</span>
                                 )}
-                            </div>
-                            <div className="mt-1 text-lg font-black text-amber-600 sm:text-xl">
-                                {isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length}
-                                <span className="ml-0.5 text-xs font-semibold text-slate-400">개</span>
                             </div>
                         </button>
                         <button
                             type="button"
                             onClick={function () { setRouteAuditModal('duplicate'); }}
-                            className={'min-w-0 rounded-xl border px-3 py-2.5 text-left shadow-sm transition sm:px-4 sm:py-3 ' + (
+                            className={'flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left shadow-sm transition ' + (
                                 weeklyRouteAudit.duplicateEntries.length > 0
                                     ? 'border-rose-300 bg-rose-50/80 hover:bg-rose-100/80'
                                     : 'border-slate-200 bg-white hover:bg-slate-50'
                             )}
                         >
-                            <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-500">
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                    <AlertCircle size={14} className={'shrink-0 ' + (weeklyRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')} />
-                                    <span className="truncate">중복 배정 노선</span>
+                            <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                                <AlertCircle size={14} className={'shrink-0 ' + (weeklyRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')} />
+                                <span className="truncate">중복 노선</span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                <span className={'text-base font-black ' + (weeklyRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')}>
+                                    {weeklyRouteAudit.duplicateEntries.length}
+                                    <span className="ml-0.5 text-[11px] font-semibold text-slate-400">건</span>
                                 </span>
                                 {weeklyRouteAudit.duplicateEntries.length > 0 && (
-                                    <span className="shrink-0 rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white">확인</span>
+                                    <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white">확인</span>
                                 )}
-                            </div>
-                            <div className={'mt-1 text-lg font-black sm:text-xl ' + (weeklyRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')}>
-                                {weeklyRouteAudit.duplicateEntries.length}
-                                <span className="ml-0.5 text-xs font-semibold text-slate-400">건</span>
                             </div>
                         </button>
                     </section>

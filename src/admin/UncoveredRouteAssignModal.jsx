@@ -353,12 +353,16 @@ export default function UncoveredRouteAssignModal({
             movedSubId,
             movedSubName
         });
-        // 대타 백업이 빈 노선 전체를 기본으로 넘겨받도록 채워 두고, 우측에서 일부만 해제·분할할 수 있게 합니다.
-        const nextMap = {};
-        targetRouteNames.forEach((rt) => {
-            nextMap[rt] = movedSubId;
-        });
-        setRouteAssigneeMap(nextMap);
+        // 복귀 스왑 시 대타 백업을 즉시 선택 상태로 전환합니다.
+        // 빈 노선이 1개일 때만 자동 배정하고, 여러 노선(2개 이상)은 원래 1인/다인 운행 여부에 맞게 관리자가 직접 선택(또는 [전체 배정])하도록 둡니다.
+        setSelectedEmployeeId(movedSubId);
+        if (targetRouteNames.length === 1) {
+            const onlyRoute = targetRouteNames[0];
+            setRouteAssigneeMap((prev) => ({
+                ...prev,
+                [onlyRoute]: movedSubId
+            }));
+        }
     };
 
     const handleCancelReturnSwap = () => {
@@ -629,7 +633,7 @@ export default function UncoveredRouteAssignModal({
                                         </p>
                                         <p className="mt-1 text-[11px] leading-relaxed text-indigo-800">
                                             • <strong>{pendingSwap.restoredBaseName}</strong> → 본인 노선(<strong>{pendingSwap.restoredRouteText}</strong>) 출근 복귀<br />
-                                            • <strong>{pendingSwap.movedSubName}</strong> → 아래 빈 노선 전체 기본 배정 (일부 해제·분할 가능)
+                                            • <strong>{pendingSwap.movedSubName}</strong> 선택됨 → 아래에서 맡길 노선만 개별 배정하거나 <strong>[미배정 노선 전체 배정]</strong>을 눌러주세요.
                                         </p>
                                     </div>
                                     <button
