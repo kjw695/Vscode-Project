@@ -80,12 +80,21 @@ function getWeekDates(date) {
 
 function getEmployeeType(employee) {
     const type = String(employee.type || employee.employee_type || employee.employeeType || '').toLowerCase();
+    if (['standby', 'reserve', '예비'].includes(type)) return 'standby';
     return ['sub', 'substitute', 'backup', '대체', '백업'].includes(type) ? 'sub' : 'base';
 }
 
 function getEmployeeRoute(employee, routes) {
-    const assignedRoutes = routes.filter(function (route) {
-        return String(route.assigned_emp_id) === String(employee.id);
+    if (!employee) return '미지정';
+    if (employee._isSupportMember) return '겸직 지원';
+    if (getEmployeeType(employee) === 'standby') return '비상 대기';
+    const assignedRoutes = (routes || []).filter(function (route) {
+        if (String(route.assigned_emp_id) !== String(employee.id)) return false;
+        // 타 캠프(겸직) 노선이 현재 팀 근무표에 섞여 나오지 않도록 소속 팀 기준으로 필터링합니다.
+        if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
+            return String(route.team_id) === String(employee.team_id);
+        }
+        return true;
     });
     if (assignedRoutes.length > 0) {
         return assignedRoutes.map(function (route) { return route.name; }).join(', ');
@@ -518,7 +527,16 @@ export default function Calendar({
                 Array.isArray(employee.supportTeamIds) &&
                 employee.supportTeamIds.some(function (supId) { return String(supId) === String(selectedTeam); })
             ) {
-                supporting.push(Object.assign({}, employee, { _isSupportMember: true }));
+                // 겸직 지원 직원은 현재 캠프에서 고정 기사가 아닌 '백업 지원자(sub)'로 동작하도록 정규화합니다.
+                supporting.push(Object.assign({}, employee, {
+                    _isSupportMember: true,
+                    _originalType: employee.type,
+                    _originalTeamId: employee.team_id,
+                    team_id: selectedTeam,
+                    type: 'sub',
+                    target: '전지역 백업',
+                    route: ''
+                }));
             }
         });
         return primary.concat(supporting);
@@ -558,7 +576,9 @@ export default function Calendar({
                     if (!relevantEmpIds.has(empIdStr)) return;
 
                     // 해당 직원이 otherTeam의 주 소속이거나 겸직 팀 목록에 포함된 경우에만 출근 여부를 판정합니다.
-                    const belongsToOther = String(emp.team_id) === String(otherTeam.id) ||
+                    const primaryTeamId = emp._originalTeamId !== undefined ? emp._originalTeamId : emp.team_id;
+                    const primaryType = emp._originalType !== undefined ? emp._originalType : emp.type;
+                    const belongsToOther = String(primaryTeamId) === String(otherTeam.id) ||
                         (Array.isArray(emp.supportTeamIds) &&
                             emp.supportTeamIds.some(function (id) { return String(id) === String(otherTeam.id); }));
                     if (!belongsToOther) return;
@@ -566,9 +586,9 @@ export default function Calendar({
                     const isAssignedSubInOther = Array.isArray(dayRecord.subs) &&
                         dayRecord.subs.some(function (item) { return String(item.subId) === empIdStr; });
                     const isOffInOther = isOffRecord(dayRecord, emp);
-                    const isPrimaryInOther = String(emp.team_id) === String(otherTeam.id);
+                    const isPrimaryInOther = String(primaryTeamId) === String(otherTeam.id);
 
-                    const workedInOther = isAssignedSubInOther || (isPrimaryInOther && !isOffInOther && emp.type !== 'standby');
+                    const workedInOther = isAssignedSubInOther || (isPrimaryInOther && !isOffInOther && primaryType !== 'standby');
                     if (workedInOther) {
                         if (!datesByEmployee[empIdStr]) datesByEmployee[empIdStr] = [];
                         if (datesByEmployee[empIdStr].indexOf(dateKey) < 0) {
@@ -1093,9 +1113,15 @@ export default function Calendar({
             ? oldOffIds.filter(function (id) { return String(id) !== String(employee.id); })
             : oldOffIds.concat([employee.id]);
 
+        const teamEmployeesWithRoutes = activeTeamEmployees.map(function (empItem) {
+            return Object.assign({}, empItem, {
+                route: getEmployeeRoute(empItem, teamRoutes)
+            });
+        });
+
         const rebalanced = rebalanceWeeklyScheduleDay({
             dateKey: dateKey,
-            employees: activeTeamEmployees,
+            employees: teamEmployeesWithRoutes,
             offEmployeeIds: nextOffIds,
             existingRecord: oldRecord,
             substitutePermissions: substitutePermissions || [],
@@ -1108,7 +1134,7 @@ export default function Calendar({
         const validationWarnings = validateWeeklySchedule({
             weekStart: formatDate(weekDates[0]),
             schedule: nextSchedule,
-            employees: activeTeamEmployees,
+            employees: teamEmployeesWithRoutes,
             substitutePermissions: substitutePermissions || []
         });
         setWarnings(function (previousWarnings) {
