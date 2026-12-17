@@ -47,7 +47,7 @@ const formatDate = (value) => {
     });
 };
 
-export default function AdminDataBackup({ onBack, currentData, onRestored }) {
+export default function AdminDataBackup({ onBack, currentData, onRestored, embedded = false }) {
     const [backups, setBackups] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -148,57 +148,62 @@ export default function AdminDataBackup({ onBack, currentData, onRestored }) {
     };
 
     return (
-        <div className="min-h-screen bg-slate-50 px-4 pb-8 pt-4 sm:px-6">
-            <div className="mx-auto w-full max-w-3xl">
-                <header className="mb-5 flex items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={onBack}
-                        aria-label="관리자 센터로 돌아가기"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700"
-                    >
-                        <ArrowLeft size={20} />
-                    </button>
+        <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'min-h-screen px-4 pb-8 pt-4 sm:px-6 '}bg-[#f4f6f9]`}>
+            <div className={embedded ? 'w-full' : 'mx-auto w-full max-w-3xl'}>
+                <header className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+                    {!embedded && (
+                        <button
+                            type="button"
+                            onClick={onBack}
+                            aria-label="관리자 센터로 돌아가기"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700"
+                        >
+                            <ArrowLeft size={20} />
+                        </button>
+                    )}
                     <div className="min-w-0 flex-1">
-                        <h1 className="text-xl font-black text-slate-900">데이터 백업·복구</h1>
-                        <p className="mt-1 text-xs text-slate-500">회사 관리자 운영 데이터의 변경 이력을 보관합니다.</p>
+                        <h1 className="text-lg font-black text-slate-900 sm:text-xl">백업 · 변경 감사 로그</h1>
+                        <p className="mt-0.5 text-xs text-slate-500">회사 관리자 운영 데이터의 자동·수동 백업 변경 이력을 조회하고 시점 복구합니다.</p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => refreshBackups(true)}
-                        disabled={refreshing || loading}
-                        aria-label="백업 목록 새로고침"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 disabled:opacity-50"
-                    >
-                        <RefreshCw size={17} className={refreshing ? 'animate-spin' : ''} />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={handleCreateBackup}
+                            disabled={creating || loading}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0d2a5c] disabled:opacity-50"
+                        >
+                            <Save size={15} />
+                            {creating ? '백업 저장 중...' : '현재 데이터 지금 백업'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => refreshBackups(true)}
+                            disabled={refreshing || loading}
+                            aria-label="백업 목록 새로고침"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+                        </button>
+                    </div>
                 </header>
 
-                <section className="mb-4 rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm">
-                    <div className="flex items-start gap-3">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                            <ShieldCheck size={23} />
+                <section className="mb-4 rounded-xl border border-emerald-100 bg-white p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                                <ShieldCheck size={22} />
+                            </div>
+                            <div className="min-w-0">
+                                <h2 className="text-sm font-extrabold text-slate-900">자동 백업이 활성화되어 있습니다.</h2>
+                                <p className="mt-0.5 text-xs leading-5 text-slate-600">
+                                    지역·팀·직원·노선 데이터가 변경되면 이전 버전을 자동으로 보관합니다. 최근 50개 또는 90일 이내의 백업을 유지합니다.
+                                </p>
+                            </div>
                         </div>
-                        <div className="min-w-0 flex-1">
-                            <h2 className="text-sm font-extrabold text-slate-900">자동 백업이 활성화되어 있습니다.</h2>
-                            <p className="mt-1 text-xs leading-5 text-slate-600">
-                                지역·팀·직원·노선 데이터가 변경되면 이전 버전을 자동으로 보관합니다.
-                                최근 50개 또는 90일 이내의 백업을 유지합니다.
-                            </p>
-                            <p className="mt-2 text-[11px] text-slate-400">
-                                직원 개인 배송기록과 개인 계정 설정은 이 백업에 포함되지 않습니다.
-                            </p>
-                        </div>
+                        <p className="text-[11px] text-slate-400">
+                            직원 개인 배송기록·개인 계정 설정은 제외
+                        </p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={handleCreateBackup}
-                        disabled={creating || loading}
-                        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white disabled:opacity-50"
-                    >
-                        <Save size={17} />
-                        {creating ? '백업 저장 중...' : '현재 데이터 지금 백업'}
-                    </button>
                 </section>
 
                 {error && (

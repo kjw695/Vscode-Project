@@ -139,7 +139,7 @@ function PatternChooser({ value, onSelect }) {
         </div>
     );
 }
-export default function BackupDemandAnalysis({ onBack }) {
+export default function BackupDemandAnalysis({ onBack, embedded = false }) {
     const { employees = [], teams = [], routes = [] } = useAdminData();
     const [selectedRegion, setSelectedRegion] = useState(() => getRegion(teams[0]));
     const [selectedShift, setSelectedShift] = useState(() => getShift(teams[0]));
@@ -335,41 +335,43 @@ export default function BackupDemandAnalysis({ onBack }) {
 
 
     return (
-        <div className="admin-safe-top flex min-h-screen w-full flex-col bg-slate-50 font-sans text-slate-800">
-            <header className="admin-sticky-safe-header sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-3 shadow-sm sm:px-4">
-                <button onClick={onBack} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100" aria-label="관리자 센터로 돌아가기">
-                    <ArrowLeft size={22} />
-                </button>
+        <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
+            <header className={`${embedded ? 'w-full rounded-xl border' : 'admin-sticky-safe-header sticky top-0 z-20 border-b'} flex items-center gap-2 border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5`}>
+                {!embedded && (
+                    <button onClick={onBack} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100" aria-label="관리자 센터로 돌아가기">
+                        <ArrowLeft size={22} />
+                    </button>
+                )}
                 <div className="min-w-0 flex-1">
-                    <h1 className="truncate text-lg font-black sm:text-xl">백업 수요 분석</h1>
-                    <p className="mt-0.5 text-xs text-slate-500">노선 유지에 필요한 백업 인원 계산</p>
+                    <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">수요 리포트 · 백업 분석</h1>
+                    <p className="mt-0.5 text-xs text-slate-500">노선 유지 및 신규 증차에 필요한 적정 백업 인원을 실시간으로 시뮬레이션합니다.</p>
                 </div>
-                <span className="rounded-xl bg-indigo-50 p-2 text-indigo-600"><BarChart3 size={21} /></span>
+                <span className="rounded-xl bg-blue-50 p-2 text-[#1b4994]"><BarChart3 size={21} /></span>
             </header>
 
-            <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-3 p-3 pb-28 sm:gap-4 sm:p-4 sm:pb-28">
-                <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+            <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-5xl p-3 pb-28 sm:gap-4 sm:p-4 sm:pb-28'}`}>
+                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="mb-3">
                         <h2 className="text-sm font-black">분석 범위</h2>
                         <p className="mt-0.5 text-xs text-slate-500">지역과 근무조, 팀을 선택하세요.</p>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <label className="block min-w-0">
                             <span className="mb-1 block text-xs font-bold text-slate-500">지역</span>
-                            <select value={selectedRegion} onChange={(event) => setSelectedRegion(event.target.value)} className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2.5 text-sm outline-none focus:border-indigo-400 sm:rounded-xl sm:px-3 sm:py-3">
+                            <select value={selectedRegion} onChange={(event) => setSelectedRegion(event.target.value)} className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#1b4994]">
                                 {regions.map((region) => <option key={region} value={region}>{region}</option>)}
                             </select>
                         </label>
                         <label className="block min-w-0">
                             <span className="mb-1 block text-xs font-bold text-slate-500">근무조</span>
-                            <select value={selectedShift} onChange={(event) => setSelectedShift(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2.5 text-sm outline-none focus:border-indigo-400 sm:rounded-xl sm:px-3 sm:py-3">
+                            <select value={selectedShift} onChange={(event) => setSelectedShift(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#1b4994]">
                                 <option value="day">주간</option>
                                 <option value="night">야간</option>
                             </select>
                         </label>
                         <label className="block min-w-0">
                             <span className="mb-1 block text-xs font-bold text-slate-500">팀</span>
-                            <select value={selectedTeamId} onChange={(event) => setSelectedTeamId(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2.5 text-sm outline-none focus:border-indigo-400 sm:rounded-xl sm:px-3 sm:py-3" disabled={filteredTeams.length === 0}>
+                            <select value={selectedTeamId} onChange={(event) => setSelectedTeamId(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#1b4994]" disabled={filteredTeams.length === 0}>
                                 {filteredTeams.length === 0 && <option value="">등록된 팀 없음</option>}
                                 {filteredTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
                             </select>
@@ -377,7 +379,9 @@ export default function BackupDemandAnalysis({ onBack }) {
                     </div>
                 </section>
 
-                <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+                {/* 데스크톱 2열 분할: 좌측 인원 시뮬레이션 입력 / 우측 실시간 백업 수요·추천 결과 */}
+                <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
+                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-6">
                     <div className="mb-3">
                         <h2 className="text-sm font-black">인원 구성</h2>
                         <p className="mt-0.5 text-xs text-slate-500">신규 인원과 기존 인원의 근무 패턴을 설정하세요.</p>
@@ -498,7 +502,7 @@ export default function BackupDemandAnalysis({ onBack }) {
                     </div>
                 </section>
 
-                <section id="demand-prediction-section" className="min-w-0 scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:p-4">
+                <section id="demand-prediction-section" className="min-w-0 scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:sticky xl:top-4 xl:col-span-6">
                     <div className="mb-2 flex items-center justify-center gap-2 sm:mb-3">
                         <Users size={22} className="shrink-0 text-indigo-600 sm:h-7 sm:w-7" />
                         <h2 className="text-lg font-black text-slate-800 sm:text-2xl">백업 수요 요약</h2>
@@ -618,27 +622,30 @@ export default function BackupDemandAnalysis({ onBack }) {
                         )}
                     </div>
                 </section>
+                </div>
                 <p className="px-1 text-[11px] leading-5 text-slate-400">
                     근무 패턴 변경은 이 화면의 예상 계산에만 반영하며, 실제 직원 정보에는 저장하지 않습니다.
                 </p>
             </main>
 
-            <nav aria-label="수요 분석 바로가기" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-4px_14px_rgba(15,23,42,0.08)] backdrop-blur">
-                <div className="mx-auto grid max-w-5xl grid-cols-3 gap-1 px-2 pt-2 sm:gap-2 sm:px-4" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
-                    <button type="button" onClick={() => { setNewRoutesExpanded(true); document.getElementById('new-personnel-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-indigo-700 transition-colors hover:bg-indigo-50">
-                        <Truck size={18} className="shrink-0" />
-                        <span className="whitespace-nowrap text-[clamp(0.65rem,2.8vw,0.875rem)] font-black">신규 인원</span>
-                    </button>
-                    <button type="button" onClick={() => { setExistingEmployeesExpanded(true); document.getElementById('existing-personnel-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-slate-700 transition-colors hover:bg-slate-100">
-                        <Users size={18} className="shrink-0" />
-                        <span className="whitespace-nowrap text-[clamp(0.65rem,2.8vw,0.875rem)] font-black">기존 인원</span>
-                    </button>
-                    <button type="button" onClick={() => document.getElementById('demand-prediction-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-slate-700 transition-colors hover:bg-slate-100">
-                        <BarChart3 size={18} className="shrink-0" />
-                        <span className="whitespace-nowrap text-[clamp(0.65rem,2.8vw,0.875rem)] font-black">수요 예측</span>
-                    </button>
-                </div>
-            </nav>
+            {!embedded && (
+                <nav aria-label="수요 분석 바로가기" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-4px_14px_rgba(15,23,42,0.08)] backdrop-blur">
+                    <div className="mx-auto grid max-w-5xl grid-cols-3 gap-1 px-2 pt-2 sm:gap-2 sm:px-4" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
+                        <button type="button" onClick={() => { setNewRoutesExpanded(true); document.getElementById('new-personnel-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-indigo-700 transition-colors hover:bg-indigo-50">
+                            <Truck size={18} className="shrink-0" />
+                            <span className="whitespace-nowrap text-[clamp(0.65rem,2.8vw,0.875rem)] font-black">신규 인원</span>
+                        </button>
+                        <button type="button" onClick={() => { setExistingEmployeesExpanded(true); document.getElementById('existing-personnel-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-slate-700 transition-colors hover:bg-slate-100">
+                            <Users size={18} className="shrink-0" />
+                            <span className="whitespace-nowrap text-[clamp(0.65rem,2.8vw,0.875rem)] font-black">기존 인원</span>
+                        </button>
+                        <button type="button" onClick={() => document.getElementById('demand-prediction-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-slate-700 transition-colors hover:bg-slate-100">
+                            <BarChart3 size={18} className="shrink-0" />
+                            <span className="whitespace-nowrap text-[clamp(0.65rem,2.8vw,0.875rem)] font-black">수요 예측</span>
+                        </button>
+                    </div>
+                </nav>
+            )}
         </div>
     );
 }

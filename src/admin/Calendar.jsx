@@ -21,6 +21,7 @@ import {
     CalendarDays,
     RotateCcw,
     Download,
+    Upload,
     Images
 } from 'lucide-react';
 
@@ -170,7 +171,16 @@ function getStatusLabel(status) {
     return '초안 없음';
 }
 
-export default function Calendar({ onBack }) {
+export default function Calendar({
+    onBack,
+    embedded = false,
+    externalViewMode = null,
+    onExternalViewModeChange = null,
+    initialTeamId = null,
+    initialWeekStart = null,
+    onOpenImportModal = null,
+    onPendingRequestsChanged = null
+}) {
     const {
         employees = [],
         teams = [],
@@ -215,12 +225,60 @@ export default function Calendar({ onBack }) {
 
     const [currentDate, setCurrentDate] = useState(function () { return new Date(); });
     const [selectedDay, setSelectedDay] = useState(function () { return new Date().getDate(); });
-    const [selectedTeam, setSelectedTeam] = useState(teams && teams.length > 0 ? teams[0].id : '');
-    const [selectedShift, setSelectedShift] = useState(function () { return getTeamShift(teams && teams[0]); });
-    const [view, setView] = useState('weekly');
+    const [selectedTeam, setSelectedTeam] = useState(function () {
+        if (initialTeamId && teams.some(function (team) { return String(team.id) === String(initialTeamId); })) {
+            return initialTeamId;
+        }
+        return teams && teams.length > 0 ? teams[0].id : '';
+    });
+    const [selectedShift, setSelectedShift] = useState(function () {
+        const matched = initialTeamId
+            ? teams.find(function (team) { return String(team.id) === String(initialTeamId); })
+            : (teams && teams[0]);
+        return getTeamShift(matched);
+    });
+    const [view, setView] = useState(externalViewMode === 'monthly' ? 'monthly' : 'weekly');
     const [search, setSearch] = useState('');
     const [employeeTypeFilter, setEmployeeTypeFilter] = useState('all');
+    const [sortOrder, setSortOrder] = useState('default');
+    const [cellDisplayMode, setCellDisplayMode] = useState('detailed');
+    const [isDayOffManageOpen, setIsDayOffManageOpen] = useState(false);
+    const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
     const [scheduleStatus, setScheduleStatus] = useState('ready');
+
+    // 사이드바에서 주간 근무표 / 월간 달력형을 전환하면 현재 화면 모드와 동기화합니다.
+    useEffect(function () {
+        if (externalViewMode === 'weekly' || externalViewMode === 'monthly') {
+            setView(externalViewMode);
+        }
+    }, [externalViewMode]);
+
+    // 홈 대시보드 또는 엑셀 업로드 완료 후 특정 팀·주차로 진입하면 즉시 해당 팀과 날짜로 이동합니다.
+    useEffect(function () {
+        if (!initialTeamId) return;
+        const matched = teams.find(function (team) { return String(team.id) === String(initialTeamId); });
+        if (matched) {
+            setSelectedShift(getTeamShift(matched));
+            setSelectedTeam(matched.id);
+        }
+    }, [initialTeamId, teams]);
+
+    useEffect(function () {
+        if (!initialWeekStart || typeof initialWeekStart !== 'string') return;
+        const parts = initialWeekStart.split('-').map(Number);
+        if (parts.length === 3 && parts[0] >= 2000) {
+            const targetDate = new Date(parts[0], parts[1] - 1, parts[2]);
+            setCurrentDate(targetDate);
+            setSelectedDay(targetDate.getDate());
+        }
+    }, [initialWeekStart]);
+
+    const handleChangeViewMode = function (nextMode) {
+        setView(nextMode);
+        if (typeof onExternalViewModeChange === 'function') {
+            onExternalViewModeChange(nextMode);
+        }
+    };
     const [generatedSchedule, setGeneratedSchedule] = useState({});
     const [warnings, setWarnings] = useState([]);
     const [savedRecord, setSavedRecord] = useState(null);
@@ -522,7 +580,7 @@ export default function Calendar({ onBack }) {
 
     const filteredEmployees = useMemo(function () {
         const normalisedSearch = search.trim().toLowerCase();
-        return activeTeamEmployees.filter(function (employee) {
+        const filtered = activeTeamEmployees.filter(function (employee) {
             const matchesName = !normalisedSearch ||
                 String(employee.name || '').toLowerCase().includes(normalisedSearch) ||
                 getEmployeeRoute(employee, routes).toLowerCase().includes(normalisedSearch);
@@ -530,7 +588,33 @@ export default function Calendar({ onBack }) {
             const matchesType = employeeTypeFilter === 'all' || employeeTypeFilter === type;
             return matchesName && matchesType;
         });
-    }, [activeTeamEmployees, search, routes, employeeTypeFilter]);
+
+        if (sortOrder === 'name') {
+            return filtered.slice().sort(function (a, b) {
+                return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
+            });
+        }
+        if (sortOrder === 'route') {
+            return filtered.slice().sort(function (a, b) {
+                return getEmployeeRoute(a, routes).localeCompare(getEmployeeRoute(b, routes), 'ko');
+            });
+        }
+        if (sortOrder === 'type') {
+            return filtered.slice().sort(function (a, b) {
+                const typeA = getEmployeeType(a) === 'base' ? 0 : 1;
+                const typeB = getEmployeeType(b) === 'base' ? 0 : 1;
+                if (typeA !== typeB) return typeA - typeB;
+                return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
+            });
+        }
+        return filtered;
+    }, [activeTeamEmployees, search, routes, employeeTypeFilter, sortOrder]);
+
+    const handleJumpToToday = function () {
+        const today = new Date();
+        setCurrentDate(today);
+        setSelectedDay(today.getDate());
+    };
 
     const selectedOffEmployees = activeTeamEmployees.filter(function (employee) {
         return isOffRecord(selectedRecord, employee);
@@ -1082,10 +1166,19 @@ export default function Calendar({ onBack }) {
 
         try {
             const [settings, organizationMembers] = await Promise.all([
-                fetchMyOrganizationExcelSettings(),
-                fetchMyOrganizationMembersWithUsername()
+                fetchMyOrganizationExcelSettings().catch(() => ({})),
+                fetchMyOrganizationMembersWithUsername().catch(() => [])
             ]);
-            const businessRegistrationNumber = String(settings?.business_registration_number || '');
+            const localFallbackBiz = (function () {
+                try {
+                    return localStorage.getItem('local_excel_business_registration_number') || '';
+                } catch (err) {
+                    return '';
+                }
+            })();
+            const businessRegistrationNumber = String(
+                settings?.business_registration_number || localFallbackBiz || ''
+            );
             const organizationMembersById = new Map(
                 organizationMembers.map((member) => [String(member.member_id), member])
             );
@@ -1158,131 +1251,415 @@ export default function Calendar({ onBack }) {
         }
     };
 
+    const todayKey = formatDate(new Date());
+
+    const getEmployeeWeeklyWorkDays = function (employee) {
+        if (!isScheduleGenerated) return null;
+        return weekDates.reduce(function (count, date) {
+            const info = getCellStatus(employee, date, generatedSchedule, year, month);
+            return (info.status === 'work' || info.status === 'backup') ? count + 1 : count;
+        }, 0);
+    };
+
     const renderStatusCell = function (employee, date) {
         const info = getCellStatus(employee, date, generatedSchedule, year, month);
         if (info.status === 'outside') {
-            return <span className="text-xs text-gray-300">—</span>;
+            return <span className="text-xs text-slate-300">—</span>;
         }
 
-        const label = info.status === 'pending'
-            ? '미생성'
-            : info.status === 'off'
-                ? '휴무'
-                : info.status === 'backup'
-                    ? ((info.assignment && info.assignment.targetBaseName) || '백업')
-                    : '근무';
-        const title = info.status === 'off' ? '누르면 근무로 변경' : '누르면 휴무 지정';
-        const colorClass = info.status === 'off'
-            ? 'border-rose-200 bg-rose-50 text-rose-700'
-            : info.status === 'backup'
-                ? 'border-amber-200 bg-amber-50 text-slate-900'
-                : info.status === 'work'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-slate-200 bg-slate-50 text-slate-400';
+        const routeLabel = getEmployeeRoute(employee, routes);
+        const isDetailed = cellDisplayMode === 'detailed';
 
+        if (info.status === 'pending') {
+            return (
+                <button
+                    type="button"
+                    onClick={function () { handleToggleOff(employee, date); }}
+                    title="먼저 자동 생성을 실행해주세요"
+                    className="flex min-h-[34px] w-full items-center justify-center rounded border border-dashed border-slate-200 bg-slate-50/70 px-1 py-1 text-[9px] font-semibold text-slate-400 md:min-h-[44px] md:px-2 md:text-xs"
+                >
+                    <span className="md:hidden">미정</span>
+                    <span className="hidden md:inline">미생성</span>
+                </button>
+            );
+        }
+
+        if (info.status === 'off') {
+            return (
+                <button
+                    type="button"
+                    onClick={function () { handleToggleOff(employee, date); }}
+                    title="누르면 근무로 변경"
+                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-left transition hover:bg-slate-200/80 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                >
+                    <span className="w-full text-center text-[9px] font-black text-slate-600 md:text-left md:text-xs">
+                        휴무
+                    </span>
+                    {isDetailed && (
+                        <span className="hidden w-full truncate text-[10px] font-medium text-slate-400 md:block">
+                            종일 휴무
+                        </span>
+                    )}
+                </button>
+            );
+        }
+
+        if (info.status === 'backup') {
+            const targetBase = (info.assignment && info.assignment.targetBaseName) || '백업';
+            const targetRoute = (info.assignment && info.assignment.routeName) || '';
+            return (
+                <button
+                    type="button"
+                    onClick={function () { handleToggleOff(employee, date); }}
+                    title="누르면 휴무 지정"
+                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-[#ea580c] px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                >
+                    <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
+                        {targetBase}
+                    </span>
+                    {isDetailed && (
+                        <span className="hidden w-full truncate text-[10px] font-medium text-orange-100 md:block">
+                            {targetRoute ? '백업 · ' + targetRoute : '백업 배정'}
+                        </span>
+                    )}
+                </button>
+            );
+        }
+
+        const isBackupStandby = getEmployeeType(employee) === 'sub';
         return (
             <button
                 type="button"
                 onClick={function () { handleToggleOff(employee, date); }}
-                title={title}
-                className={'inline-flex min-w-[34px] max-w-full items-center justify-center rounded-md border px-0.5 py-1 text-[8px] font-black leading-tight transition hover:brightness-95 md:min-w-[62px] md:px-2 md:py-1.5 md:text-[11px] ' + colorClass}
+                title="누르면 휴무 지정"
+                className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5 ' + (
+                    isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]'
+                )}
             >
-                <span className="md:hidden">{label === '백업근무' ? '백업' : label === '미생성' ? '미정' : label}</span>
-                <span className="hidden md:inline">{label}</span>
+                <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
+                    {isBackupStandby ? '대기/근무' : '근무'}
+                </span>
+                {isDetailed && (
+                    <span className="hidden w-full truncate text-[10px] font-medium text-white/85 md:block">
+                        {routeLabel}
+                    </span>
+                )}
             </button>
         );
     };
 
     return (
-        <div className="admin-safe-top flex min-h-screen w-full flex-col bg-slate-50 font-sans text-slate-800">
-            <header className="admin-sticky-safe-header sticky top-0 z-40 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 shadow-sm md:px-6">
-                <div className="flex min-w-0 items-center gap-2">
-                    <button onClick={onBack} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100" aria-label="관리자 센터로 돌아가기">
-                        <ArrowLeft size={22} />
-                    </button>
-                    <div className="min-w-0">
+        <div className={(embedded ? '' : 'admin-safe-top min-h-screen ') + 'flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800'}>
+            {!embedded && (
+                <header className="admin-sticky-safe-header sticky top-0 z-40 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 shadow-sm md:px-6">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <button onClick={onBack} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100" aria-label="관리자 센터로 돌아가기">
+                            <ArrowLeft size={22} />
+                        </button>
                         <h1 className="flex items-center gap-2 text-lg font-black md:text-xl">
-                            <CalendarIcon size={22} className="shrink-0 text-indigo-600" />
-                            <span className="truncate">근무표 관리</span>
+                            <CalendarIcon size={22} className="shrink-0 text-[#1b4994]" />
+                            <span className="truncate">근무일정</span>
                         </h1>
-                        <p className="mt-0.5 text-xs text-slate-500">주간 배정 확인 · 월간 휴무 분포</p>
                     </div>
-                </div>
-                <div className="flex items-center gap-2">
-                    <span className={'rounded-full px-3 py-1 text-xs font-bold ' + (
-                        scheduleStatus === 'confirmed'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : scheduleStatus === 'saved'
-                                ? 'bg-indigo-100 text-indigo-700'
-                                : scheduleStatus === 'generated'
-                                    ? 'bg-amber-100 text-amber-700'
-                                    : 'bg-slate-100 text-slate-600'
-                    )}>
-                        {getStatusLabel(scheduleStatus)}
-                    </span>
-                </div>
-            </header>
+                </header>
+            )}
 
-            <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-2 p-2 sm:gap-4 sm:p-3 md:gap-5 md:p-6">
-                <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
-                    <div className="flex flex-col items-center gap-4 lg:flex-row lg:justify-center">
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <button onClick={function () { handleMonthChange(-1); }} className="rounded-lg border border-slate-200 p-2 hover:bg-slate-50" aria-label="이전 달">
-                                    <ChevronLeft size={18} />
-                                </button>
-                                <h2 className="text-lg font-black md:text-xl">{year}년 {month}월</h2>
-                                <button onClick={function () { handleMonthChange(1); }} className="rounded-lg border border-slate-200 p-2 hover:bg-slate-50" aria-label="다음 달">
-                                    <ChevronRight size={18} />
-                                </button>
-                            </div>
-                            <p className="mt-1 text-xs text-slate-500">
-                                주간 범위: {formatDate(weekDates[0])} ~ {formatDate(weekDates[6])}
-                            </p>
+            <main className={`flex w-full flex-1 flex-col gap-3 ${embedded ? 'px-4 py-4 sm:px-6 sm:py-5' : 'mx-auto max-w-[1640px] p-3 sm:p-5'}`}>
+                {/* Shiftee 스타일 상단 타이틀 & 휴무 요청 토글 & 우측 액션 바 */}
+                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:px-5 sm:py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
+                            <h1 className="text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
+                                근무일정
+                            </h1>
+                            <span className={'rounded-full px-2.5 py-1 text-xs font-extrabold ' + (
+                                scheduleStatus === 'confirmed'
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : scheduleStatus === 'saved'
+                                        ? 'bg-blue-100 text-[#1b4994]'
+                                        : scheduleStatus === 'generated'
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-slate-100 text-slate-600'
+                            )}>
+                                {getStatusLabel(scheduleStatus)}
+                            </span>
+
+                            {organizationId && selectedTeam && (
+                                <label className="ml-1 inline-flex cursor-pointer items-center gap-2 select-none">
+                                    <span className="text-xs font-bold text-slate-600">휴무 요청 관리</span>
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={isDayOffManageOpen}
+                                        onClick={function () { setIsDayOffManageOpen(function (open) { return !open; }); }}
+                                        className={'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ' + (
+                                            isDayOffManageOpen ? 'bg-[#1b4994]' : 'bg-slate-300'
+                                        )}
+                                    >
+                                        <span
+                                            className={'inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ' + (
+                                                isDayOffManageOpen ? 'translate-x-6' : 'translate-x-1'
+                                            )}
+                                        />
+                                    </button>
+                                </label>
+                            )}
                         </div>
-                        <div className="sticky top-[72px] z-30 grid w-full grid-cols-3 items-stretch gap-1.5 rounded-xl border border-slate-200 bg-white/95 p-2 shadow-md backdrop-blur sm:flex sm:flex-wrap sm:justify-center sm:gap-2">
+
+                        {/* 우측 다운로드 드롭다운 & 생성/임시/확정 액션 버튼 */}
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative">
+                                <button
+                                    type="button"
+                                    onClick={function () { setIsDownloadMenuOpen(function (open) { return !open; }); }}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 sm:text-sm"
+                                >
+                                    <Download size={15} />
+                                    <span>다운로드</span>
+                                    <ChevronDown size={14} className="text-slate-400" />
+                                </button>
+
+                                {isDownloadMenuOpen && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            aria-label="다운로드 메뉴 닫기"
+                                            onClick={function () { setIsDownloadMenuOpen(false); }}
+                                            className="fixed inset-0 z-40 cursor-default bg-transparent"
+                                        />
+                                        <div className="absolute right-0 z-50 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                                            <button
+                                                type="button"
+                                                onClick={function () {
+                                                    setIsDownloadMenuOpen(false);
+                                                    handleDownloadWeeklyExcel();
+                                                }}
+                                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-slate-50"
+                                            >
+                                                <Download size={15} className="text-emerald-600" />
+                                                <div>
+                                                    <p>엑셀 근무표 (.xlsx)</p>
+                                                    <p className="text-[10px] font-normal text-slate-400">8컬럼 업로드 양식</p>
+                                                </div>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={function () {
+                                                    setIsDownloadMenuOpen(false);
+                                                    handleDownloadScheduleImage();
+                                                }}
+                                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-slate-50"
+                                            >
+                                                <Images size={15} className="text-[#1b4994]" />
+                                                <div>
+                                                    <p>근무표 이미지 (.png)</p>
+                                                    <p className="text-[10px] font-normal text-slate-400">카톡·갤러리 공유용</p>
+                                                </div>
+                                            </button>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+
+                            {onOpenImportModal && (
+                                <button
+                                    type="button"
+                                    onClick={onOpenImportModal}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 sm:text-sm"
+                                >
+                                    <Upload size={15} className="text-[#1b4994]" />
+                                    <span>업로드</span>
+                                </button>
+                            )}
+
                             <button
+                                type="button"
                                 onClick={handleStartAutoSchedule}
                                 disabled={scheduleStatus === 'processing' || activeTeamEmployees.length === 0}
-                                className="inline-flex min-w-0 items-center justify-center gap-1 rounded-xl bg-indigo-600 px-2 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300 sm:gap-2 sm:px-4 sm:py-3 sm:text-sm"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1b4994] bg-blue-50/70 px-3 py-2 text-xs font-bold text-[#1b4994] transition hover:bg-blue-100/80 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 sm:text-sm"
                             >
-                                {scheduleStatus === 'processing' ? <RotateCcw size={17} className="animate-spin" /> : <Play size={17} />}
+                                {scheduleStatus === 'processing' ? <RotateCcw size={15} className="animate-spin" /> : <Play size={15} />}
                                 자동 생성
                             </button>
+
                             <button
+                                type="button"
                                 onClick={handleSaveDraft}
                                 disabled={!isScheduleGenerated || scheduleStatus === 'confirmed'}
-                                className="inline-flex min-w-0 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-4 sm:py-3 sm:text-sm"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
                             >
-                                <Save size={15} /> 임시
+                                <Save size={15} />
+                                임시 저장
                             </button>
+
                             {scheduleStatus === 'confirmed' ? (
-                                <button onClick={handleReopenDraft} className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-800 px-4 py-3 text-sm font-bold text-white hover:bg-slate-700">
-                                    <LockKeyhole size={17} /> 확정 해제
+                                <button
+                                    type="button"
+                                    onClick={handleReopenDraft}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-700 sm:text-sm"
+                                >
+                                    <LockKeyhole size={15} />
+                                    확정 해제
                                 </button>
                             ) : (
                                 <button
+                                    type="button"
                                     onClick={handleConfirmSchedule}
                                     disabled={!isScheduleGenerated || scheduleStatus !== 'saved' || (warnings.length > 0 && !warningsAcknowledged)}
-                                    className="inline-flex min-w-0 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-2 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300 sm:gap-2 sm:px-4 sm:py-3 sm:text-sm"
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#0d2a5c] disabled:cursor-not-allowed disabled:bg-slate-300 sm:text-sm"
                                 >
-                                    <CheckCircle2 size={15} /> 확정
+                                    <CheckCircle2 size={15} />
+                                    확정하기
                                 </button>
                             )}
                         </div>
                     </div>
-                    <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-2 py-1.5 text-[10px] leading-4 text-amber-800">
-                        <AlertCircle size={13} className="shrink-0" />
-                        <p>{organizationId
-                            ? '회사 서버에 저장 · 직원 앱에 자동 공유'
-                            : '이 기기에만 저장 · 회사 서버 공유는 사용하지 않음'}</p>
+
+                    {/* 날짜 이동 ([ < ] [ > ] [ 오늘 ]) & 보기 모드 전환 줄 */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white">
+                                <button
+                                    type="button"
+                                    onClick={function () { view === 'weekly' ? handleWeekChange(-1) : handleMonthChange(-1); }}
+                                    className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-50"
+                                    aria-label={view === 'weekly' ? '이전 주' : '이전 달'}
+                                >
+                                    <ChevronLeft size={17} />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={function () { view === 'weekly' ? handleWeekChange(1) : handleMonthChange(1); }}
+                                    className="border-l border-slate-300 px-2.5 py-1.5 text-slate-600 hover:bg-slate-50"
+                                    aria-label={view === 'weekly' ? '다음 주' : '다음 달'}
+                                >
+                                    <ChevronRight size={17} />
+                                </button>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={handleJumpToToday}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                                오늘
+                            </button>
+
+                            <div className="ml-1 flex flex-wrap items-baseline gap-2">
+                                <span className="text-sm font-black text-slate-900 sm:text-base">
+                                    {view === 'weekly'
+                                        ? (formatDate(weekDates[0]) + ' ~ ' + formatDate(weekDates[6]))
+                                        : (year + '년 ' + month + '월')}
+                                </span>
+                                <span className="text-xs text-slate-400">
+                                    ({organizationId ? '직원 앱 실시간 공유 연동' : '이 기기 저장'})
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                            <button
+                                type="button"
+                                onClick={function () { handleChangeViewMode('weekly'); }}
+                                className={'rounded-md px-3 py-1.5 text-xs font-bold transition ' + (
+                                    view === 'weekly' ? 'bg-white text-[#0d2a5c] shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                                )}
+                            >
+                                주간 근무표
+                            </button>
+                            <button
+                                type="button"
+                                onClick={function () { handleChangeViewMode('monthly'); }}
+                                className={'rounded-md px-3 py-1.5 text-xs font-bold transition ' + (
+                                    view === 'monthly' ? 'bg-white text-[#0d2a5c] shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                                )}
+                            >
+                                월간 달력형
+                            </button>
+                            <button
+                                type="button"
+                                onClick={toggleSelectedTeamSchedule}
+                                disabled={!selectedTeam}
+                                title={isSelectedTeamCollapsed ? '요약 카드 펼치기' : '요약 카드 접기'}
+                                className="ml-1 rounded-md px-2 py-1.5 text-slate-500 hover:bg-white hover:text-slate-800 disabled:opacity-40"
+                            >
+                                {isSelectedTeamCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Shiftee 스타일 필터 칩 & 정렬 & 보기 옵션 바 */}
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                        <div className="min-w-[230px] flex-1 sm:max-w-xs">
+                            <RegionTeamDropdown
+                                teams={teams}
+                                value={selectedTeam}
+                                onChange={handleTeamChange}
+                                includeAll={false}
+                                includeShift
+                                shiftValue={selectedShift}
+                                onShiftChange={handleShiftChange}
+                                className="w-full"
+                            />
+                        </div>
+
+                        {view === 'weekly' && (
+                            <>
+                                <select
+                                    value={employeeTypeFilter}
+                                    onChange={function (event) { setEmployeeTypeFilter(event.target.value); }}
+                                    aria-label="직무 구분 필터"
+                                    className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-7 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]"
+                                >
+                                    <option value="all">직무 · 전체 ({activeTeamEmployees.length}명)</option>
+                                    <option value="base">직무 · 고정 기사</option>
+                                    <option value="sub">직무 · 백업 기사</option>
+                                </select>
+
+                                <select
+                                    value={sortOrder}
+                                    onChange={function (event) { setSortOrder(event.target.value); }}
+                                    aria-label="직원 정렬 기준"
+                                    className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-7 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]"
+                                >
+                                    <option value="default">정렬 · 기본 순서</option>
+                                    <option value="name">정렬 · 이름순</option>
+                                    <option value="route">정렬 · 노선순</option>
+                                    <option value="type">정렬 · 고정→백업</option>
+                                </select>
+
+                                <select
+                                    value={cellDisplayMode}
+                                    onChange={function (event) { setCellDisplayMode(event.target.value); }}
+                                    aria-label="근무표 셀 보기 방식"
+                                    className="hidden shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-7 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994] md:inline-block"
+                                >
+                                    <option value="detailed">보기 · 상세(노선)</option>
+                                    <option value="compact">보기 · 간략히</option>
+                                </select>
+
+                                <label className="flex min-w-[170px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 sm:max-w-xs">
+                                    <Search size={14} className="shrink-0 text-slate-400" />
+                                    <input
+                                        value={search}
+                                        onChange={function (event) { setSearch(event.target.value); }}
+                                        placeholder="직원 이름 · 노선 검색"
+                                        className="w-full bg-transparent text-xs font-medium outline-none placeholder:text-slate-400"
+                                    />
+                                </label>
+                            </>
+                        )}
                     </div>
                 </section>
 
-                {organizationId && selectedTeam && (
+                {/* 휴무 요청 관리 토글이 켜졌을 때만 인라인 승인 패널 노출 */}
+                {organizationId && selectedTeam && isDayOffManageOpen && (
                     <ExtraDayOffRequestsPanel
                         teamId={selectedTeam}
                         onScheduleUpdated={function (result) {
+                            if (typeof onPendingRequestsChanged === 'function') {
+                                onPendingRequestsChanged();
+                            }
                             if (!result ||
                                 String(result.team_id) !== String(selectedTeam) ||
                                 String(result.week_start) !== weekStartKey) return;
@@ -1312,118 +1689,131 @@ export default function Calendar({ onBack }) {
                     />
                 )}
 
+                {/* 선택 팀 요약 지표 카드 */}
                 {!isSelectedTeamCollapsed && (
-                <section className="mx-auto grid w-full max-w-4xl grid-cols-3 gap-2 sm:gap-3">
-                    <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-2 shadow-sm sm:rounded-2xl sm:p-4">
-                        <div className="flex min-w-0 items-center gap-1 text-[10px] font-bold text-slate-500 sm:gap-2 sm:text-sm"><Users size={14} className="shrink-0" /><span className="truncate">활성 직원</span></div>
-                        <div className="mt-1.5 text-xl font-black sm:mt-2 sm:text-2xl">{activeTeamEmployees.length}<span className="ml-0.5 text-[10px] font-semibold text-slate-400 sm:ml-1 sm:text-sm">명</span></div>
-                    </div>
-                    <div className="min-w-0 rounded-xl border border-rose-100 bg-white p-2 shadow-sm sm:rounded-2xl sm:p-4">
-                        <div className="flex min-w-0 items-center gap-1 text-[10px] font-bold text-slate-500 sm:gap-2 sm:text-sm"><CalendarDays size={14} className="shrink-0" /><span className="truncate">선택일 휴무</span></div>
-                        <div className="mt-1.5 text-xl font-black text-rose-600 sm:mt-2 sm:text-2xl">{getRecordOffCount(currentRecord)}<span className="ml-0.5 text-[10px] font-semibold text-slate-400 sm:ml-1 sm:text-sm">명</span></div>
-                        <p className="mt-0.5 truncate text-[9px] text-slate-400 sm:mt-1 sm:text-xs">{formatDate(currentDate)}</p>
-                    </div>
-                    <div className="min-w-0 rounded-xl border border-amber-100 bg-white p-2 shadow-sm sm:rounded-2xl sm:p-4">
-                        <div className="flex min-w-0 items-center gap-1 text-[10px] font-bold text-slate-500 sm:gap-2 sm:text-sm"><Truck size={14} className="shrink-0" /><span className="truncate">미배정 노선</span></div>
-                        <div className="mt-1.5 text-xl font-black text-amber-600 sm:mt-2 sm:text-2xl">{unassignedRoutes.length}<span className="ml-0.5 text-[10px] font-semibold text-slate-400 sm:ml-1 sm:text-sm">개</span></div>
-                        <p className="mt-0.5 truncate text-[9px] text-slate-400 sm:mt-1 sm:text-xs">선택 팀 기준</p>
-                    </div>
-                </section>
+                    <section className="grid w-full grid-cols-3 gap-2 sm:gap-3">
+                        <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                                <Users size={14} className="shrink-0 text-[#1b4994]" />
+                                <span className="truncate">팀 활성 인원</span>
+                            </div>
+                            <div className="mt-1 text-lg font-black text-slate-900 sm:text-xl">
+                                {activeTeamEmployees.length}
+                                <span className="ml-0.5 text-xs font-semibold text-slate-400">명</span>
+                            </div>
+                        </div>
+                        <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                                <CalendarDays size={14} className="shrink-0 text-rose-500" />
+                                <span className="truncate">기준일 휴무 ({formatDate(currentDate).slice(5)})</span>
+                            </div>
+                            <div className="mt-1 text-lg font-black text-rose-600 sm:text-xl">
+                                {getRecordOffCount(currentRecord)}
+                                <span className="ml-0.5 text-xs font-semibold text-slate-400">명</span>
+                            </div>
+                        </div>
+                        <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                                <Truck size={14} className="shrink-0 text-amber-500" />
+                                <span className="truncate">팀 미배정 노선</span>
+                            </div>
+                            <div className="mt-1 text-lg font-black text-amber-600 sm:text-xl">
+                                {unassignedRoutes.length}
+                                <span className="ml-0.5 text-xs font-semibold text-slate-400">개</span>
+                            </div>
+                        </div>
+                    </section>
                 )}
 
-                <section className="mx-auto w-full max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                    <div className="flex flex-col items-center gap-3 border-b border-slate-200 p-3 md:p-4">
-                        <div className="relative flex w-full items-center justify-center">
-                            <div className="mx-auto inline-flex max-w-[calc(100%-2.75rem)] justify-center rounded-xl bg-slate-100 p-1">
-                                <button onClick={function () { setView('weekly'); }} className={'rounded-lg px-4 py-2 text-sm font-bold transition ' + (view === 'weekly' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-800')}>
-                                    근무표
-                                </button>
-                                <button onClick={function () { setView('monthly'); }} className={'rounded-lg px-4 py-2 text-sm font-bold transition ' + (view === 'monthly' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-800')}>
-                                    월간 휴무 분포
-                                </button>
-                            </div>
-                            <button type="button" onClick={toggleSelectedTeamSchedule} disabled={!selectedTeam} aria-expanded={!isSelectedTeamCollapsed} aria-label={isSelectedTeamCollapsed ? '팀 요약 펼치기' : '팀 요약 접기'} title={isSelectedTeamCollapsed ? '팀 요약 펼치기' : '팀 요약 접기'} className="absolute right-0 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
-                                {isSelectedTeamCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-                            </button>
+                {/* 메인 근무일정 그리드 / 달력 섹션 */}
+                <section className="w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                    {!selectedTeam && (
+                        <div className="m-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center">
+                            <p className="text-sm font-black text-slate-700">{getShiftLabel(selectedShift)} 근무조에 등록된 팀이 없습니다.</p>
+                            <p className="mt-1 text-xs text-slate-500">좌측 메뉴의 [팀 · 지역 관리]에서 먼저 팀을 추가해 주세요.</p>
                         </div>
-                        <div className="flex w-full min-w-0 flex-wrap items-center justify-center gap-2">
-                            <div className="w-full min-w-0 max-w-md">
-                                <label className="mb-1.5 block text-left text-xs font-bold text-slate-500">지역 · 근무조 · 팀</label>
-                                <RegionTeamDropdown
-                                    teams={teams}
-                                    value={selectedTeam}
-                                    onChange={handleTeamChange}
-                                    includeAll={false}
-                                    includeShift
-                                    shiftValue={selectedShift}
-                                    onShiftChange={handleShiftChange}
-                                    className="w-full"
-                                    size="comfortable"
-                                />
-                            </div>
-                        </div>
-                        {!selectedTeam && (
-                            <div className="w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center">
-                                <p className="text-sm font-black text-slate-700">{getShiftLabel(selectedShift)} 팀이 등록되지 않았습니다.</p>
-                                <p className="mt-1 text-xs text-slate-500">팀 및 지역 설정에서 이 근무조에 속한 팀을 추가해주세요.</p>
-                            </div>
-                        )}
-                    </div>
+                    )}
 
                     {view === 'weekly' ? (
                         <div className="weekly-schedule-capture">
-                            <div className="border-b border-slate-100 p-3 md:p-4">
-                                <div className="relative flex min-h-10 items-center justify-center">
-                                    <button type="button" onClick={handleDownloadScheduleImage} className="absolute left-0 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-indigo-600 shadow-sm hover:bg-indigo-50" aria-label="근무표 이미지 저장 및 갤러리로 공유" title="근무표 이미지 저장 및 갤러리로 공유"><Images size={19} /></button>
-                                    <div className="flex items-center gap-2">
-                                        <button onClick={function () { handleWeekChange(-1); }} className="rounded-lg border border-slate-200 p-2 hover:bg-slate-50" aria-label="이전 주"><ChevronLeft size={18} /></button>
-                                        <div className="text-center">
-                                            <h3 className="font-black">근무표</h3>
-                                            <p className="text-xs text-slate-500">{formatDate(weekDates[0])} ~ {formatDate(weekDates[6])}</p>
-                                        </div>
-                                        <button onClick={function () { handleWeekChange(1); }} className="rounded-lg border border-slate-200 p-2 hover:bg-slate-50" aria-label="다음 주"><ChevronRight size={18} /></button>
-                                    </div>
-                                    <button type="button" onClick={handleDownloadWeeklyExcel} className="absolute right-0 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50" aria-label="엑셀 근무표 다운로드" title="엑셀 근무표 다운로드"><Download size={18} /></button>
-                                </div>
-                                <div className="mt-3 flex w-full min-w-0 flex-wrap items-center justify-center gap-2">
-                                    <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 sm:max-w-sm">
-                                        <Search size={16} className="shrink-0 text-slate-400" />
-                                        <input value={search} onChange={function (event) { setSearch(event.target.value); }} placeholder="직원 이름 또는 노선 검색" className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400" />
-                                    </label>
-                                    <select value={employeeTypeFilter} onChange={function (event) { setEmployeeTypeFilter(event.target.value); }} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold outline-none focus:border-indigo-400">
-                                        <option value="all">전체 직원</option>
-                                        <option value="base">고정 직원</option>
-                                        <option value="sub">백업</option>
-                                    </select>
-                                    
-                                </div>
-                            </div>
-
                             {warnings.length > 0 && isScheduleGenerated && (
-                                <div className="mx-3 mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 md:mx-4">
-                                    <h4 className="mb-1 flex items-center gap-2 text-sm font-black text-rose-700"><AlertCircle size={16} /> {warnings.some(function (warning) { return String(warning).startsWith('[백업 인원 확인 필요]'); }) ? '휴무 지정 완료 · 백업 인원 확인 필요' : '확인이 필요한 항목'} {warnings.length}건</h4>
+                                <div className="m-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 md:m-4">
+                                    <h4 className="mb-1 flex items-center gap-2 text-sm font-black text-rose-700">
+                                        <AlertCircle size={16} />
+                                        {warnings.some(function (warning) { return String(warning).startsWith('[백업 인원 확인 필요]'); })
+                                            ? '휴무 지정 완료 · 백업 인원 확인 필요'
+                                            : '확인이 필요한 항목'} {warnings.length}건
+                                    </h4>
                                     <ul className="max-h-32 space-y-1 overflow-y-auto text-xs leading-5 text-rose-700">
                                         {warnings.map(function (warning, index) { return <li key={index}>• {warning}</li>; })}
                                     </ul>
-                                    <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-rose-200 bg-white p-2 text-xs font-bold leading-5 text-slate-700">
-                                        <input type="checkbox" checked={warningsAcknowledged} onChange={function (event) { setWarningsAcknowledged(event.target.checked); }} className="mt-1 h-4 w-4 shrink-0 accent-rose-600" />
+                                    <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-rose-200 bg-white p-2.5 text-xs font-bold leading-5 text-slate-700">
+                                        <input
+                                            type="checkbox"
+                                            checked={warningsAcknowledged}
+                                            onChange={function (event) { setWarningsAcknowledged(event.target.checked); }}
+                                            className="mt-0.5 h-4 w-4 shrink-0 accent-rose-600"
+                                        />
                                         <span>위 경고를 확인했습니다. 백업이 없는 경우에도 휴무는 유지되며, 인력 보완 또는 일정 조정이 필요함을 확인했습니다.</span>
                                     </label>
                                 </div>
                             )}
 
-                            <div className="schedule-table-scroll max-h-[62vh] w-full overflow-auto md:max-h-[70vh]">
-                                <table className="w-max min-w-[350px] border-separate border-spacing-0 text-[11px] md:min-w-[900px] md:text-sm">
+                            <div className="schedule-table-scroll max-h-[68vh] w-full overflow-auto">
+                                <table className="w-full min-w-[360px] border-separate border-spacing-0 text-[11px] md:min-w-[980px] md:text-xs">
                                     <thead>
                                         <tr>
-                                            <th className="sticky top-0 z-40 w-auto min-w-0 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-center text-[10px] font-black whitespace-nowrap md:px-3 md:py-3 md:text-sm" style={{ left: 0 }}>이름</th>
-                                            <th className="sticky top-0 z-30 hidden w-[75px] min-w-[75px] max-w-[75px] border-b border-r border-slate-200 bg-slate-50 px-1 py-3 text-left font-black md:table-cell md:w-[130px] md:min-w-[130px] md:max-w-[130px] md:px-3">노선</th>
+                                            <th
+                                                className="sticky left-0 top-0 z-40 min-w-[92px] border-b border-r border-slate-200 bg-slate-50 px-2.5 py-2.5 text-left font-black text-slate-700 md:min-w-[210px] md:px-4 md:py-3"
+                                                style={{ left: 0 }}
+                                            >
+                                                <div className="flex items-center justify-between">
+                                                    <span>직원 · 노선</span>
+                                                    <span className="hidden rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 md:inline">
+                                                        {filteredEmployees.length}명
+                                                    </span>
+                                                </div>
+                                            </th>
                                             {weekDates.map(function (date) {
-                                                const isOutside = date.getMonth() + 1 !== month || date.getFullYear() !== year;
+                                                const dateKeyStr = formatDate(date);
+                                                const isTodayCol = dateKeyStr === todayKey;
+                                                const dayOfWeek = date.getDay();
+                                                const dayRecord = getDayRecord(generatedSchedule, date, year, month);
+                                                const offCnt = getRecordOffCount(dayRecord);
+                                                const workCnt = dayRecord ? Math.max(0, activeTeamEmployees.length - offCnt) : null;
+
                                                 return (
-                                                    <th key={formatDate(date)} className={'sticky top-0 z-30 min-w-[38px] border-b border-r border-slate-200 px-0.5 py-2 text-center text-[10px] font-black md:min-w-[112px] md:px-3 md:py-3 md:text-sm ' + (isOutside ? 'bg-slate-100 text-slate-400' : 'bg-slate-50')}>
-                                                        <div><span className="md:hidden">{WEEKDAYS[date.getDay()]}</span><span className="hidden md:inline">{WEEKDAYS[date.getDay()]}요일</span></div>
-                                                        <div className="mt-0.5 text-[11px] font-semibold text-slate-500">{date.getMonth() + 1}/{date.getDate()}</div>
+                                                    <th
+                                                        key={dateKeyStr}
+                                                        className={'sticky top-0 z-30 min-w-[42px] border-b border-r border-slate-200 px-1 py-2 text-center md:min-w-[118px] md:px-2.5 md:py-2.5 ' + (
+                                                            isTodayCol ? 'bg-blue-50/95' : 'bg-slate-50'
+                                                        )}
+                                                    >
+                                                        <div className="flex items-center justify-center gap-1">
+                                                            <span className={'text-[11px] font-black md:text-xs ' + (
+                                                                isTodayCol
+                                                                    ? 'text-[#1b4994]'
+                                                                    : dayOfWeek === 0
+                                                                        ? 'text-rose-600'
+                                                                        : dayOfWeek === 6
+                                                                            ? 'text-blue-600'
+                                                                            : 'text-slate-700'
+                                                            )}>
+                                                                {date.getMonth() + 1}/{date.getDate()} ({WEEKDAYS[dayOfWeek]})
+                                                            </span>
+                                                            {isTodayCol && (
+                                                                <span className="hidden rounded bg-[#1b4994] px-1 py-0.5 text-[9px] font-extrabold text-white md:inline">
+                                                                    오늘
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {workCnt !== null && (
+                                                            <div className="mt-1 hidden items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-500 md:flex">
+                                                                <span className="text-blue-700">근무 {workCnt}</span>
+                                                                <span>·</span>
+                                                                <span className="text-rose-600">휴무 {offCnt}</span>
+                                                            </div>
+                                                        )}
                                                     </th>
                                                 );
                                             })}
@@ -1431,17 +1821,60 @@ export default function Calendar({ onBack }) {
                                     </thead>
                                     <tbody>
                                         {filteredEmployees.map(function (employee) {
+                                            const isBackupType = getEmployeeType(employee) === 'sub';
+                                            const routeText = getEmployeeRoute(employee, routes);
+                                            const weeklyDays = getEmployeeWeeklyWorkDays(employee);
+                                            const patternText = String(employee.pattern || employee.work_pattern || '주 5일');
+
                                             return (
-                                                <tr key={employee.id} className="group">
-                                                    <th scope="row" className={'sticky left-0 z-20 w-auto min-w-0 whitespace-nowrap border-b border-r border-slate-100 px-2 py-2 text-center font-bold md:px-3 md:py-3 ' + (routes.some(function (route) { return String(route.assigned_emp_id) === String(employee.id); }) ? 'bg-white' : 'bg-amber-50')} style={{ left: 0 }}>
-                                                        <span className="inline-block text-[11px] md:text-sm">{employee.name}</span>
+                                                <tr key={employee.id} className="group hover:bg-slate-50/60">
+                                                    <th
+                                                        scope="row"
+                                                        className={'sticky left-0 z-20 border-b border-r border-slate-200 px-2 py-2 text-left md:px-4 md:py-2.5 ' + (
+                                                            isBackupType ? 'bg-amber-50/70' : 'bg-white'
+                                                        )}
+                                                        style={{ left: 0 }}
+                                                    >
+                                                        <div className="hidden items-center gap-1.5 text-[10px] font-semibold text-slate-400 md:flex">
+                                                            <span className={'rounded px-1.5 py-0.5 font-extrabold ' + (
+                                                                isBackupType ? 'bg-teal-100 text-teal-800' : 'bg-blue-50 text-[#1b4994]'
+                                                            )}>
+                                                                {isBackupType ? '백업' : '고정'}
+                                                            </span>
+                                                            <span className="max-w-[105px] truncate text-slate-500" title={routeText}>
+                                                                {routeText}
+                                                            </span>
+                                                            <span>· {patternText}</span>
+                                                        </div>
+                                                        <div className="mt-0.5 flex items-baseline justify-between gap-1">
+                                                            <span className="truncate text-[11px] font-black text-slate-900 md:text-sm">
+                                                                {employee.name}
+                                                            </span>
+                                                            {weeklyDays !== null && (
+                                                                <span className="hidden shrink-0 text-[11px] font-bold text-slate-400 md:inline">
+                                                                    {weeklyDays}일 근무
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="mt-0.5 truncate text-[9px] font-medium text-slate-400 md:hidden">
+                                                            {routeText}
+                                                        </div>
                                                     </th>
-                                                    <td className={'hidden w-[75px] min-w-[75px] max-w-[75px] border-b border-r border-slate-100 px-1 py-3 text-left text-[10px] font-semibold text-slate-600 md:table-cell md:w-[130px] md:min-w-[130px] md:max-w-[130px] md:px-3 md:text-xs ' + (routes.some(function (route) { return String(route.assigned_emp_id) === String(employee.id); }) ? 'bg-white' : 'bg-amber-50')}>
-                                                        <span className="block max-w-full truncate" title={getEmployeeRoute(employee, routes)}>{getEmployeeRoute(employee, routes)}</span>
-                                                    </td>
+
                                                     {weekDates.map(function (date) {
+                                                        const dateKeyStr = formatDate(date);
+                                                        const isTodayCol = dateKeyStr === todayKey;
                                                         return (
-                                                            <td key={formatDate(date)} className={'border-b border-r border-slate-100 px-0 py-1 text-center md:px-2 md:py-2 ' + (!routes.some(function (route) { return String(route.assigned_emp_id) === String(employee.id); }) ? 'bg-amber-50' : '')}>
+                                                            <td
+                                                                key={dateKeyStr}
+                                                                className={'border-b border-r border-slate-100 p-1 align-middle md:p-1.5 ' + (
+                                                                    isTodayCol
+                                                                        ? 'bg-blue-50/30'
+                                                                        : isBackupType
+                                                                            ? 'bg-amber-50/25'
+                                                                            : ''
+                                                                )}
+                                                            >
                                                                 {renderStatusCell(employee, date)}
                                                             </td>
                                                         );
@@ -1451,7 +1884,7 @@ export default function Calendar({ onBack }) {
                                         })}
                                         {filteredEmployees.length === 0 && (
                                             <tr>
-                                                <td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-400">
+                                                <td colSpan={8} className="px-4 py-14 text-center text-sm text-slate-400">
                                                     조건에 맞는 직원이 없습니다.
                                                 </td>
                                             </tr>
@@ -1459,33 +1892,53 @@ export default function Calendar({ onBack }) {
                                     </tbody>
                                 </table>
                             </div>
-                            <div className="flex flex-wrap items-center gap-4 border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-                                <span className="font-semibold text-slate-600">표시 {filteredEmployees.length}명 / 전체 {activeTeamEmployees.length}명</span>
-                                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-emerald-100"></span>근무</span>
-                                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-rose-100"></span>휴무</span>
-                                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-amber-100"></span>백업근무</span>
-                                <span className="text-slate-400">날짜 칸을 눌러 휴무 지정 · 이름·팀·노선 고정</span>
+
+                            {/* 하단 범례 및 안내 바 */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-500">
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <span className="font-bold text-slate-700">
+                                        표시 {filteredEmployees.length}명 / 전체 {activeTeamEmployees.length}명
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2.5 w-2.5 rounded-sm bg-[#2563eb]" /> 고정 근무
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2.5 w-2.5 rounded-sm bg-[#ea580c]" /> 백업 배정
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2.5 w-2.5 rounded-sm bg-[#0d9488]" /> 백업 대기/근무
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-slate-200" /> 휴무
+                                    </span>
+                                </div>
+                                <span className="text-[11px] text-slate-400">
+                                    각 날짜 셀을 클릭하면 근무 ↔ 휴무 전환 및 백업 자동 재배정이 실행됩니다
+                                </span>
                             </div>
                         </div>
                     ) : (
-                        <div className="p-3 md:p-4">
+                        <div className="p-4 md:p-5">
                             <div className="mb-4 flex items-center justify-between">
                                 <div>
-                                    <h3 className="font-black">월간 휴무 분포</h3>
-                                    <p className="mt-1 text-xs leading-5 text-slate-500">달력에는 인원 수를 표시하고, 날짜를 누르면 직원 이름 전체를 확인할 수 있습니다.</p>
-                                </div>
-                                <div className="flex items-center gap-1">
-                                    <button onClick={function () { handleMonthChange(-1); }} className="rounded-lg border border-slate-200 p-2 hover:bg-slate-50" aria-label="이전 달">
-                                        <ChevronLeft size={18} />
-                                    </button>
-                                    <button onClick={function () { handleMonthChange(1); }} className="rounded-lg border border-slate-200 p-2 hover:bg-slate-50" aria-label="다음 달">
-                                        <ChevronRight size={18} />
-                                    </button>
+                                    <h3 className="text-base font-black text-slate-900">월간 휴무 분포</h3>
+                                    <p className="mt-0.5 text-xs text-slate-500">
+                                        날짜별 휴무·백업 인원 분포를 확인하고 날짜를 클릭하면 하단에서 상세 명단을 볼 수 있습니다.
+                                    </p>
                                 </div>
                             </div>
-                            <div className="grid grid-cols-7 gap-1 text-center">
+                            <div className="grid grid-cols-7 gap-1.5 text-center">
                                 {MONTH_WEEKDAYS.map(function (weekday, index) {
-                                    return <div key={weekday} className={'py-2 text-xs font-black ' + (index === 5 ? 'text-blue-600' : index === 6 ? 'text-rose-600' : 'text-slate-500')}>{weekday}</div>;
+                                    return (
+                                        <div
+                                            key={weekday}
+                                            className={'rounded-lg bg-slate-50 py-2 text-xs font-black ' + (
+                                                index === 5 ? 'text-blue-600' : index === 6 ? 'text-rose-600' : 'text-slate-600'
+                                            )}
+                                        >
+                                            {weekday}
+                                        </div>
+                                    );
                                 })}
                                 {calendarDays.map(function (calendarDay) {
                                     const date = calendarDay.date;
@@ -1500,24 +1953,32 @@ export default function Calendar({ onBack }) {
                                             key={formatDate(date)}
                                             onClick={function () { setSelectedDay(day); setCurrentDate(date); }}
                                             aria-label={String(date.getMonth() + 1) + '월 ' + String(day) + '일' + (dayRecord ? ', 휴무 ' + count + '명' : '')}
-                                            className={'flex min-h-[66px] flex-col items-start rounded-lg border p-1 text-left transition sm:min-h-[82px] sm:rounded-xl sm:p-2 md:min-h-[108px] md:p-3 ' + (
+                                            className={'flex min-h-[68px] flex-col items-start rounded-lg border p-1.5 text-left transition sm:min-h-[84px] sm:rounded-xl sm:p-2.5 md:min-h-[104px] ' + (
                                                 isSelected
-                                                    ? 'border-indigo-400 bg-indigo-50 ring-1 ring-indigo-200'
+                                                    ? 'border-[#1b4994] bg-blue-50/70 ring-1 ring-blue-200'
                                                     : isError
                                                         ? 'border-rose-200 bg-rose-50 hover:border-rose-300'
                                                         : dayRecord && count > 0
-                                                            ? (isCurrentMonth ? 'border-slate-200 bg-white hover:border-indigo-200' : 'border-slate-200 bg-slate-50 hover:border-indigo-200')
+                                                            ? (isCurrentMonth ? 'border-slate-200 bg-white hover:border-blue-300' : 'border-slate-200 bg-slate-50')
                                                             : isCurrentMonth
-                                                                ? 'border-slate-100 bg-slate-50 hover:border-slate-300'
-                                                                : 'border-slate-100 bg-slate-50/60 text-slate-400 hover:border-slate-300'
+                                                                ? 'border-slate-100 bg-slate-50/60 hover:border-slate-300'
+                                                                : 'border-slate-100 bg-slate-50/40 text-slate-400'
                                             )}
                                         >
-                                            <span className={'text-xs font-black md:text-sm ' + (isSelected ? 'text-indigo-700' : isCurrentMonth ? 'text-slate-700' : 'text-slate-400')}>{day}</span>
+                                            <span className={'text-xs font-black md:text-sm ' + (isSelected ? 'text-[#0d2a5c]' : isCurrentMonth ? 'text-slate-700' : 'text-slate-400')}>
+                                                {day}
+                                            </span>
                                             {dayRecord ? (
                                                 <>
-                                                    <span className="mt-auto whitespace-nowrap rounded-md bg-rose-50 px-1 py-1 text-[9px] font-bold leading-none text-rose-700 sm:px-1.5 sm:text-[10px] md:text-xs">휴무 {count}</span>
-                                                    {dayRecord.subs && dayRecord.subs.length > 0 && <span className="mt-1 whitespace-nowrap rounded-md bg-amber-50 px-1 py-1 text-[9px] font-bold leading-none text-amber-800 sm:px-1.5 sm:text-[10px] md:text-xs">백업 {dayRecord.subs.length}</span>}
-                                                    {isError && <span className="mt-1 whitespace-nowrap text-[9px] font-bold text-rose-600 md:text-[10px]">인력 확인</span>}
+                                                    <span className="mt-auto whitespace-nowrap rounded bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold text-rose-700 sm:text-[11px]">
+                                                        휴무 {count}
+                                                    </span>
+                                                    {dayRecord.subs && dayRecord.subs.length > 0 && (
+                                                        <span className="mt-1 whitespace-nowrap rounded bg-orange-50 px-1.5 py-0.5 text-[9px] font-bold text-orange-800 sm:text-[11px]">
+                                                            백업 {dayRecord.subs.length}
+                                                        </span>
+                                                    )}
+                                                    {isError && <span className="mt-1 whitespace-nowrap text-[9px] font-bold text-rose-600">인력 확인</span>}
                                                 </>
                                             ) : (
                                                 isCurrentMonth && <span className="mt-auto text-[10px] text-slate-300">미생성</span>
@@ -1527,28 +1988,34 @@ export default function Calendar({ onBack }) {
                                 })}
                             </div>
 
-                            <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:mt-5 sm:p-4">
+                            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                                     <div className="min-w-0">
-                                        <h4 className="font-black">{month}월 {selectedDay}일 휴무 내역</h4>
-                                        <p className="mt-1 text-xs text-slate-500">{selectedRecord ? '생성된 근무표 기준' : '이 날짜의 근무표가 아직 생성되지 않았습니다.'}</p>
+                                        <h4 className="font-black text-slate-900">{month}월 {selectedDay}일 휴무 및 백업 배정 명단</h4>
+                                        <p className="mt-0.5 text-xs text-slate-500">
+                                            {selectedRecord ? '생성된 근무표 기준' : '이 날짜의 근무표가 아직 생성되지 않았습니다.'}
+                                        </p>
                                     </div>
-                                    <button onClick={function () { setView('weekly'); }} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100">
-                                        주간 표에서 보기
+                                    <button
+                                        type="button"
+                                        onClick={function () { handleChangeViewMode('weekly'); }}
+                                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#1b4994] hover:bg-blue-50"
+                                    >
+                                        주간 근무표에서 편집
                                     </button>
                                 </div>
                                 {selectedOffEmployees.length > 0 ? (
-                                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2 lg:grid-cols-3">
+                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                                         {selectedOffEmployees.map(function (employee) {
                                             return (
                                                 <div key={employee.id} className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
                                                     <div className="min-w-0 flex-1">
-                                                        <div className="whitespace-nowrap break-keep text-sm font-bold leading-5 text-slate-800">{employee.name}</div>
-                                                        <div className="mt-0.5 break-keep text-[11px] leading-4 text-slate-500">
+                                                        <div className="truncate text-sm font-bold text-slate-800">{employee.name}</div>
+                                                        <div className="mt-0.5 truncate text-[11px] text-slate-500">
                                                             {getTeamDisplayName(teams.find(function (team) { return String(team.id) === String(employee.team_id); }) || null)} · {getEmployeeRoute(employee, routes)}
                                                         </div>
                                                     </div>
-                                                    <span className="shrink-0 rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700">휴무</span>
+                                                    <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">휴무</span>
                                                 </div>
                                             );
                                         })}
@@ -1560,13 +2027,15 @@ export default function Calendar({ onBack }) {
                                 )}
                                 {selectedAssignments.length > 0 && (
                                     <div className="mt-4">
-                                        <h5 className="mb-2 text-sm font-black text-slate-700">백업근무 배정</h5>
-                                        <div className="space-y-1.5">
+                                        <h5 className="mb-2 text-xs font-black text-slate-700">백업근무 배정</h5>
+                                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                                             {selectedAssignments.map(function (assignment, index) {
                                                 return (
-                                                    <div key={String(assignment.subId) + '-' + index} className="flex min-w-0 flex-col gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                                                        <span className="whitespace-nowrap break-keep text-sm font-bold leading-5 text-amber-900">{assignment.subName}</span>
-                                                        <span className="break-keep text-[11px] leading-4 text-amber-800">→ {assignment.targetBaseName} · {assignment.routeName || '노선 미지정'}</span>
+                                                    <div key={String(assignment.subId) + '-' + index} className="flex items-center justify-between gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2">
+                                                        <span className="text-xs font-bold text-orange-950">{assignment.subName}</span>
+                                                        <span className="text-[11px] font-semibold text-orange-800">
+                                                            → {assignment.targetBaseName} ({assignment.routeName || '노선 미지정'})
+                                                        </span>
                                                     </div>
                                                 );
                                             })}

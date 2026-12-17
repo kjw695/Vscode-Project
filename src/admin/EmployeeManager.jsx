@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { showToast } from '../utils/toast';
 import { triggerHaptic } from '../utils/haptics';
 import { fetchMyVendorInfo } from '../services/teamService';
-import { Users, Truck, ArrowLeft, UserPlus, X, Copy, CheckCircle2, Plus, Search, ChevronDown } from 'lucide-react';
+import { Users, Truck, ArrowLeft, UserPlus, X, Copy, CheckCircle2, Plus, Search, ChevronDown, Upload } from 'lucide-react';
 import BiweeklyPairManager from './BiweeklyPairManager';
 import RegionTeamDropdown from './RegionTeamDropdown';
 import { useAuth } from '../contexts/AuthContext';
@@ -22,7 +22,7 @@ const getExcelRotationOptions = (team) => getTeamShift(team) === '야간'
     : ['1회전', '2회전'];
 
 
-export default function EmployeeManager({ onBack }) {
+export default function EmployeeManager({ onBack, embedded = false, onOpenImportModal = null }) {
     const { user: currentUser, profile } = useAuth();
 
     const [vendorInfo, setVendorInfo] = useState(null);
@@ -356,30 +356,66 @@ export default function EmployeeManager({ onBack }) {
     };
 
     if (isBiweeklyPairManagerOpen) {
-        return <BiweeklyPairManager onBack={() => setIsBiweeklyPairManagerOpen(false)} />;
+        return <BiweeklyPairManager embedded={embedded} onBack={() => setIsBiweeklyPairManagerOpen(false)} />;
     }
 
     return (
-        <div className="admin-safe-top flex min-h-screen w-full flex-col bg-gray-50 font-sans text-slate-800">
-            <header className="admin-sticky-safe-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-gray-200 bg-white px-3 py-3 shadow-sm sm:px-4">
+        <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
+            <header className={`${embedded ? 'w-full rounded-xl border' : 'admin-sticky-safe-header sticky top-0 z-20 border-b'} flex flex-wrap items-center justify-between gap-3 border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5`}>
                 <div className="flex min-w-0 items-center gap-2">
-                    <button onClick={onBack} className="rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="관리자 화면으로 돌아가기">
-                        <ArrowLeft size={22} />
-                    </button>
-                    <h1 className="truncate text-lg font-black sm:text-xl">직원 관리</h1>
+                    {!embedded && (
+                        <button onClick={onBack} className="rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="관리자 화면으로 돌아가기">
+                            <ArrowLeft size={22} />
+                        </button>
+                    )}
+                    <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">직원 관리</h1>
+                            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-black text-[#1b4994]">전체 {employees.length}명</span>
+                        </div>
+                        <p className="mt-0.5 hidden text-xs text-slate-500 sm:block">팀 가입 계정 동기화, 근무 패턴, 노선 및 격주 짝 설정을 관리합니다.</p>
+                    </div>
                 </div>
-                <button onClick={() => setIsInviteModalOpen(true)} className="shrink-0 rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-600 hover:bg-gray-50">
-                    초대 코드
-                </button>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setIsBiweeklyPairManagerOpen(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 px-3 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
+                    >
+                        <Users size={14} />
+                        <span>격주 짝 관리</span>
+                        {unpairedBiweeklyCount > 0 && (
+                            <span className="rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                미설정 {unpairedBiweeklyCount}
+                            </span>
+                        )}
+                    </button>
+                    {onOpenImportModal && (
+                        <button
+                            type="button"
+                            onClick={onOpenImportModal}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-bold text-[#1b4994] hover:bg-blue-100/80"
+                        >
+                            <Upload size={14} /> 엑셀 일괄 등록
+                        </button>
+                    )}
+                    <button onClick={() => setIsInviteModalOpen(true)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                        초대 코드
+                    </button>
+                    <button onClick={handleOpenAdd} className="inline-flex items-center gap-1 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0d2a5c]">
+                        <Plus size={15} /> 직원 등록
+                    </button>
+                </div>
             </header>
 
-            <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-3 p-3 pb-24 sm:p-4">
-                <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-                    <div className="flex items-start justify-between gap-3">
+            <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-5xl p-3 pb-28 sm:p-4 sm:pb-28'}`}>
+                {/* 상단 요약 지표 + 통합 검색·필터 툴바 */}
+                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
                         <div>
                             <h2 className="text-sm font-black text-slate-800">직원 현황</h2>
                             <p className="mt-0.5 text-xs text-slate-500">
-                                팀 가입 계정은 자동으로 표시됩니다. 근무팀과 노선은 직원별로 설정하세요.
+                                팀 가입 계정은 자동으로 표시됩니다. 행을 클릭하면 상세 설정(팀·노선·패턴·고정 휴무)을 수정할 수 있습니다.
                             </p>
                             {memberSyncStatus === 'loading' && (
                                 <p className="mt-1 text-xs text-indigo-600">팀 가입 계정을 불러오는 중...</p>
@@ -390,110 +426,194 @@ export default function EmployeeManager({ onBack }) {
                                 </p>
                             )}
                         </div>
-                        <span className="shrink-0 rounded-lg bg-indigo-50 px-2 py-1 text-xs font-black text-indigo-700">{employees.length}명</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
+                                <span className="text-xs font-bold text-slate-500">고정 직원</span>
+                                <span className="text-base font-black tabular-nums text-slate-900">{baseEmployees.length}명</span>
+                            </div>
+                            <div className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2">
+                                <span className="text-xs font-bold text-amber-700">백업 직원</span>
+                                <span className="text-base font-black tabular-nums text-amber-800">{backupEmployees.length}명</span>
+                            </div>
+                            <div className="flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2">
+                                <span className="text-xs font-bold text-rose-700">노선 배정 필요</span>
+                                <span className="text-base font-black tabular-nums text-rose-700">{unassignedBaseCount}명</span>
+                            </div>
+                        </div>
                     </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                        <div className="rounded-xl bg-slate-50 p-2"><p className="text-lg font-black">{baseEmployees.length}</p><p className="text-[10px] font-bold text-slate-500">고정 직원</p></div>
-                        <div className="rounded-xl bg-amber-50 p-2"><p className="text-lg font-black text-amber-700">{backupEmployees.length}</p><p className="text-[10px] font-bold text-amber-700">백업 직원</p></div>
-                        <div className="rounded-xl bg-rose-50 p-2"><p className="text-lg font-black text-rose-700">{unassignedBaseCount}</p><p className="text-[10px] font-bold text-rose-700">노선 배정 필요</p></div>
-                    </div>
-                </section>
 
-                <button
-                    type="button"
-                    onClick={() => setIsBiweeklyPairManagerOpen(true)}
-                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-indigo-100 bg-indigo-50 p-3 text-left transition-colors hover:border-indigo-300 sm:p-4"
-                >
-                    <span className="flex min-w-0 items-center gap-3">
-                        <span className="rounded-xl bg-indigo-600 p-3 text-white"><Users size={22} /></span>
-                        <span className="min-w-0">
-                            <span className="block text-sm font-black text-indigo-950">격주 짝 관리</span>
-                            <span className="mt-1 block text-xs leading-5 text-indigo-700">짝을 맺으면 두 직원의 격주 근무 주기가 서로 반대로 반복됩니다.</span>
-                        </span>
-                    </span>
-                    <span className="shrink-0 rounded-lg bg-white px-2 py-1.5 text-[11px] font-black text-indigo-700">
-                        {unpairedBiweeklyCount > 0 ? '미설정 ' + unpairedBiweeklyCount + '명' : '관리하기'}
-                    </span>
-                </button>
-
-                <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-                    <label className="mt-3 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
-                        <Search size={16} className="shrink-0 text-slate-400" />
-                        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="직원·팀·노선 검색" className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400" />
-                    </label>
-                    <div className="mt-2 grid grid-cols-3 gap-2">
-                        <RegionTeamDropdown
-                            teams={teams}
-                            value={teamFilter}
-                            onChange={setTeamFilter}
-                            allLabel="모든 팀"
-                            className="min-w-0"
-                            buttonClassName="px-2 py-2"
-                        />
-                        <select value={employeeTypeFilter} onChange={(event) => setEmployeeTypeFilter(event.target.value)} className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold outline-none">
+                    <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+                        <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 focus-within:border-[#1b4994] focus-within:bg-white">
+                            <Search size={15} className="shrink-0 text-slate-400" />
+                            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="직원명 · 팀 · 노선 검색" className="w-full bg-transparent text-xs font-medium outline-none placeholder:text-slate-400 sm:text-sm" />
+                        </label>
+                        <div className="w-full sm:w-52">
+                            <RegionTeamDropdown
+                                teams={teams}
+                                value={teamFilter}
+                                onChange={setTeamFilter}
+                                allLabel="모든 팀"
+                                className="min-w-0"
+                                buttonClassName="px-2.5 py-2"
+                            />
+                        </div>
+                        <select value={employeeTypeFilter} onChange={(event) => setEmployeeTypeFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]">
                             <option value="all">전체 직군</option><option value="base">고정</option><option value="sub">백업</option>
                         </select>
-                        <select value={assignmentFilter} onChange={(event) => setAssignmentFilter(event.target.value)} className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold outline-none">
+                        <select value={assignmentFilter} onChange={(event) => setAssignmentFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]">
                             <option value="all">전체 상태</option><option value="unassigned">배정 필요</option><option value="assigned">배정 완료</option><option value="backup">백업</option><option value="inactive">비활성</option>
                         </select>
+                        <span className="ml-auto text-xs font-bold text-slate-500">검색 결과 {filteredEmployeeRows.length}명</span>
                     </div>
                 </section>
 
-                <div className="flex items-center justify-between gap-3 px-1">
-                    <p className="text-xs font-bold text-slate-500">검색 결과 {filteredEmployeeRows.length}명 · 직원을 누르면 상세 설정을 엽니다.</p>
+                {/* 데스크톱(md 이상): 풀와이드 데이터 테이블 */}
+                {filteredEmployeeRows.length > 0 && (
+                    <section className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:block">
+                        <div className="overflow-x-auto">
+                            <table className="w-full border-collapse text-left text-xs">
+                                <thead>
+                                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-extrabold text-slate-600">
+                                        <th className="px-4 py-3">직원명 · 계정</th>
+                                        <th className="w-24 px-4 py-3">직군</th>
+                                        <th className="px-4 py-3">소속 팀</th>
+                                        <th className="px-4 py-3">담당 노선 / 백업 범위</th>
+                                        <th className="w-28 px-4 py-3">근무 패턴</th>
+                                        <th className="w-28 px-4 py-3">배정 상태</th>
+                                        <th className="w-24 px-4 py-3 text-right">설정</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {filteredEmployeeRows.map(({ employee, type, assignedRoutes, teamName, isInactive }) => {
+                                        const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
+                                        const routeNames = assignedRoutes.length > 0 ? assignedRoutes.map((route) => route.name).join(', ') : '미배정';
+                                        return (
+                                            <tr
+                                                key={employee.id}
+                                                onClick={() => handleOpenModal(employee)}
+                                                className={`cursor-pointer transition-colors hover:bg-blue-50/40 ${isUnassignedBase && !isInactive ? 'bg-rose-50/20' : 'bg-white'}`}
+                                            >
+                                                <td className="px-4 py-3">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="text-sm font-black text-slate-900">{employee.name}</span>
+                                                        {employee.accountUsername && (
+                                                            <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                                                                {employee.accountUsername}
+                                                            </code>
+                                                        )}
+                                                        {employee.accountMember && (
+                                                            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-black text-sky-700">
+                                                                {employee.organizationMember === false ? '팀 탈퇴 계정' : '앱 계정'}
+                                                            </span>
+                                                        )}
+                                                        {String(employee.id) === String(profile?.id) && (
+                                                            <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-black text-green-700">나</span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-extrabold ${type === 'base' ? 'bg-blue-50 text-[#1b4994]' : 'bg-amber-50 text-amber-800'}`}>
+                                                        {type === 'base' ? '고정 기사' : '백업 기사'}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-3 font-semibold text-slate-700">{teamName}</td>
+                                                <td className="px-4 py-3 text-slate-600">
+                                                    {type === 'base' ? (
+                                                        <span className="inline-flex items-center gap-1 font-semibold">
+                                                            <Truck size={13} className="shrink-0 text-slate-400" />
+                                                            {routeNames}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-amber-800">{employee.target || '전지역 백업'}</span>
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">
+                                                        {employee.pattern || employee.work_pattern || DEFAULT_PATTERN}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <span className={'inline-flex rounded-full px-2.5 py-1 text-[11px] font-black ' + (isInactive ? 'bg-slate-100 text-slate-500' : isUnassignedBase ? 'bg-rose-50 text-rose-700' : type === 'sub' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>
+                                                        {isInactive ? (employee.accountMember && employee.organizationMember === false ? '팀 탈퇴' : '비활성') : isUnassignedBase ? '배정 필요' : type === 'sub' ? '백업' : '배정 완료'}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-3 text-right">
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            handleOpenModal(employee);
+                                                        }}
+                                                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[#1b4994] hover:text-[#1b4994]"
+                                                    >
+                                                        상세 편집
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                )}
+
+                {/* 모바일(md 미만): 컴팩트 카드 목록 */}
+                <div className="flex flex-col gap-2.5 md:hidden">
+                    {filteredEmployeeRows.map(({ employee, type, assignedRoutes, teamName, isInactive }) => {
+                        const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
+                        const routeNames = assignedRoutes.length > 0 ? assignedRoutes.map((route) => route.name).join(', ') : '미배정';
+                        return (
+                            <button key={employee.id} type="button" onClick={() => handleOpenModal(employee)}
+                                className={'flex w-full items-center justify-between gap-3 rounded-xl border bg-white p-3 text-left shadow-sm transition-colors hover:border-indigo-300 ' + (isUnassignedBase && !isInactive ? 'border-rose-200' : 'border-gray-200')}>
+                                <span className="flex min-w-0 items-start gap-2">
+                                    <span className={'mt-0.5 rounded-lg p-2 ' + (type === 'base' ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600')}>
+                                        <Users size={17} />
+                                    </span>
+                                    <span className="min-w-0">
+                                        <span className="flex flex-wrap items-center gap-1 font-bold text-slate-800">
+                                            {employee.name}
+                                            {employee.accountMember && (
+                                                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-black text-sky-700">
+                                                    {employee.organizationMember === false ? '팀 탈퇴 계정' : '앱 계정'}
+                                                </span>
+                                            )}
+                                            <span className="text-xs font-medium text-slate-400">· {teamName}</span>
+                                            {String(employee.id) === String(profile?.id) && <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-black text-green-700">나</span>}
+                                        </span>
+                                        <span className="mt-1 block truncate text-xs text-slate-500">
+                                            {type === 'base' ? <><Truck size={12} className="mr-1 inline" />노선: {routeNames}</> : '백업 가능 범위: ' + (employee.target || '미설정')}
+                                        </span>
+                                    </span>
+                                </span>
+                                <span className="flex shrink-0 flex-col items-end gap-1">
+                                    <span className={'rounded-lg px-2 py-1 text-[10px] font-black ' + (isInactive ? 'bg-slate-100 text-slate-500' : isUnassignedBase ? 'bg-rose-50 text-rose-700' : type === 'sub' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>{isInactive ? (employee.accountMember && employee.organizationMember === false ? '팀 탈퇴' : '비활성') : isUnassignedBase ? '배정 필요' : type === 'sub' ? '백업' : '배정 완료'}</span>
+                                    <span className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">{employee.pattern || employee.work_pattern || DEFAULT_PATTERN}</span>
+                                </span>
+                            </button>
+                        );
+                    })}
                 </div>
 
-                {filteredEmployeeRows.map(({ employee, type, assignedRoutes, teamName, isInactive }) => {
-                    const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
-                    const routeNames = assignedRoutes.length > 0 ? assignedRoutes.map((route) => route.name).join(', ') : '미배정';
-                    return (
-                        <button key={employee.id} type="button" onClick={() => handleOpenModal(employee)}
-                            className={'flex w-full items-center justify-between gap-3 rounded-xl border bg-white p-3 text-left shadow-sm transition-colors hover:border-indigo-300 sm:p-4 ' + (isUnassignedBase && !isInactive ? 'border-rose-200' : 'border-gray-200')}>
-                            <span className="flex min-w-0 items-start gap-2">
-                                <span className={'mt-0.5 rounded-lg p-2 ' + (type === 'base' ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600')}>
-                                    <Users size={17} />
-                                </span>
-                                <span className="min-w-0">
-                                    <span className="flex flex-wrap items-center gap-1 font-bold text-slate-800">
-                                        {employee.name}
-                                        {employee.accountMember && (
-                                            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-black text-sky-700">
-                                                {employee.organizationMember === false ? '팀 탈퇴 계정' : '앱 계정'}
-                                            </span>
-                                        )}
-                                        <span className="text-xs font-medium text-slate-400">· {teamName}</span>
-                                        {String(employee.id) === String(profile?.id) && <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-black text-green-700">나</span>}
-                                    </span>
-                                    <span className="mt-1 block truncate text-xs text-slate-500">
-                                        {type === 'base' ? <><Truck size={12} className="mr-1 inline" />노선: {routeNames}</> : '백업 가능 범위: ' + (employee.target || '미설정')}
-                                    </span>
-                                </span>
-                            </span>
-                            <span className="flex shrink-0 flex-col items-end gap-1">
-                                <span className={'rounded-lg px-2 py-1 text-[10px] font-black ' + (isInactive ? 'bg-slate-100 text-slate-500' : isUnassignedBase ? 'bg-rose-50 text-rose-700' : type === 'sub' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>{isInactive ? (employee.accountMember && employee.organizationMember === false ? '팀 탈퇴' : '비활성') : isUnassignedBase ? '배정 필요' : type === 'sub' ? '백업' : '배정 완료'}</span>
-                                <span className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">{employee.pattern || employee.work_pattern || DEFAULT_PATTERN}</span>
-                            </span>
-                        </button>
-                    );
-                })}
-
                 {filteredEmployeeRows.length === 0 && (
-                    <div className="rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">
+                    <div className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center text-sm text-gray-500">
                         조건에 맞는 직원이 없습니다. 필터를 바꾸거나 직원을 추가하세요.
                     </div>
                 )}
             </main>
 
-            <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-gray-200 bg-white/95 p-3 backdrop-blur">
-                <div className="mx-auto flex w-full max-w-5xl gap-2">
-                    <button onClick={() => setIsInviteModalOpen(true)} className="flex-1 rounded-xl border border-gray-200 py-3 text-sm font-bold text-slate-600">
-                        팀원 초대
-                    </button>
-                    <button onClick={handleOpenAdd} className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-black text-white hover:bg-indigo-700">
-                        <UserPlus size={18} /> 직원 추가
-                    </button>
+            {!embedded && (
+                <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-gray-200 bg-white/95 p-3 backdrop-blur">
+                    <div className="mx-auto flex w-full max-w-5xl gap-2">
+                        <button onClick={() => setIsInviteModalOpen(true)} className="flex-1 rounded-xl border border-gray-200 py-3 text-sm font-bold text-slate-600">
+                            팀원 초대
+                        </button>
+                        <button onClick={handleOpenAdd} className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-black text-white hover:bg-indigo-700">
+                            <UserPlus size={18} /> 직원 추가
+                        </button>
+                    </div>
                 </div>
-            </div>
+            )}
 
             {isInviteModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">

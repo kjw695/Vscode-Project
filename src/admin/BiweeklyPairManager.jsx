@@ -60,7 +60,7 @@ function getOffsetForThisWeek(weekIndex, shouldBeLongWeek) {
     return isEvenWeek ? 1 : 0;
 }
 
-export default function BiweeklyPairManager({ onBack }) {
+export default function BiweeklyPairManager({ onBack, embedded = false }) {
     const { employees = [], teams = [], setEmployees } = useAdminData();
     const [selectedIds, setSelectedIds] = useState([]);
     const [search, setSearch] = useState('');
@@ -242,8 +242,8 @@ export default function BiweeklyPairManager({ onBack }) {
     const currentWeekIndex = getCurrentStableWeekIndex();
 
     return (
-        <div className="admin-safe-top flex min-h-screen w-full flex-col bg-gray-50 font-sans text-slate-800">
-            <header className="admin-sticky-safe-header sticky top-0 z-20 flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-3 shadow-sm sm:px-4">
+        <div className={`${embedded ? '' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
+            <header className={`${embedded ? 'mx-auto mt-4 w-[calc(100%-1.5rem)] max-w-3xl rounded-xl border sm:mt-6 sm:w-[calc(100%-2rem)]' : 'admin-sticky-safe-header sticky top-0 z-20 border-b'} flex items-center gap-2 border-slate-200 bg-white px-4 py-3.5 shadow-sm`}>
                 <button onClick={onBack} className="rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="직원 관리로 돌아가기">
                     <ArrowLeft size={22} />
                 </button>
@@ -251,10 +251,10 @@ export default function BiweeklyPairManager({ onBack }) {
                     <h1 className="truncate text-lg font-black sm:text-xl">격주 짝 관리</h1>
                     <p className="text-xs text-gray-500">짝을 맺으면 두 직원의 근무 주기가 서로 반대로 반복됩니다.</p>
                 </div>
-                <Users className="shrink-0 text-indigo-600" size={23} />
+                <Users className="shrink-0 text-[#1b4994]" size={23} />
             </header>
 
-            <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-3 pb-8 sm:p-4">
+            <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-3 pb-14 sm:p-4 sm:pb-14">
                 <section className="rounded-2xl border border-indigo-100 bg-indigo-50 p-3 sm:p-4">
                     <h2 className="text-sm font-black text-indigo-950">짝 만드는 방법</h2>
                     <p className="mt-1 text-xs leading-5 text-indigo-800">

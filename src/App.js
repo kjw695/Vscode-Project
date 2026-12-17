@@ -3,7 +3,7 @@
 // 사장님(App.js): 도메인 커스텀 훅과 화면 서브컴포넌트 조율 전담
 
 import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, useNavigate } from 'react-router-dom';
 import MessageModal from './components/common/MessageModal';
 import FilterModal from './components/DataScreen/FilterModal';
 import SystemThemeManager from './components/common/SystemThemeManager';
@@ -31,7 +31,12 @@ import { getSelectedVolume } from './utils/volumeAverage';
 import { getTodayLocal, computeYearlyPeriod } from './utils/appCalendarUtils';
 
 import { ScreenLoading } from './components/app/ScreenLoading';
-import { CalculatorPageWrapper, InstallmentPageWrapper } from './components/app/RoutePageWrappers';
+import {
+    AdminPageWrapper,
+    CalculatorPageWrapper,
+    InstallmentPageWrapper
+} from './components/app/RoutePageWrappers';
+import { isStandaloneAdminHost } from './utils/adminHost';
 import { PendingSyncPopover } from './components/app/PendingSyncPopover';
 import { UnmigratedLedgerBanner, LegacyImportPromptModal } from './components/app/LegacyImportPromptModal';
 import { DataTabContainer } from './components/app/DataTabContainer';
@@ -47,9 +52,23 @@ const Main = lazy(() => import('./admin/Main'));
 
 function AppContent() {
     useMigrationOnLogin();
+    const navigate = useNavigate();
     const { isLoggedIn, user, profile, isAuthLoading } = useAuth();
     const isAuthReady = !isAuthLoading;
     const { keyboardVisible } = useKeyboardInset();
+
+    // 관리자 홈페이지(/admin)에서 소셜 OAuth 로그인을 시작한 경우 세션 확인 직후 /admin으로 복귀합니다.
+    useEffect(() => {
+        if (isAuthLoading || !isLoggedIn) return;
+        try {
+            if (localStorage.getItem('returnToAdminHomepage') === 'true') {
+                localStorage.removeItem('returnToAdminHomepage');
+                navigate('/admin', { replace: true });
+            }
+        } catch (error) {
+            // 저장소 접근 제한 환경 무시
+        }
+    }, [isAuthLoading, isLoggedIn, navigate]);
 
     const {
         entries,
@@ -968,12 +987,17 @@ function AppContent() {
 }
 
 function App() {
+    const standaloneAdmin = isStandaloneAdminHost();
+
     return (
         <Router>
             <Routes>
-                <Route path="/" element={<AppContent />} />
+                <Route path="/" element={standaloneAdmin ? <AdminPageWrapper /> : <AppContent />} />
+                <Route path="/admin" element={<AdminPageWrapper />} />
+                <Route path="/admin/*" element={<AdminPageWrapper />} />
                 <Route path="/calculator" element={<CalculatorPageWrapper />} />
                 <Route path="/installment" element={<InstallmentPageWrapper />} />
+                {standaloneAdmin && <Route path="*" element={<AdminPageWrapper />} />}
             </Routes>
         </Router>
     );

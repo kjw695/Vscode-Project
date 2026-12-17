@@ -12,6 +12,7 @@ import { supabase } from '../lib/supabaseClient';
 import { App } from '@capacitor/app';           // ✨ 추가: 앱 복귀(딥링크) 감지용
 import { Browser } from '@capacitor/browser';   // ✨ 추가: 안전한 로그인 창을 띄우기 위함
 import { Capacitor } from '@capacitor/core';
+import { getWebAuthRedirectUrl, isStandaloneAdminHost } from '../utils/adminHost';
 
 const AuthContext = createContext();
 
@@ -219,17 +220,25 @@ setupDeepLink().catch((error) => {
     }, [user?.id, refreshProfile]);
 
     // 구글 로그인
-    const signInWithGoogle = useCallback(async () => {
+    const signInWithGoogle = useCallback(async (oauthOptions = {}) => {
         try {
             const isWeb = Capacitor.getPlatform() === 'web';
-            // ✨ 웹이면 현재 주소(localhost:3000 등)로, 모바일이면 앱 전용 주소로 설정
-            const redirectUrl = isWeb ? window.location.origin : 'deliverytracker://login-callback';
+            const isAdminPage = isWeb && (isStandaloneAdminHost() || window.location.pathname.startsWith('/admin'));
+            const shouldSkipRedirect = oauthOptions?.skipBrowserRedirect ?? !isWeb;
+            if (isAdminPage && !isStandaloneAdminHost()) {
+                try { localStorage.setItem('returnToAdminHomepage', 'true'); } catch (e) {}
+            }
+            // delivery-mate-admin.pages.dev에서는 루트(https://delivery-mate-admin.pages.dev),
+            // 로컬 개발 환경(/admin)에서는 http://localhost:3000/admin으로 복귀합니다.
+            const redirectUrl = isWeb
+                ? getWebAuthRedirectUrl()
+                : 'deliverytracker://login-callback';
             
             const { data, error } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: redirectUrl,     // 👈 여기가 완벽하게 수정되었습니다!
-                    skipBrowserRedirect: !isWeb, // 👈 웹(인터넷)일 때는 false가 되어 자동으로 넘어갑니다.
+                    redirectTo: redirectUrl,
+                    skipBrowserRedirect: shouldSkipRedirect,
                 }
             });
             
@@ -239,8 +248,11 @@ setupDeepLink().catch((error) => {
             if (!isWeb && data?.url) {
                 await Browser.open({ url: data.url });
             }
+            return data;
         } catch (err) {
-            alert("로그인 중 에러가 발생했습니다: " + err.message);
+            if (!oauthOptions?.silentAlert) {
+                alert("로그인 중 에러가 발생했습니다: " + err.message);
+            }
             throw err;
         }
     }, []);
@@ -249,7 +261,10 @@ setupDeepLink().catch((error) => {
     const signInWithApple = useCallback(async () => {
         try {
             const isWeb = Capacitor.getPlatform() === 'web';
-            const redirectUrl = isWeb ? window.location.origin : 'deliverytracker://login-callback';
+            if (isWeb && window.location.pathname.startsWith('/admin') && !isStandaloneAdminHost()) {
+                try { localStorage.setItem('returnToAdminHomepage', 'true'); } catch (e) {}
+            }
+            const redirectUrl = isWeb ? getWebAuthRedirectUrl() : 'deliverytracker://login-callback';
 
             const { data, error } = await supabase.auth.signInWithOAuth({
                 provider: 'apple',
@@ -271,16 +286,23 @@ setupDeepLink().catch((error) => {
     }, []);
 
     // 카카오 로그인도 Google / Apple과 동일한 Supabase OAuth + 앱 딥링크 흐름을 사용합니다.
-    const signInWithKakao = useCallback(async () => {
+    const signInWithKakao = useCallback(async (oauthOptions = {}) => {
         try {
             const isWeb = Capacitor.getPlatform() === 'web';
-            const redirectUrl = isWeb ? window.location.origin : 'deliverytracker://login-callback';
+            const isAdminPage = isWeb && (isStandaloneAdminHost() || window.location.pathname.startsWith('/admin'));
+            const shouldSkipRedirect = oauthOptions?.skipBrowserRedirect ?? !isWeb;
+            if (isAdminPage && !isStandaloneAdminHost()) {
+                try { localStorage.setItem('returnToAdminHomepage', 'true'); } catch (e) {}
+            }
+            const redirectUrl = isWeb
+                ? getWebAuthRedirectUrl()
+                : 'deliverytracker://login-callback';
 
             const { data, error } = await supabase.auth.signInWithOAuth({
                 provider: 'kakao',
                 options: {
                     redirectTo: redirectUrl,
-                    skipBrowserRedirect: !isWeb,
+                    skipBrowserRedirect: shouldSkipRedirect,
                 }
             });
 
@@ -289,10 +311,59 @@ setupDeepLink().catch((error) => {
             if (!isWeb && data?.url) {
                 await Browser.open({ url: data.url });
             }
+            return data;
         } catch (err) {
-            alert("카카오 로그인 중 에러가 발생했습니다: " + err.message);
+            if (!oauthOptions?.silentAlert) {
+                alert("카카오 로그인 중 에러가 발생했습니다: " + err.message);
+            }
             throw err;
         }
+    }, []);
+
+    // 이메일 인증코드(OTP) / 매직링크 발송 — 관리자 홈페이지 도메인 및 /admin 경로로 복귀하도록 지정합니다.
+    const sendEmailOtp = useCallback(async (email) => {
+        const cleanEmail = String(email || '').trim();
+        if (!cleanEmail) throw new Error('이메일 주소를 입력해주세요.');
+        const isWeb = Capacitor.getPlatform() === 'web';
+        const emailRedirectTo = isWeb
+            ? getWebAuthRedirectUrl()
+            : 'deliverytracker://login-callback';
+
+        const { error } = await supabase.auth.signInWithOtp({
+            email: cleanEmail,
+            options: {
+                shouldCreateUser: false,
+                emailRedirectTo
+            }
+        });
+        if (error) throw error;
+        return true;
+    }, []);
+
+    // 이메일로 받은 인증코드 확인 및 세션 수립
+    const verifyEmailOtp = useCallback(async (email, token) => {
+        const cleanEmail = String(email || '').trim();
+        const cleanToken = String(token || '').trim();
+        if (!cleanEmail || !cleanToken) throw new Error('이메일과 인증코드를 모두 입력해주세요.');
+        const { data, error } = await supabase.auth.verifyOtp({
+            email: cleanEmail,
+            token: cleanToken,
+            type: 'email'
+        });
+        if (error) throw error;
+        return data;
+    }, []);
+
+    // 이메일 + 비밀번호 로그인
+    const signInWithEmailPassword = useCallback(async (email, password) => {
+        const cleanEmail = String(email || '').trim();
+        if (!cleanEmail || !password) throw new Error('이메일과 비밀번호를 모두 입력해주세요.');
+        const { data, error } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password
+        });
+        if (error) throw error;
+        return data;
     }, []);
 
     const signOut = useCallback(async () => {
@@ -309,6 +380,9 @@ setupDeepLink().catch((error) => {
         signInWithGoogle,
         signInWithApple,
         signInWithKakao,
+        sendEmailOtp,
+        verifyEmailOtp,
+        signInWithEmailPassword,
         signOut,
     };
 

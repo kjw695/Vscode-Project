@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useDelivery } from '../../contexts/DeliveryContext';
 import { triggerHaptic } from '../../utils/haptics';
@@ -6,6 +6,26 @@ import { ScreenLoading } from './ScreenLoading';
 
 const CalculatorPage = lazy(() => import('../../CalculatorPage'));
 const InstallmentPage = lazy(() => import('../../InstallmentPage'));
+const AdminMain = lazy(() => import('../../admin/Main'));
+
+/**
+ * 관리자 홈페이지(delivery-mate-admin.pages.dev 및 /admin) 직접 URL 접속을 지원하는 독립 라우트 래퍼 컴포넌트입니다.
+ */
+export function AdminPageWrapper() {
+    useEffect(() => {
+        const previousTitle = document.title;
+        document.title = '택배메이트 관리자 | 근무표 · 배차 운영 플랫폼';
+        return () => {
+            document.title = previousTitle;
+        };
+    }, []);
+
+    return (
+        <Suspense fallback={<ScreenLoading />}>
+            <AdminMain />
+        </Suspense>
+    );
+}
 
 /**
  * 계산기(/calculator) 라우트 페이지를 감싸 계산 결과를 장부에 저장하는 래퍼 컴포넌트입니다.

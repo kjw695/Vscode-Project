@@ -28,7 +28,7 @@ const getTeamShift = (team) => {
 const getShiftLabel = (shift) => shift === 'night' ? '야간' : '주간';
 const normalizeName = (value) => String(value || '').trim().toLocaleLowerCase();
 
-export default function Settings({ onBack }) {
+export default function Settings({ onBack, embedded = false }) {
 const { user: currentUser, profile } = useAuth();
     const {
         teams = [],
@@ -454,58 +454,63 @@ useEffect(() => {
     };
 
     return (
-        <div className="admin-safe-top flex min-h-screen w-full flex-col bg-slate-50 font-sans text-slate-800">
-            <header className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-3 shadow-sm">
-                <button onClick={onBack} className="-ml-2 rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="관리자 화면으로 돌아가기">
-                    <ArrowLeft size={23} />
-                </button>
+        <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
+            <header className={`${embedded ? 'w-full rounded-xl border' : 'border-b'} flex items-center gap-2 border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5`}>
+                {!embedded && (
+                    <button onClick={onBack} className="-ml-2 rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="관리자 화면으로 돌아가기">
+                        <ArrowLeft size={23} />
+                    </button>
+                )}
                 <div className="min-w-0">
-                    <h1 className="flex items-center gap-2 text-lg font-black sm:text-xl">
-                        <SettingsIcon size={21} className="text-slate-600" /> 팀 및 지역 설정
+                    <h1 className="flex items-center gap-2 text-lg font-black text-slate-900 sm:text-xl">
+                        <SettingsIcon size={20} className="text-[#1b4994]" /> 팀 · 지역 관리
                     </h1>
-                    <p className="mt-0.5 text-xs text-slate-500">지역을 펼쳐 팀을 추가하고, 이름이나 소속을 편집하세요.</p>
+                    <p className="mt-0.5 text-xs text-slate-500">지역을 펼쳐 주간·야간 팀을 추가하고, 이름이나 소속을 편집하세요.</p>
                 </div>
             </header>
 
-            <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-3 pb-6 sm:p-5">
-                <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-                    <h2 className="mb-1 flex items-center gap-2 font-black text-slate-800">
-                        <MapPin size={18} className="text-indigo-600" /> 지역 목록
-                    </h2>
-                    <p className="mb-4 text-xs leading-5 text-slate-500">지역을 먼저 등록한 뒤, 각 지역 카드 안에서 팀을 추가합니다.</p>
+            <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-3xl p-3 pb-14 sm:p-5 sm:pb-14'}`}>
+                {/* 데스크톱 2열 컨트롤 바: 지역 추가 + 검색 */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-7">
+                        <h2 className="mb-1 flex items-center gap-2 text-sm font-black text-slate-800">
+                            <MapPin size={17} className="text-[#1b4994]" /> 새 지역 등록
+                        </h2>
+                        <p className="mb-3 text-xs text-slate-500">지역을 먼저 등록한 뒤, 아래 지역 카드 안에서 주간·야간 팀을 추가합니다.</p>
 
-                    <form onSubmit={handleAddRegion} className="flex gap-2">
-                        <input
-                            type="text"
-                            value={newRegionName}
-                            onChange={(event) => setNewRegionName(event.target.value)}
-                            placeholder="새 지역 이름 (예: 청주)"
-                            aria-label="새 지역 이름"
-                            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-medium outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                        />
-                        <button type="submit" className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-slate-800 px-3 py-3 text-sm font-black text-white hover:bg-slate-700">
-                            <Plus size={17} /> 지역 추가
-                        </button>
-                    </form>
+                        <form onSubmit={handleAddRegion} className="flex gap-2">
+                            <input
+                                type="text"
+                                value={newRegionName}
+                                onChange={(event) => setNewRegionName(event.target.value)}
+                                placeholder="새 지역 이름 (예: 청주)"
+                                aria-label="새 지역 이름"
+                                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium outline-none focus:border-[#1b4994] focus:bg-white focus:ring-2 focus:ring-blue-100"
+                            />
+                            <button type="submit" className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#1b4994] px-4 py-2.5 text-xs font-black text-white shadow-sm hover:bg-[#0d2a5c]">
+                                <Plus size={16} /> 지역 추가
+                            </button>
+                        </form>
+                    </section>
 
-                </section>
-
-                <section className="rounded-2xl border border-indigo-100 bg-white p-3 shadow-sm sm:p-4">
-                    <label className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-3 shadow-sm transition-colors focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-100">
-                        <Search size={18} className="shrink-0 text-indigo-500" />
-                        <input
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                            placeholder="지역 또는 팀 검색"
-                            aria-label="지역 또는 팀 검색"
-                            className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-slate-500"
-                        />
-                        {search && <button type="button" onClick={() => setSearch('')} className="rounded-md p-1 text-slate-400 hover:bg-slate-100" aria-label="검색어 지우기"><X size={15} /></button>}
-                    </label>
-                </section>
+                    <section className="flex flex-col justify-center rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-5">
+                        <p className="mb-2 text-xs font-bold text-slate-500">지역 · 팀 빠른 검색</p>
+                        <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 transition-colors focus-within:border-[#1b4994] focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-100">
+                            <Search size={17} className="shrink-0 text-slate-400" />
+                            <input
+                                value={search}
+                                onChange={(event) => setSearch(event.target.value)}
+                                placeholder="지역 또는 팀 검색"
+                                aria-label="지역 또는 팀 검색"
+                                className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-slate-400"
+                            />
+                            {search && <button type="button" onClick={() => setSearch('')} className="rounded-md p-1 text-slate-400 hover:bg-slate-100" aria-label="검색어 지우기"><X size={15} /></button>}
+                        </label>
+                    </section>
+                </div>
 
                 {notice && (
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800" role="status">
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800" role="status">
                         <span>{notice}</span>
                         <button onClick={() => setNotice('')} className="rounded-md p-1" aria-label="알림 닫기"><X size={15} /></button>
                     </div>
@@ -514,8 +519,10 @@ useEffect(() => {
                 <section className="space-y-3">
                     <div className="flex items-center justify-between px-1">
                         <h2 className="text-sm font-black text-slate-800">지역별 팀 관리</h2>
-                        <span className="rounded-lg bg-slate-200 px-2 py-1 text-xs font-bold text-slate-600">{regionList.length}개 지역</span>
+                        <span className="rounded-lg bg-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600">{regionList.length}개 지역</span>
                     </div>
+
+                    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
 
                     {visibleRegions.map((region) => {
                         const regionTeams = teams.filter((team) => getTeamRegion(team) === region);
@@ -630,6 +637,7 @@ useEffect(() => {
                             </article>
                         );
                     })}
+                    </div>
 
                     {visibleRegions.length === 0 && (
                         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">

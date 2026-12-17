@@ -10,7 +10,7 @@ const getTeamShift = (team) => {
 };
 const getShiftLabel = (shift) => shift === 'night' ? '야간' : '주간';
 
-export default function RouteManager({ onBack }) {
+export default function RouteManager({ onBack, embedded = false }) {
     const { routes = [], setRoutes, employees = [], assignRoute, teams = [] } = useAdminData();
     const [selectedTeam, setSelectedTeam] = useState(teams[0]?.id ?? '');
     const [selectedShift, setSelectedShift] = useState(() => getTeamShift(teams[0]));
@@ -111,77 +111,85 @@ export default function RouteManager({ onBack }) {
     };
 
     return (
-        <div className="admin-safe-top flex min-h-screen w-full flex-col bg-slate-50 font-sans text-slate-800">
-            <header className="admin-sticky-safe-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-gray-200 bg-white px-3 py-3 shadow-sm sm:px-4">
+        <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
+            <header className={`${embedded ? 'w-full rounded-xl border' : 'admin-sticky-safe-header sticky top-0 z-20 border-b'} flex flex-wrap items-center justify-between gap-3 border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5`}>
                 <div className="flex min-w-0 items-center gap-2">
-                    <button onClick={onBack} className="rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="관리자 화면으로 돌아가기"><ArrowLeft size={22} /></button>
+                    {!embedded && (
+                        <button onClick={onBack} className="rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="관리자 화면으로 돌아가기"><ArrowLeft size={22} /></button>
+                    )}
                     <div className="min-w-0">
-                        <h1 className="truncate text-lg font-black sm:text-xl">노선 배치</h1>
-                        <p className="text-xs text-slate-500">전체 배치 현황을 보고 노선을 눌러 담당자를 바꾸세요</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">노선 배치</h1>
+                            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-black text-[#1b4994]">{filteredRoutes.length}개</span>
+                        </div>
+                        <p className="text-xs text-slate-500">전체 배치 현황을 보고 노선 카드를 눌러 담당자를 바로 변경하세요</p>
                     </div>
                 </div>
-                <button onClick={() => { if (!selectedTeam) { setNotice(getShiftLabel(selectedShift) + '에 등록된 팀이 없습니다. 팀 및 지역 설정에서 팀을 추가해주세요.'); return; } setIsAddModalOpen(true); }} disabled={!selectedTeam} className={'inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-xs font-black text-white ' + (selectedTeam ? 'bg-indigo-600 hover:bg-indigo-700' : 'cursor-not-allowed bg-slate-300')}>
+                <button onClick={() => { if (!selectedTeam) { setNotice(getShiftLabel(selectedShift) + '에 등록된 팀이 없습니다. 팀 및 지역 설정에서 팀을 추가해주세요.'); return; } setIsAddModalOpen(true); }} disabled={!selectedTeam} className={'inline-flex shrink-0 items-center gap-1 rounded-lg px-3.5 py-2 text-xs font-black text-white shadow-sm ' + (selectedTeam ? 'bg-[#1b4994] hover:bg-[#0d2a5c]' : 'cursor-not-allowed bg-slate-300')}>
                     <Plus size={16} /> 노선 추가
                 </button>
             </header>
 
-            <div className="border-b border-slate-200 bg-white px-3 py-3 sm:px-4">
-                <div className="mx-auto w-full max-w-6xl">
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500">지역 · 근무조 · 팀</label>
-                    <RegionTeamDropdown
-                        teams={teams}
-                        value={selectedTeam}
-                        onChange={(teamId) => { setSelectedTeam(teamId); setExpandedRouteId(null); setSearch(''); }}
-                        includeAll={false}
-                        includeShift
-                        shiftValue={selectedShift}
-                        onShiftChange={handleShiftChange}
-                        className="w-full max-w-md"
-                        size="comfortable"
-                    />
-                </div>
-            </div>
-
-            <main className="mx-auto w-full max-w-6xl flex-1 p-3 pb-6 sm:p-4">
+            <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-6xl p-3 pb-14 sm:p-4 sm:pb-14'}`}>
                 {notice && (
-                    <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
                         <span>{notice}</span>
                         <button onClick={() => setNotice('')} className="p-1" aria-label="알림 닫기"><X size={14} /></button>
                     </div>
                 )}
 
-                <section className="mb-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-                    <div className="flex items-start justify-between gap-3">
-                        <div>
-                            <h2 className="text-sm font-black text-slate-800">노선 현황</h2>
-                            <p className="mt-0.5 text-xs text-slate-500">카드를 누르면 담당 직원을 바로 변경할 수 있습니다.</p>
+                {/* 팀 선택 + 요약 지표 + 검색 통합 데스크톱 툴바 */}
+                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="w-full sm:w-auto sm:min-w-[300px]">
+                            <RegionTeamDropdown
+                                teams={teams}
+                                value={selectedTeam}
+                                onChange={(teamId) => { setSelectedTeam(teamId); setExpandedRouteId(null); setSearch(''); }}
+                                includeAll={false}
+                                includeShift
+                                shiftValue={selectedShift}
+                                onShiftChange={handleShiftChange}
+                                className="w-full"
+                                size="comfortable"
+                            />
                         </div>
-                        <span className="shrink-0 rounded-lg bg-indigo-50 px-2 py-1 text-xs font-black text-indigo-700">{filteredRoutes.length}개</span>
+
+                        <label className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 focus-within:border-[#1b4994] focus-within:bg-white">
+                            <Search size={15} className="shrink-0 text-slate-400" />
+                            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="노선 또는 직원 이름 검색" className="w-full bg-transparent text-xs font-medium outline-none placeholder:text-slate-400 sm:text-sm" />
+                        </label>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2">
+                                <span className="text-xs font-bold text-slate-500">전체</span>
+                                <span className="text-sm font-black tabular-nums text-slate-800">{filteredRoutes.length}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2">
+                                <span className="text-xs font-bold text-emerald-700">배정 완료</span>
+                                <span className="text-sm font-black tabular-nums text-emerald-700">{assignedRouteCount}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2">
+                                <span className="text-xs font-bold text-amber-700">배정 필요</span>
+                                <span className="text-sm font-black tabular-nums text-amber-700">{filteredRoutes.length - assignedRouteCount}</span>
+                            </div>
+                        </div>
                     </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                        <div className="rounded-xl bg-slate-50 p-2"><p className="text-lg font-black text-slate-800">{filteredRoutes.length}</p><p className="text-[10px] font-bold text-slate-500">전체 노선</p></div>
-                        <div className="rounded-xl bg-emerald-50 p-2"><p className="text-lg font-black text-emerald-700">{assignedRouteCount}</p><p className="text-[10px] font-bold text-emerald-700">배정 완료</p></div>
-                        <div className="rounded-xl bg-amber-50 p-2"><p className="text-lg font-black text-amber-700">{filteredRoutes.length - assignedRouteCount}</p><p className="text-[10px] font-bold text-amber-700">배정 필요</p></div>
-                    </div>
-                    <label className="mt-3 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
-                        <Search size={16} className="shrink-0 text-slate-400" />
-                        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="노선 또는 직원 이름 검색" className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400" />
-                    </label>
                 </section>
 
                 {!selectedTeam && (
-                    <div className="mb-3 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center">
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
                         <p className="text-sm font-black text-slate-700">{getShiftLabel(selectedShift)} 팀이 등록되지 않았습니다.</p>
                         <p className="mt-1 text-xs text-slate-500">팀 및 지역 설정에서 이 근무조의 팀을 추가해주세요.</p>
                     </div>
                 )}
 
-                {selectedTeam && <div className="grid grid-cols-2 content-start gap-2 sm:gap-3 lg:grid-cols-3 xl:grid-cols-4">
+                {selectedTeam && <div className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                 {visibleRoutes.map((route) => {
                     const assignedEmployee = employees.find((employee) => String(employee.id) === String(route.assigned_emp_id));
                     const expanded = String(expandedRouteId) === String(route.id);
                     return (
-                        <section key={route.id} className={'overflow-hidden rounded-xl border bg-white shadow-sm transition-colors ' + (expanded ? 'col-span-2 border-indigo-300 ring-1 ring-indigo-100 sm:col-span-2 lg:col-span-3 xl:col-span-4' : assignedEmployee ? 'border-slate-200 hover:border-indigo-200' : 'border-amber-200 hover:border-amber-300')}>
+                        <section key={route.id} className={'overflow-hidden rounded-xl border bg-white shadow-sm transition-colors ' + (expanded ? 'col-span-full border-indigo-300 ring-1 ring-indigo-100' : assignedEmployee ? 'border-slate-200 hover:border-indigo-200' : 'border-amber-200 hover:border-amber-300')}>
                             <div role="button" tabIndex={0}
                                 onClick={() => setExpandedRouteId(expanded ? null : route.id)}
                                 onKeyDown={(event) => {

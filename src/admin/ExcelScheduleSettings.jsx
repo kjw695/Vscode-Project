@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Building2, Check, FileSpreadsheet } from 'lucide-react';
+import { ArrowLeft, Building2, Check, Copy, FileSpreadsheet } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useAdminData } from './contexts/DataContext';
 import { fetchMyVendorInfo } from '../services/teamService';
@@ -13,12 +13,14 @@ function getTeamShift(team) {
     return shift === 'night' || shift === '야간' ? '야간' : '주간';
 }
 
-export default function ExcelScheduleSettings({ onBack }) {
+export default function ExcelScheduleSettings({ onBack, embedded = false }) {
     const { user } = useAuth();
     const { teams = [], setTeams } = useAdminData();
     const [isLoading, setIsLoading] = useState(true);
     const [isSavingBusinessNumber, setIsSavingBusinessNumber] = useState(false);
     const [isOwner, setIsOwner] = useState(false);
+    const [vendor, setVendor] = useState(null);
+    const [copiedInvite, setCopiedInvite] = useState(false);
     const [businessNumber, setBusinessNumber] = useState('');
     const [selectedTeamId, setSelectedTeamId] = useState(() => teams[0]?.id ?? '');
     const [loadError, setLoadError] = useState('');
@@ -41,6 +43,7 @@ export default function ExcelScheduleSettings({ onBack }) {
             try {
                 const vendorInfo = await fetchMyVendorInfo(user.id);
                 if (!active) return;
+                setVendor(vendorInfo?.vendor || null);
                 const owner = vendorInfo?.role === 'owner';
                 setIsOwner(owner);
                 if (!owner) {
@@ -93,30 +96,74 @@ export default function ExcelScheduleSettings({ onBack }) {
         ));
     };
 
+    const handleCopyInviteCode = async () => {
+        const code = String(vendor?.invite_code || '').trim();
+        if (!code) return;
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(code);
+                setCopiedInvite(true);
+                window.setTimeout(() => setCopiedInvite(false), 2000);
+            } else {
+                window.prompt('초대 코드를 복사하세요.', code);
+            }
+        } catch (error) {
+            window.prompt('초대 코드를 복사하세요.', code);
+        }
+    };
+
     if (isLoading) {
         return (
-            <div className="admin-safe-top flex min-h-screen items-center justify-center bg-slate-50 p-6 text-sm font-semibold text-slate-500">
-                엑셀 업로드 설정을 불러오는 중입니다…
+            <div className={`${embedded ? 'py-20 ' : 'admin-safe-top min-h-screen '}flex items-center justify-center bg-[#f4f6f9] p-6 text-sm font-semibold text-slate-500`}>
+                회사 및 엑셀 업로드 설정을 불러오는 중입니다…
             </div>
         );
     }
 
     return (
-        <div className="admin-safe-top flex min-h-screen w-full flex-col bg-slate-50 font-sans text-slate-800">
-            <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-3 shadow-sm sm:px-4">
-                <button onClick={onBack} className="rounded-full p-2 text-slate-600 hover:bg-slate-100" aria-label="관리자 화면으로 돌아가기">
-                    <ArrowLeft size={22} />
-                </button>
+        <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
+            <header className={`${embedded ? 'w-full rounded-xl border' : 'sticky top-0 z-20 border-b'} flex items-center gap-2 border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5`}>
+                {!embedded && (
+                    <button onClick={onBack} className="rounded-full p-2 text-slate-600 hover:bg-slate-100" aria-label="관리자 화면으로 돌아가기">
+                        <ArrowLeft size={22} />
+                    </button>
+                )}
                 <div className="min-w-0">
-                    <h1 className="flex items-center gap-2 text-lg font-black">
-                        <FileSpreadsheet size={20} className="text-emerald-600" />
-                        엑셀 업로드 설정
+                    <h1 className="flex items-center gap-2 text-lg font-black text-slate-900 sm:text-xl">
+                        <FileSpreadsheet size={20} className="text-[#1b4994]" />
+                        회사 설정 · 엑셀 업로드 양식
                     </h1>
-                    <p className="mt-0.5 text-xs text-slate-500">회사 사업자번호와 팀별 캠프명만 관리합니다.</p>
+                    <p className="mt-0.5 text-xs text-slate-500">회사 기본 정보, 직원 초대 코드, 사업자등록번호 및 팀별 엑셀 캠프명을 관리합니다.</p>
                 </div>
             </header>
 
-            <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 p-3 pb-8 sm:p-5">
+            <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-3xl p-3 pb-8 sm:p-5'}`}>
+                {vendor && (
+                    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <p className="text-xs font-bold text-slate-500">등록된 업체명</p>
+                                <p className="mt-0.5 text-base font-black text-slate-900">{vendor.name}</p>
+                            </div>
+                            {vendor.invite_code && (
+                                <div className="flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2">
+                                    <div>
+                                        <p className="text-[10px] font-bold text-blue-800">직원 합류 초대 코드</p>
+                                        <code className="text-sm font-black tracking-widest text-[#0d2a5c]">{vendor.invite_code}</code>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleCopyInviteCode}
+                                        className="inline-flex items-center gap-1 rounded-lg bg-[#1b4994] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#0d2a5c]"
+                                    >
+                                        {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
+                                        {copiedInvite ? '복사됨' : '복사'}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                )}
                 {loadError && (
                     <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
                         {loadError}
@@ -132,7 +179,8 @@ export default function ExcelScheduleSettings({ onBack }) {
                     </section>
                 ) : (
                     <>
-                        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+                        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                             <h2 className="flex items-center gap-2 font-black">
                                 <Building2 size={18} className="text-indigo-600" />
                                 회사 정보
@@ -189,6 +237,7 @@ export default function ExcelScheduleSettings({ onBack }) {
                             )}
                             {teams.length === 0 && <p className="mt-3 text-xs text-amber-700">먼저 팀 및 지역 설정에서 팀을 등록해주세요.</p>}
                         </section>
+                        </div>
 
                         {notice && (
                             <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800">

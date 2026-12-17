@@ -1,35 +1,113 @@
 // src/admin/Main.jsx
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
+import { ShieldCheck, AlertCircle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { Users, Calendar as CalendarIcon, Settings, LogOut, ShieldCheck, AlertCircle, Map, CalendarDays, BarChart3, Database, FileSpreadsheet } from 'lucide-react';
-import EmployeeManager from './EmployeeManager'; 
-import Calendar from './Calendar'; 
+import { supabase } from '../lib/supabaseClient';
+import { fetchMyVendorInfo } from '../services/teamService';
+import EmployeeManager from './EmployeeManager';
+import Calendar from './Calendar';
 import AdminSettings from './Settings';
 import RouteManager from './RouteManager';
 import FixedOffStatus from './FixedOffStatus';
 import BackupDemandAnalysis from './BackupDemandAnalysis';
 import AdminDataBackup from './AdminDataBackup';
 import ExcelScheduleSettings from './ExcelScheduleSettings';
+import AdminLayoutShell from './AdminLayoutShell';
+import AdminHomeOverview from './AdminHomeOverview';
+import DayOffRequestsCenter from './DayOffRequestsCenter';
+import ScheduleImportWizardModal from './ScheduleImportWizardModal';
 import { DataProvider, useAdminData } from './contexts/DataContext';
 
-// 👑 자식 컴포넌트들을 감싸는 메인 대시보드 껍데기 (✨ onBack 추가)
+/**
+ * Shiftee 스타일 네이비 사이드바·상단바 레이아웃을 적용한 관리자 홈페이지 메인 대시보드입니다.
+ */
 function AdminDashboard({ onBack }) {
-    const { profile } = useAuth();
-    const [currentView, setCurrentView] = useState('main');
+    const { user, profile } = useAuth();
+    const [currentView, setCurrentView] = useState('home');
+    const [scheduleSubMode, setScheduleSubMode] = useState('weekly');
+    const [focusedScheduleTeamId, setFocusedScheduleTeamId] = useState(null);
+    const [focusedScheduleWeekStart, setFocusedScheduleWeekStart] = useState(null);
+    const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+    const [vendorInfo, setVendorInfo] = useState(null);
+    const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
 
-    // Android 시스템 뒤로가기도 관리자 화면에서 한 단계씩 이동하게 합니다.
+    const {
+        employees,
+        memberSyncStatus,
+        regions,
+        teams,
+        routes,
+        scope,
+        syncStatus,
+        organizationId,
+        organizationRole,
+        sharedVersion,
+        hasLegacyLocalData,
+        initializeSharedState,
+        reloadSharedState
+    } = useAdminData();
+    const [sharedSetupBusy, setSharedSetupBusy] = useState(false);
+
+    // 회사(벤더) 이름 및 초대 코드 정보를 상단바·프로필에 표시하기 위해 조회합니다.
+    useEffect(() => {
+        let active = true;
+        if (!user?.id) {
+            setVendorInfo(null);
+            return undefined;
+        }
+        fetchMyVendorInfo(user.id)
+            .then((info) => {
+                if (active) setVendorInfo(info?.vendor || null);
+            })
+            .catch(() => {
+                if (active) setVendorInfo(null);
+            });
+        return () => {
+            active = false;
+        };
+    }, [user?.id, organizationId]);
+
+    // 전체 팀의 대기 중인 추가휴무 승인 요청 건수를 주기적으로 집계해 사이드바·상단 배지에 표시합니다.
+    const refreshPendingRequestBadge = useCallback(async () => {
+        if (scope !== 'shared' || !organizationId || teams.length === 0) {
+            setPendingRequestsCount(0);
+            return;
+        }
+        try {
+            const counts = await Promise.all(
+                teams.map(async (team) => {
+                    const { data, error } = await supabase.rpc(
+                        'list_pending_organization_extra_day_off_requests',
+                        { p_team_id: String(team.id) }
+                    );
+                    if (error || !Array.isArray(data)) return 0;
+                    return data.length;
+                })
+            );
+            setPendingRequestsCount(counts.reduce((sum, val) => sum + val, 0));
+        } catch (error) {
+            // 네트워크 일시 오류 시 이전 배지 값을 유지합니다.
+        }
+    }, [organizationId, scope, teams]);
+
+    useEffect(() => {
+        refreshPendingRequestBadge();
+        const timer = window.setInterval(refreshPendingRequestBadge, 30000);
+        return () => window.clearInterval(timer);
+    }, [refreshPendingRequestBadge]);
+
+    // Android 시스템 뒤로가기 시 오버레이 닫기 → 홈 복귀 → 앱 복귀 순서로 동작합니다.
     useEffect(() => {
         let active = true;
         let listenerHandle = null;
         CapacitorApp.addListener('backButton', () => {
-            // 설정 화면에서 편집창/팀 추가 입력창이 열려 있으면 먼저 그 창만 닫습니다.
             if (typeof window !== 'undefined' && window.__adminSettingsHasOverlay) {
                 window.dispatchEvent(new Event('admin-settings-back'));
                 return;
             }
-            if (currentView !== 'main') {
-                setCurrentView('main');
+            if (currentView !== 'home') {
+                setCurrentView('home');
             } else if (onBack) {
                 onBack();
             }
@@ -40,31 +118,56 @@ function AdminDashboard({ onBack }) {
             }
             listenerHandle = handle;
         }).catch(() => {
-            // 웹 브라우저 미리보기에는 네이티브 뒤로가기 이벤트가 없습니다.
+            // 웹 브라우저 환경에서는 네이티브 뒤로가기 이벤트가 없습니다.
         });
 
         return () => {
             active = false;
             if (listenerHandle) listenerHandle.remove();
         };
-    }, [currentView, onBack]); 
-    
-    // ✨ 통제소에서 필요한 데이터와 통계치를 한 줄로 가져옵니다!
-    const {
-        employees,
-        memberSyncStatus,
-        regions,
-        teams,
-        routes,
-        scope,
-        syncStatus,
-        organizationRole,
-        sharedVersion,
-        hasLegacyLocalData,
-        initializeSharedState,
-        reloadSharedState
-    } = useAdminData();
-    const [sharedSetupBusy, setSharedSetupBusy] = useState(false);
+    }, [currentView, onBack]);
+
+    const sidebarBadges = useMemo(() => {
+        const unassignedRoutes = routes.filter(
+            (route) => route.assigned_emp_id == null || route.assigned_emp_id === ''
+        ).length;
+        const assignedEmpIds = new Set(
+            routes
+                .filter((route) => route.assigned_emp_id != null && route.assigned_emp_id !== '')
+                .map((route) => String(route.assigned_emp_id))
+        );
+        const activeEmployees = employees.filter((emp) => emp.active !== false);
+        const unassignedBase = activeEmployees.filter(
+            (emp) => emp.type !== 'sub' && emp.employee_type !== 'substitute' && (!emp.team_id || !assignedEmpIds.has(String(emp.id)))
+        ).length;
+        const unpairedBiweekly = activeEmployees.filter(
+            (emp) => String(emp.pattern || emp.work_pattern || '').includes('격주') && !emp.biweeklyPairId
+        ).length;
+
+        return {
+            pendingRequests: pendingRequestsCount,
+            unassignedRoutes,
+            attentionEmployees: unassignedBase + unpairedBiweekly
+        };
+    }, [employees, pendingRequestsCount, routes]);
+
+    const handleNavigate = useCallback((nextView, subMode = null) => {
+        setCurrentView(nextView);
+        if (nextView === 'schedule' && subMode) {
+            setScheduleSubMode(subMode);
+        }
+    }, []);
+
+    const handleOpenTeamSchedule = useCallback((teamId, targetWeekStart = null) => {
+        setFocusedScheduleTeamId(teamId);
+        setFocusedScheduleWeekStart(targetWeekStart);
+        setScheduleSubMode('weekly');
+        setCurrentView('schedule');
+    }, []);
+
+    const handleOpenImportModal = useCallback(() => {
+        setIsImportModalOpen(true);
+    }, []);
 
     const handleInitializeSharedState = async (importLegacy) => {
         const message = importLegacy
@@ -87,6 +190,7 @@ function AdminDashboard({ onBack }) {
         try {
             setSharedSetupBusy(true);
             await reloadSharedState();
+            await refreshPendingRequestBadge();
         } catch (error) {
             window.alert(error?.message || '최신 회사 공용 데이터를 불러오지 못했습니다.');
         } finally {
@@ -94,11 +198,24 @@ function AdminDashboard({ onBack }) {
         }
     };
 
+    const handleTopBarQuickRefresh = async () => {
+        if (scope !== 'shared') return;
+        try {
+            setSharedSetupBusy(true);
+            await reloadSharedState();
+            await refreshPendingRequestBadge();
+        } catch (error) {
+            window.alert(error?.message || '최신 데이터를 새로고침하지 못했습니다.');
+        } finally {
+            setSharedSetupBusy(false);
+        }
+    };
+
     if (scope === 'resolving' || syncStatus === 'loading') {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-slate-50 px-6 text-center">
+            <div className="min-h-screen flex items-center justify-center bg-[#f4f6f9] px-6 text-center">
                 <div>
-                    <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" />
+                    <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-4 border-blue-200 border-t-[#1b4994]" />
                     <p className="text-sm font-bold text-slate-700">회사 관리자 권한과 공용 데이터를 확인하고 있습니다.</p>
                 </div>
             </div>
@@ -107,12 +224,16 @@ function AdminDashboard({ onBack }) {
 
     if (syncStatus === 'unauthorized') {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+            <div className="min-h-screen flex items-center justify-center bg-[#f4f6f9] p-6">
                 <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
                     <ShieldCheck className="mx-auto mb-3 text-slate-400" size={32} />
                     <h2 className="text-lg font-black text-slate-800">관리자 권한이 필요합니다.</h2>
                     <p className="mt-2 text-sm text-slate-500">현재 회사 관리자 계정으로 로그인한 뒤 이용해주세요.</p>
-                    <button onClick={onBack} className="mt-5 w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white">돌아가기</button>
+                    {onBack && (
+                        <button onClick={onBack} className="mt-5 w-full rounded-xl bg-[#0d2a5c] py-3 text-sm font-bold text-white">
+                            돌아가기
+                        </button>
+                    )}
                 </div>
             </div>
         );
@@ -121,16 +242,16 @@ function AdminDashboard({ onBack }) {
     if (syncStatus === 'awaiting_owner' || syncStatus === 'needs_migration') {
         const isOwner = organizationRole === 'owner';
         return (
-            <div className="min-h-screen bg-slate-50 px-4 py-8">
+            <div className="min-h-screen bg-[#f4f6f9] px-4 py-8">
                 <div className="mx-auto max-w-xl">
                     <div className="mb-5 flex items-center gap-3">
-                        <ShieldCheck className="text-indigo-600" size={28} />
+                        <ShieldCheck className="text-[#1b4994]" size={28} />
                         <div>
                             <h1 className="text-xl font-black text-slate-900">회사 공용 관리자 데이터</h1>
                             <p className="text-xs text-slate-500">회사 공용 설정을 연결하면 이후 접속 기기에서도 같은 데이터를 사용합니다.</p>
                         </div>
                     </div>
-                    <div className="rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm">
+                    <div className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
                         {isOwner ? (
                             <>
                                 <h2 className="text-base font-black text-slate-800">기존 관리자 설정을 이전할까요?</h2>
@@ -158,7 +279,7 @@ function AdminDashboard({ onBack }) {
                                     type="button"
                                     disabled={sharedSetupBusy || memberSyncStatus === 'loading'}
                                     onClick={() => handleInitializeSharedState(true)}
-                                    className="mt-5 w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white disabled:opacity-50"
+                                    className="mt-5 w-full rounded-xl bg-[#1b4994] py-3 text-sm font-bold text-white disabled:opacity-50"
                                 >
                                     {sharedSetupBusy ? '연결 중...' : memberSyncStatus === 'loading' ? '회사 직원 목록 확인 중...' : '현재 기기의 기존 설정 이전'}
                                 </button>
@@ -180,7 +301,11 @@ function AdminDashboard({ onBack }) {
                                 <p className="mt-2 text-sm leading-6 text-slate-600">
                                     회사 공용 설정이 아직 만들어지지 않았습니다. 기존 설정 이전 또는 빈 데이터 시작을 완료하면 이 화면에서 자동으로 연결됩니다.
                                 </p>
-                                <button onClick={onBack} className="mt-5 w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white">돌아가기</button>
+                                {onBack && (
+                                    <button onClick={onBack} className="mt-5 w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white">
+                                        돌아가기
+                                    </button>
+                                )}
                             </>
                         )}
                     </div>
@@ -191,7 +316,7 @@ function AdminDashboard({ onBack }) {
 
     if (syncStatus === 'conflict' || syncStatus === 'error') {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+            <div className="min-h-screen flex items-center justify-center bg-[#f4f6f9] p-6">
                 <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
                     <AlertCircle className="mx-auto mb-3 text-amber-500" size={32} />
                     <h2 className="text-lg font-black text-slate-800">
@@ -206,156 +331,126 @@ function AdminDashboard({ onBack }) {
                         type="button"
                         disabled={sharedSetupBusy}
                         onClick={handleReloadSharedState}
-                        className="mt-5 w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white disabled:opacity-50"
+                        className="mt-5 w-full rounded-xl bg-[#1b4994] py-3 text-sm font-bold text-white disabled:opacity-50"
                     >
                         {sharedSetupBusy ? '불러오는 중...' : '최신 공용 데이터 다시 불러오기'}
                     </button>
-                    <button onClick={onBack} className="mt-2 w-full rounded-xl border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700">돌아가기</button>
+                    {onBack && (
+                        <button onClick={onBack} className="mt-2 w-full rounded-xl border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700">
+                            돌아가기
+                        </button>
+                    )}
                 </div>
             </div>
         );
     }
 
-    // 🔀 화면 전환 라우팅
-    if (currentView === 'employee') return <EmployeeManager onBack={() => setCurrentView('main')} />;
-    if (currentView === 'route') return <RouteManager onBack={() => setCurrentView('main')} />;
-    if (currentView === 'schedule') return <Calendar onBack={() => setCurrentView('main')} />; 
-    if (currentView === 'settings') return <AdminSettings onBack={() => setCurrentView('main')} />;
-    if (currentView === 'fixedOff') return <FixedOffStatus onBack={() => setCurrentView('main')} />;
-    if (currentView === 'backupDemand') return <BackupDemandAnalysis onBack={() => setCurrentView('main')} />;
-    if (currentView === 'adminBackup') return <AdminDataBackup onBack={() => setCurrentView('main')} currentData={{ regions, teams, employees, routes }} onRestored={reloadSharedState} />;
-    if (currentView === 'excelSettings') return <ExcelScheduleSettings onBack={() => setCurrentView('main')} />;
-
     return (
-        <div className="admin-safe-top w-full h-full min-h-screen bg-gray-100 p-5 flex flex-col font-sans">
-            {scope === 'shared' && (
-                <div className="mb-3 flex items-center justify-between rounded-xl border border-emerald-100 bg-white px-3 py-2 text-xs">
-                    <span className="font-bold text-emerald-700">회사 공용 데이터 연결됨</span>
-                    <span className="text-slate-500">{syncStatus === 'saving' ? '저장 중...' : `버전 ${sharedVersion || 1}`}</span>
-                </div>
+        <AdminLayoutShell
+            currentView={currentView}
+            scheduleSubMode={scheduleSubMode}
+            onNavigate={handleNavigate}
+            onBack={onBack}
+            profile={profile}
+            user={user}
+            vendorInfo={vendorInfo}
+            scope={scope}
+            syncStatus={syncStatus}
+            sharedVersion={sharedVersion}
+            organizationRole={organizationRole}
+            onRefreshShared={handleTopBarQuickRefresh}
+            isRefreshing={sharedSetupBusy}
+            badges={sidebarBadges}
+        >
+            {currentView === 'home' && (
+                <AdminHomeOverview
+                    profile={profile}
+                    vendorInfo={vendorInfo}
+                    pendingRequestsCount={pendingRequestsCount}
+                    onNavigate={handleNavigate}
+                    onOpenTeamSchedule={handleOpenTeamSchedule}
+                    onOpenImportModal={handleOpenImportModal}
+                />
             )}
-            <div className="flex justify-between items-center mb-6 mt-4">
-                <div>
-                    <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-                        <ShieldCheck className="text-indigo-600" size={28}/> 
-                        관리자 센터
-                    </h1>
-                    <p className="text-sm text-gray-500 mt-1">
-                        환영합니다, <span className="font-bold text-indigo-600">{profile?.full_name || '관리자'}</span>님!
-                    </p>
-                </div>
-                {/* ✨ signOut 대신 onBack 연결 (팀 관리 화면으로 복귀) */}
-                <button onClick={onBack} className="p-2 bg-white rounded-full shadow-sm text-red-500 hover:bg-red-50">
-                    <LogOut size={20} />
-                </button>
-            </div>
 
-            <div className="grid grid-cols-2 gap-4 mb-8">
-                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
-                    <div className="flex items-center gap-2 text-gray-500 mb-2">
-                        <Users size={16} /> <span className="text-xs font-bold">등록된 팀원</span>
-                    </div>
-                    <div className="text-2xl font-black text-gray-800">{employees.length}<span className="text-sm font-medium text-gray-500 ml-1">명</span></div>
-                </div>
-                <div className="bg-white p-4 rounded-2xl shadow-sm border border-red-50">
-                    <div className="flex items-center gap-2 text-red-400 mb-2">
-                        <AlertCircle size={16} /> <span className="text-xs font-bold">이번달 인력부족</span>
-                    </div>
-                    <div className="text-2xl font-black text-red-500">0<span className="text-sm font-medium text-red-400 ml-1">건</span></div>
-                </div>
-            </div>
+            {currentView === 'schedule' && (
+                <Calendar
+                    embedded
+                    externalViewMode={scheduleSubMode}
+                    onExternalViewModeChange={setScheduleSubMode}
+                    initialTeamId={focusedScheduleTeamId}
+                    initialWeekStart={focusedScheduleWeekStart}
+                    onOpenImportModal={handleOpenImportModal}
+                    onPendingRequestsChanged={refreshPendingRequestBadge}
+                    onBack={() => setCurrentView('home')}
+                />
+            )}
 
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                <button onClick={() => setCurrentView('schedule')} className="h-full min-w-0 w-full p-3 sm:p-4 bg-indigo-600 text-white rounded-2xl shadow-md flex items-center justify-between hover:bg-indigo-700 transition-colors">
-                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                        <div className="shrink-0 p-2 sm:p-3 bg-white/20 rounded-xl"><CalendarIcon size={24} /></div>
-                        <div className="min-w-0 flex-1 text-left">
-                            <h2 className="break-words text-sm font-bold leading-tight sm:text-base lg:text-lg">근무표 관리</h2>
-                            <p className="mt-1 whitespace-nowrap text-[clamp(7px,2.2vw,10px)] leading-4 text-indigo-100 sm:text-xs">주간·월간 근무표 관리</p>
-                        </div>
-                    </div>
-                </button>
+            {currentView === 'requests' && (
+                <DayOffRequestsCenter
+                    onPendingCountChange={setPendingRequestsCount}
+                />
+            )}
 
-                <button onClick={() => setCurrentView('backupDemand')} className="h-full min-w-0 w-full p-3 sm:p-4 bg-white text-gray-800 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between hover:border-emerald-300 transition-colors">
-                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                        <div className="shrink-0 p-2 sm:p-3 bg-emerald-50 text-emerald-600 rounded-xl"><BarChart3 size={24} /></div>
-                        <div className="min-w-0 flex-1 text-left">
-                            <h2 className="break-words text-sm font-bold leading-tight sm:text-base lg:text-lg">백업 수요 분석</h2>
-                            <p className="mt-1 whitespace-nowrap text-[clamp(7px,2.2vw,10px)] leading-4 text-gray-500 sm:text-xs">부족량 계산</p>
-                        </div>
-                    </div>
-                </button>
+            {currentView === 'employee' && (
+                <EmployeeManager
+                    embedded
+                    onOpenImportModal={handleOpenImportModal}
+                    onBack={() => setCurrentView('home')}
+                />
+            )}
 
-                <button onClick={() => setCurrentView('route')} className="h-full min-w-0 w-full p-3 sm:p-4 bg-white text-gray-800 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between hover:border-blue-300 transition-colors">
-                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                        <div className="shrink-0 p-2 sm:p-3 bg-blue-50 text-blue-600 rounded-xl">
-                            <Map size={24} />
-                        </div>
-                        <div className="min-w-0 flex-1 text-left">
-                            <h2 className="break-words text-sm font-bold leading-tight sm:text-base lg:text-lg">노선 배치</h2>
-                            <p className="mt-1 whitespace-nowrap text-[clamp(7px,2.2vw,10px)] leading-4 text-gray-500 sm:text-xs">노선 관리</p>
-                        </div>
-                    </div>
-                </button>
+            {currentView === 'route' && (
+                <RouteManager embedded onBack={() => setCurrentView('home')} />
+            )}
 
-                <button onClick={() => setCurrentView('employee')} className="h-full min-w-0 w-full p-3 sm:p-4 bg-white text-gray-800 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between hover:border-indigo-300 transition-colors">
-                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                        <div className="shrink-0 p-2 sm:p-3 bg-indigo-50 text-indigo-600 rounded-xl"><Users size={24} /></div>
-                        <div className="min-w-0 flex-1 text-left">
-                            <h2 className="break-words text-sm font-bold leading-tight sm:text-base lg:text-lg">직원 관리</h2>
-                            <p className="mt-1 whitespace-nowrap text-[clamp(7px,2.2vw,10px)] leading-4 text-gray-500 sm:text-xs">직원 등록 및 수정</p>
+            {currentView === 'fixedOff' && (
+                <FixedOffStatus embedded onBack={() => setCurrentView('home')} />
+            )}
+
+            {currentView === 'backupDemand' && (
+                <BackupDemandAnalysis embedded onBack={() => setCurrentView('home')} />
+            )}
+
+            {currentView === 'settings' && (
+                <AdminSettings embedded onBack={() => setCurrentView('home')} />
+            )}
+
+            {currentView === 'excelSettings' && (
+                <ExcelScheduleSettings embedded onBack={() => setCurrentView('home')} />
+            )}
+
+            {currentView === 'adminBackup' && (
+                scope === 'shared' && organizationRole === 'owner' ? (
+                    <AdminDataBackup
+                        embedded
+                        onBack={() => setCurrentView('home')}
+                        currentData={{ regions, teams, employees, routes }}
+                        onRestored={reloadSharedState}
+                    />
+                ) : (
+                    <div className="mx-auto max-w-xl p-6">
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+                            <ShieldCheck className="mx-auto mb-3 text-slate-400" size={30} />
+                            <h2 className="text-base font-black text-slate-800">회사 대표 관리자 전용 기능입니다</h2>
+                            <p className="mt-2 text-xs leading-5 text-slate-500">
+                                공용 서버 데이터 백업 이력 조회 및 시점 복구는 회사 공용 서버에 연결된 대표 관리자(Owner) 계정에서 이용할 수 있습니다.
+                            </p>
                         </div>
                     </div>
-                </button>
+                )
+            )}
 
-                <button onClick={() => setCurrentView('fixedOff')} className="h-full min-w-0 w-full p-3 sm:p-4 bg-white text-gray-800 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between hover:border-emerald-300 transition-colors">
-                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                        <div className="shrink-0 p-2 sm:p-3 bg-emerald-50 text-emerald-600 rounded-xl"><CalendarDays size={24} /></div>
-                        <div className="min-w-0 flex-1 text-left">
-                            <h2 className="break-words text-sm font-bold leading-tight sm:text-base lg:text-lg">고정 휴무 현황</h2>
-                            <p className="mt-1 whitespace-nowrap text-[clamp(7px,2.2vw,10px)] leading-4 text-gray-500 sm:text-xs">요일별 휴무 확인</p>
-                        </div>
-                    </div>
-                </button>
-
-                {scope === 'shared' && organizationRole === 'owner' && (
-                    <button onClick={() => setCurrentView('adminBackup')} className="h-full min-w-0 w-full p-3 sm:p-4 bg-white text-gray-800 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between hover:border-emerald-300 transition-colors">
-                        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                            <div className="shrink-0 p-2 sm:p-3 bg-emerald-50 text-emerald-700 rounded-xl"><Database size={24} /></div>
-                            <div className="min-w-0 flex-1 text-left">
-                                <h2 className="break-words text-sm font-bold leading-tight sm:text-base lg:text-lg">데이터 백업·복구</h2>
-                                <p className="mt-1 whitespace-nowrap text-[clamp(7px,2.2vw,10px)] leading-4 text-gray-500 sm:text-xs">백업 이력 및 복원</p>
-                            </div>
-                        </div>
-                    </button>
-                )}
-
-                {scope === 'shared' && organizationRole === 'owner' && (
-                    <button onClick={() => setCurrentView('excelSettings')} className="h-full min-w-0 w-full p-3 sm:p-4 bg-white text-gray-800 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between hover:border-emerald-300 transition-colors">
-                        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                            <div className="shrink-0 p-2 sm:p-3 bg-emerald-50 text-emerald-700 rounded-xl"><FileSpreadsheet size={24} /></div>
-                            <div className="min-w-0 flex-1 text-left">
-                                <h2 className="break-words text-sm font-bold leading-tight sm:text-base lg:text-lg">엑셀 업로드 설정</h2>
-                                <p className="mt-1 whitespace-nowrap text-[clamp(7px,2.2vw,10px)] leading-4 text-gray-500 sm:text-xs">사업자번호·캠프명 설정</p>
-                            </div>
-                        </div>
-                    </button>
-                )}
-                <button onClick={() => setCurrentView('settings')} className="h-full min-w-0 w-full p-3 sm:p-4 bg-white text-gray-800 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between hover:border-indigo-300 transition-colors">
-                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                        <div className="shrink-0 p-2 sm:p-3 bg-gray-100 text-gray-600 rounded-xl"><Settings size={24} /></div>
-                        <div className="min-w-0 flex-1 text-left">
-                            <h2 className="break-words text-sm font-bold leading-tight sm:text-base lg:text-lg">팀 및 지역 설정</h2>
-                            <p className="mt-1 whitespace-nowrap text-[clamp(7px,2.2vw,10px)] leading-4 text-gray-500 sm:text-xs">조직 관리</p>
-                        </div>
-                    </div>
-                </button>
-            </div>
-        </div>
+            <ScheduleImportWizardModal
+                isOpen={isImportModalOpen}
+                onClose={() => setIsImportModalOpen(false)}
+                onNavigate={handleNavigate}
+                onJumpToImportedSchedule={handleOpenTeamSchedule}
+            />
+        </AdminLayoutShell>
     );
 }
 
-// ✨ 최상단 DataProvider로 감싸고 App.js에서 받은 onBack을 전달합니다.
 export default function Main({ onBack }) {
     return (
         <DataProvider>

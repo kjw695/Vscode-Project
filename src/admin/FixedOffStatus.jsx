@@ -45,7 +45,7 @@ function hasFixedOffOnDay(employee, dayIndex) {
     return getFixedDays(employee, 'common').includes(dayIndex);
 }
 
-export default function FixedOffStatus({ onBack }) {
+export default function FixedOffStatus({ onBack, embedded = false }) {
     const { employees = [], teams = [], routes = [] } = useAdminData();
     const [search, setSearch] = useState('');
     const [teamFilter, setTeamFilter] = useState('all');
@@ -83,28 +83,30 @@ export default function FixedOffStatus({ onBack }) {
     }, [fixedEmployees, search, teamFilter, selectedWeekday, teams, routes]);
 
     return (
-        <div className="admin-safe-top flex min-h-screen w-full flex-col bg-gray-50 font-sans text-slate-800">
-            <header className="admin-sticky-safe-header sticky top-0 z-20 flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-3 shadow-sm sm:px-4">
-                <button onClick={onBack} className="rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="관리자 센터로 돌아가기">
-                    <ArrowLeft size={22} />
-                </button>
+        <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
+            <header className={`${embedded ? 'w-full rounded-xl border' : 'admin-sticky-safe-header sticky top-0 z-20 border-b'} flex items-center gap-2 border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5`}>
+                {!embedded && (
+                    <button onClick={onBack} className="rounded-full p-2 text-gray-600 hover:bg-gray-100" aria-label="관리자 센터로 돌아가기">
+                        <ArrowLeft size={22} />
+                    </button>
+                )}
                 <div className="min-w-0 flex-1">
-                    <h1 className="truncate text-lg font-black sm:text-xl">고정 휴무 현황</h1>
-                    <p className="text-xs text-gray-500">요일을 누르면 해당 요일에 쉬는 직원만 볼 수 있습니다.</p>
+                    <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">고정 휴무 현황</h1>
+                    <p className="text-xs text-gray-500">요일 카드를 클릭하면 해당 요일에 고정 휴무가 설정된 직원만 필터링합니다.</p>
                 </div>
-                <CalendarDays className="shrink-0 text-emerald-600" size={23} />
+                <CalendarDays className="shrink-0 text-[#1b4994]" size={22} />
             </header>
 
-            <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-3 pb-8 sm:gap-5 sm:p-4">
-                <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+            <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-5xl p-3 pb-14 sm:gap-5 sm:p-4 sm:pb-14'}`}>
+                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <div className="min-w-0">
                             <h2 className="text-sm font-black">요일별 고정 휴무 인원</h2>
-                            <p className="mt-1 text-xs leading-5 text-slate-500">격주 직원은 두 주 중 해당 요일이 고정 휴무인 경우 한 명으로 집계합니다.</p>
+                            <p className="mt-0.5 text-xs leading-5 text-slate-500">격주 직원은 두 주 중 해당 요일이 고정 휴무인 경우 한 명으로 집계합니다.</p>
                         </div>
-                        <span className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-xs font-black text-emerald-700">{fixedEmployees.length}명</span>
+                        <span className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-700">{fixedEmployees.length}명</span>
                     </div>
-                    <div className="grid grid-cols-7 gap-1 sm:gap-2">
+                    <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">
                         {counts.map(({ day, index, count }) => {
                             const isSelected = selectedWeekday === index;
                             return (
@@ -113,98 +115,107 @@ export default function FixedOffStatus({ onBack }) {
                                     type="button"
                                     aria-pressed={isSelected}
                                     onClick={() => setSelectedWeekday((previous) => previous === index ? null : index)}
-                                    className={'min-w-0 rounded-lg border px-0.5 py-2 text-center transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-400 sm:rounded-xl sm:px-2 sm:py-3 ' + (
+                                    className={'min-w-0 rounded-xl border px-1 py-2.5 text-center transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-400 sm:px-2 sm:py-3.5 ' + (
                                         isSelected
                                             ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-400'
                                             : 'border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-emerald-50/60'
                                     )}
                                 >
                                     <span className={'block text-xs font-black sm:text-sm ' + (isSelected ? 'text-emerald-700' : 'text-slate-500')}>{day}</span>
-                                    <span className={'mt-1 block text-base font-black leading-5 sm:text-xl ' + (isSelected ? 'text-emerald-700' : 'text-slate-800')}>{count}</span>
-                                    <span className="block text-[9px] leading-3 text-slate-500 sm:text-[11px]">명</span>
+                                    <span className={'mt-1 block text-base font-black leading-5 sm:text-2xl ' + (isSelected ? 'text-emerald-700' : 'text-slate-800')}>{count}</span>
+                                    <span className="mt-0.5 block text-[10px] leading-3 text-slate-500 sm:text-xs">명</span>
                                 </button>
                             );
                         })}
                     </div>
-                    <p className="mt-2 text-[11px] text-slate-400">요일 카드를 다시 누르면 전체 직원 목록으로 돌아옵니다.</p>
+                    <p className="mt-2.5 text-[11px] text-slate-400">요일 카드를 다시 누르면 전체 직원 목록으로 돌아옵니다.</p>
                 </section>
 
-                <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-                    <div className="mb-3 flex items-center gap-2">
-                        <Users size={18} className="shrink-0 text-indigo-600" />
-                        <h2 className="text-sm font-black">
-                            {selectedWeekday === null ? '직원별 고정 휴무' : WEEKDAYS[selectedWeekday] + '요일 고정 휴무 직원'}
-                        </h2>
-                        <span className="ml-auto shrink-0 text-xs font-bold text-slate-500">{filtered.length}명</span>
-                        {selectedWeekday !== null && (
-                            <button
-                                type="button"
-                                onClick={() => setSelectedWeekday(null)}
-                                className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
-                            >
-                                <X size={12} /> 전체
-                            </button>
-                        )}
-                    </div>
-                    <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
-                        <Search size={16} className="shrink-0 text-slate-400" />
-                        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="직원·팀·노선 검색" className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-slate-400" />
-                    </label>
-                    <div className="mt-2 flex items-center gap-2 rounded-lg border border-slate-200 px-2 py-1.5">
-                        <Filter size={14} className="shrink-0 text-slate-400" />
-                        <RegionTeamDropdown
-                            teams={teams}
-                            value={teamFilter}
-                            onChange={setTeamFilter}
-                            allLabel="전체 팀"
-                            className="min-w-0 flex-1"
-                            buttonClassName="border-0 bg-transparent px-1 py-1.5 shadow-none focus:ring-0"
-                        />
+                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex items-center gap-2">
+                            <Users size={17} className="shrink-0 text-[#1b4994]" />
+                            <h2 className="text-sm font-black text-slate-900">
+                                {selectedWeekday === null ? '직원별 고정 휴무' : WEEKDAYS[selectedWeekday] + '요일 고정 휴무 직원'}
+                            </h2>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600">{filtered.length}명</span>
+                            {selectedWeekday !== null && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedWeekday(null)}
+                                    className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                                >
+                                    <X size={12} /> 전체
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+                            <label className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 focus-within:border-[#1b4994] focus-within:bg-white sm:max-w-sm">
+                                <Search size={15} className="shrink-0 text-slate-400" />
+                                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="직원·팀·노선 검색" className="w-full min-w-0 bg-transparent text-xs font-medium outline-none placeholder:text-slate-400 sm:text-sm" />
+                            </label>
+                            <div className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1 sm:w-56">
+                                <Filter size={14} className="shrink-0 text-slate-400" />
+                                <RegionTeamDropdown
+                                    teams={teams}
+                                    value={teamFilter}
+                                    onChange={setTeamFilter}
+                                    allLabel="전체 팀"
+                                    className="min-w-0 flex-1"
+                                    buttonClassName="border-0 bg-transparent px-1 py-1 shadow-none focus:ring-0"
+                                />
+                            </div>
+                        </div>
                     </div>
                 </section>
 
                 {filtered.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center">
                         <CalendarDays size={30} className="mx-auto text-slate-300" />
                         <p className="mt-3 text-sm font-bold text-slate-700">
                             {selectedWeekday === null ? '표시할 고정 휴무 직원이 없습니다.' : WEEKDAYS[selectedWeekday] + '요일에 고정 휴무가 설정된 직원이 없습니다.'}
                         </p>
                         <p className="mt-1 text-xs text-slate-500">직원관리에서 고정 휴무를 설정하면 여기에 표시됩니다.</p>
                     </div>
-                ) : filtered.map((employee) => {
-                    const isBiweekly = getPattern(employee).includes('격주');
-                    const commonDays = getFixedDays(employee, 'common');
-                    const shortDays = getFixedDays(employee, 'short');
-                    const longDays = getFixedDays(employee, 'long');
-                    return (
-                        <article key={employee.id} className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-                            <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                    <h3 className="truncate font-black text-slate-800">{employee.name || '이름 미등록'}</h3>
-                                    <p className="mt-1 truncate text-xs text-slate-500">{getTeamName(employee, teams)} · {getRoutes(employee, routes)}</p>
-                                    <p className="mt-1 text-[11px] font-bold text-indigo-600">{getPattern(employee)}</p>
-                                </div>
-                                <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-500">고정 휴무</span>
-                            </div>
-                            {isBiweekly ? (
-                                <div className="mt-3 grid grid-cols-2 gap-2">
-                                    <div className="rounded-xl bg-indigo-50 p-3">
-                                        <p className="text-xs font-black text-indigo-700">{getPattern(employee).replace('격주 ', '')}일 근무 주</p>
-                                        <p className="mt-2 text-sm font-bold text-slate-700">{shortDays.length ? shortDays.map((day) => WEEKDAYS[day]).join(' · ') + '요일' : '설정 없음'}</p>
+                ) : (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                        {filtered.map((employee) => {
+                            const isBiweekly = getPattern(employee).includes('격주');
+                            const commonDays = getFixedDays(employee, 'common');
+                            const shortDays = getFixedDays(employee, 'short');
+                            const longDays = getFixedDays(employee, 'long');
+                            return (
+                                <article key={employee.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <h3 className="truncate font-black text-slate-800">{employee.name || '이름 미등록'}</h3>
+                                            <p className="mt-1 truncate text-xs text-slate-500">{getTeamName(employee, teams)} · {getRoutes(employee, routes)}</p>
+                                            <p className="mt-1 text-[11px] font-bold text-[#1b4994]">{getPattern(employee)}</p>
+                                        </div>
+                                        <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-500">고정 휴무</span>
                                     </div>
-                                    <div className="rounded-xl bg-violet-50 p-3">
-                                        <p className="text-xs font-black text-violet-700">{Number((getPattern(employee).match(/[1-6]/) || [5])[0]) + 1}일 근무 주</p>
-                                        <p className="mt-2 text-sm font-bold text-slate-700">{longDays.length ? longDays.map((day) => WEEKDAYS[day]).join(' · ') + '요일' : '설정 없음'}</p>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="mt-3 flex flex-wrap gap-2">
-                                    {commonDays.length ? commonDays.map((day) => <span key={day} className={'rounded-full px-3 py-1.5 text-xs font-black ' + (selectedWeekday === day ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-50 text-indigo-700')}>{WEEKDAYS[day]}요일</span>) : <span className="text-xs text-slate-400">고정 요일 없음</span>}
-                                </div>
-                            )}
-                        </article>
-                    );
-                })}
+                                    {isBiweekly ? (
+                                        <div className="mt-3 grid grid-cols-2 gap-2">
+                                            <div className="rounded-xl bg-indigo-50 p-3">
+                                                <p className="text-xs font-black text-indigo-700">{getPattern(employee).replace('격주 ', '')}일 근무 주</p>
+                                                <p className="mt-2 text-sm font-bold text-slate-700">{shortDays.length ? shortDays.map((day) => WEEKDAYS[day]).join(' · ') + '요일' : '설정 없음'}</p>
+                                            </div>
+                                            <div className="rounded-xl bg-violet-50 p-3">
+                                                <p className="text-xs font-black text-violet-700">{Number((getPattern(employee).match(/[1-6]/) || [5])[0]) + 1}일 근무 주</p>
+                                                <p className="mt-2 text-sm font-bold text-slate-700">{longDays.length ? longDays.map((day) => WEEKDAYS[day]).join(' · ') + '요일' : '설정 없음'}</p>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="mt-3 flex flex-wrap gap-1.5">
+                                            {commonDays.length ? commonDays.map((day) => <span key={day} className={'rounded-full px-3 py-1 text-xs font-black ' + (selectedWeekday === day ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-50 text-[#1b4994]')}>{WEEKDAYS[day]}요일</span>) : <span className="text-xs text-slate-400">고정 요일 없음</span>}
+                                        </div>
+                                    )}
+                                </article>
+                            );
+                        })}
+                    </div>
+                )}
             </main>
         </div>
     );
