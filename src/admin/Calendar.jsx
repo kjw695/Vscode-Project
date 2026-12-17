@@ -1440,6 +1440,38 @@ export default function Calendar({
                 );
             }
             const isStandbyOff = employee.type === 'standby';
+            const isBaseDriver = !employee._isSupportMember && getEmployeeType(employee) === 'base';
+            const isCoveredByBackup = isBaseDriver && Array.isArray(info.record?.subs) &&
+                info.record.subs.some(function (subItem) {
+                    return String(subItem.targetBaseId || '') === String(employee.id) ||
+                        (subItem.targetBaseName && String(subItem.targetBaseName) === String(employee.name));
+                });
+            // 고정 기사가 휴무인데 대체할 백업 인원이 배정되지 않은 날짜를 빨간색으로 강조 표시합니다.
+            const isUncoveredBaseOff = isBaseDriver && !isCoveredByBackup;
+
+            if (isUncoveredBaseOff) {
+                return (
+                    <button
+                        type="button"
+                        onClick={function () { handleToggleOff(employee, date); }}
+                        title="백업 미배정: 이 날 담당 노선에 배정 가능한 백업이 없습니다. (누르면 근무로 변경)"
+                        className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border-2 border-rose-400 bg-rose-50 px-1.5 py-1 text-left ring-1 ring-rose-200 transition hover:bg-rose-100 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                    >
+                        <span className="flex w-full items-center justify-center gap-1 text-[9px] font-black text-rose-700 md:justify-between md:text-xs">
+                            <span>휴무</span>
+                            <span className="hidden rounded bg-rose-600 px-1 py-0.5 text-[9px] font-black leading-none text-white md:inline">
+                                확인
+                            </span>
+                        </span>
+                        {isDetailed && (
+                            <span className="hidden w-full truncate text-[10px] font-bold text-rose-600 md:block">
+                                백업 미배정
+                            </span>
+                        )}
+                    </button>
+                );
+            }
+
             return (
                 <button
                     type="button"
