@@ -306,7 +306,6 @@ export default function Calendar({
     const [view, setView] = useState(externalViewMode === 'monthly' ? 'monthly' : 'weekly');
     const [search, setSearch] = useState('');
     const [employeeTypeFilter, setEmployeeTypeFilter] = useState('all');
-    const [sortOrder, setSortOrder] = useState('route');
     const [cellDisplayMode, setCellDisplayMode] = useState('detailed');
     const [isDayOffManageOpen, setIsDayOffManageOpen] = useState(false);
     const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
@@ -779,7 +778,7 @@ export default function Calendar({
             return true;
         });
 
-        // 예비 인원은 어떤 정렬 기준에서도 항상 맨 뒤에 배치합니다.
+        // 고정 기사(노선순) → 백업·겸직(이름순) → 예비 인원(항상 맨 뒤, 이름순)으로 고정 정렬합니다.
         const getGroupRank = function (emp) {
             const empType = getEmployeeType(emp);
             if (empType === 'standby') return 2;
@@ -787,48 +786,23 @@ export default function Calendar({
             return 0;
         };
 
-        if (sortOrder === 'name') {
-            return filtered.slice().sort(function (a, b) {
-                const standbyA = getEmployeeType(a) === 'standby' ? 1 : 0;
-                const standbyB = getEmployeeType(b) === 'standby' ? 1 : 0;
-                if (standbyA !== standbyB) return standbyA - standbyB;
-                return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
-            });
-        }
-        if (sortOrder === 'route') {
-            return filtered.slice().sort(function (a, b) {
-                const rankA = getGroupRank(a);
-                const rankB = getGroupRank(b);
-                // 고정 기사(0) → 백업·겸직(1) → 예비 인원(2) 순으로 배치합니다.
-                if (rankA !== rankB) return rankA - rankB;
-                if (rankA === 0) {
-                    const routeA = getEmployeeRouteList(a, routes)[0] || '';
-                    const routeB = getEmployeeRouteList(b, routes)[0] || '';
-                    if (routeA && !routeB) return -1;
-                    if (!routeA && routeB) return 1;
-                    if (routeA && routeB) {
-                        const routeDiff = routeA.localeCompare(routeB, 'ko', { numeric: true });
-                        if (routeDiff !== 0) return routeDiff;
-                    }
-                }
-                // 백업·겸직 및 예비 인원(또는 노선 동일 시)은 이름순으로 정렬합니다.
-                return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
-            });
-        }
-        if (sortOrder === 'type') {
-            return filtered.slice().sort(function (a, b) {
-                const rankA = getGroupRank(a);
-                const rankB = getGroupRank(b);
-                if (rankA !== rankB) return rankA - rankB;
-                return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
-            });
-        }
         return filtered.slice().sort(function (a, b) {
-            const standbyA = getEmployeeType(a) === 'standby' ? 1 : 0;
-            const standbyB = getEmployeeType(b) === 'standby' ? 1 : 0;
-            return standbyA - standbyB;
+            const rankA = getGroupRank(a);
+            const rankB = getGroupRank(b);
+            if (rankA !== rankB) return rankA - rankB;
+            if (rankA === 0) {
+                const routeA = getEmployeeRouteList(a, routes)[0] || '';
+                const routeB = getEmployeeRouteList(b, routes)[0] || '';
+                if (routeA && !routeB) return -1;
+                if (!routeA && routeB) return 1;
+                if (routeA && routeB) {
+                    const routeDiff = routeA.localeCompare(routeB, 'ko', { numeric: true });
+                    if (routeDiff !== 0) return routeDiff;
+                }
+            }
+            return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
         });
-    }, [activeTeamEmployees, search, routes, employeeTypeFilter, sortOrder, isScheduleGenerated, weekDates, generatedSchedule, year, month]);
+    }, [activeTeamEmployees, search, routes, employeeTypeFilter, isScheduleGenerated, weekDates, generatedSchedule, year, month]);
 
     const handleJumpToToday = function () {
         const today = new Date();
@@ -2175,18 +2149,6 @@ export default function Calendar({
                                     <option value="base">직무 · 고정 기사</option>
                                     <option value="sub">직무 · 백업 기사</option>
                                     <option value="standby">직무 · 예비 인원</option>
-                                </select>
-
-                                <select
-                                    value={sortOrder}
-                                    onChange={function (event) { setSortOrder(event.target.value); }}
-                                    aria-label="직원 정렬 기준"
-                                    className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-7 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]"
-                                >
-                                    <option value="route">정렬 · 노선순 (기본)</option>
-                                    <option value="name">정렬 · 이름순</option>
-                                    <option value="type">정렬 · 고정→백업→예비</option>
-                                    <option value="default">정렬 · 등록순</option>
                                 </select>
 
                                 <select
