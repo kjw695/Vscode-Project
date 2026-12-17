@@ -1816,11 +1816,11 @@ export default function Calendar({
                 <button
                     type="button"
                     onClick={function () { handleToggleOff(employee, date); }}
-                    title="누르면 휴무 지정"
+                    title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + ' · 누르면 휴무 지정'}
                     className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-[#ea580c] px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
                 >
                     <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
-                        {targetBase}
+                        {isDetailed ? targetBase : (combinedRouteText || targetBase)}
                     </span>
                     {isDetailed && (
                         <span className="hidden w-full truncate text-[10px] font-medium text-orange-100 md:block">
@@ -1835,24 +1835,31 @@ export default function Calendar({
         const isSupportOrReserve = isBackupStandby || employee.type === 'standby' || Boolean(employee._isSupportMember);
         if (isSupportOrReserve && extraRouteNames.length > 0) {
             const targetNames = Array.from(new Set(extraAssigned.map(function (item) { return item.targetBaseName; }).filter(Boolean)));
+            const extraRoutesLabel = extraRouteNames.join(', ');
             return (
                 <button
                     type="button"
                     onClick={function () { handleToggleOff(employee, date); }}
-                    title={'노선 지원 배정: ' + extraRouteNames.join(', ') + ' (누르면 휴무 지정)'}
+                    title={'노선 지원 배정: ' + extraRoutesLabel + ' (누르면 휴무 지정)'}
                     className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-[#ea580c] px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
                 >
                     <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
-                        {targetNames.length > 0 ? targetNames.join(', ') : '노선 지원'}
+                        {isDetailed ? (targetNames.length > 0 ? targetNames.join(', ') : '노선 지원') : extraRoutesLabel}
                     </span>
                     {isDetailed && (
                         <span className="hidden w-full truncate text-[10px] font-medium text-orange-100 md:block">
-                            지원 · {extraRouteNames.join(', ')}
+                            지원 · {extraRoutesLabel}
                         </span>
                     )}
                 </button>
             );
         }
+
+        const compactWorkLabel = isBackupStandby
+            ? '대기/근무'
+            : (routeLabel && routeLabel !== '미지정'
+                ? (extraRouteNames.length > 0 ? routeLabel + ' +' + extraRouteNames.join(',') : routeLabel)
+                : '근무');
 
         return (
             <button
@@ -1866,14 +1873,14 @@ export default function Calendar({
                 )}
             >
                 <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
-                    {isBackupStandby ? '대기/근무' : '근무'}
+                    {isDetailed ? (isBackupStandby ? '대기/근무' : '근무') : compactWorkLabel}
                 </span>
                 {isDetailed && (
                     <span className="hidden w-full truncate text-[10px] font-medium text-white/85 md:block">
                         {routeLabel}
                     </span>
                 )}
-                {extraRouteNames.length > 0 && (
+                {isDetailed && extraRouteNames.length > 0 && (
                     <span className="mt-0.5 hidden max-w-full truncate rounded bg-amber-300/95 px-1.5 py-0.5 text-[9px] font-black leading-tight text-slate-900 md:inline-block">
                         + {extraRouteNames.join(', ')} 지원
                     </span>
