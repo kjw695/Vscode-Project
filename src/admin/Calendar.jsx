@@ -1812,19 +1812,24 @@ export default function Calendar({
             const targetBase = (info.assignment && info.assignment.targetBaseName) || '백업';
             const targetRoute = (info.assignment && info.assignment.routeName) || '';
             const combinedRouteText = [targetRoute].concat(extraRouteNames).filter(Boolean).join(', ');
+            const hasExtraSupport = extraRouteNames.length > 0;
             return (
                 <button
                     type="button"
                     onClick={function () { handleToggleOff(employee, date); }}
                     title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + ' · 누르면 휴무 지정'}
-                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-[#ea580c] px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                    className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5 ' + (
+                        hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
+                    )}
                 >
                     <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
                         {isDetailed ? targetBase : (combinedRouteText || targetBase)}
                     </span>
                     {isDetailed && (
-                        <span className="hidden w-full truncate text-[10px] font-medium text-orange-100 md:block">
-                            {combinedRouteText ? '백업 · ' + combinedRouteText : '백업 배정'}
+                        <span className={'hidden w-full truncate text-[10px] font-medium md:block ' + (
+                            hasExtraSupport ? 'text-emerald-100' : 'text-orange-100'
+                        )}>
+                            {combinedRouteText ? (hasExtraSupport ? '추가지원 · ' : '백업 · ') + combinedRouteText : '백업 배정'}
                         </span>
                     )}
                 </button>
@@ -1840,48 +1845,51 @@ export default function Calendar({
                 <button
                     type="button"
                     onClick={function () { handleToggleOff(employee, date); }}
-                    title={'노선 지원 배정: ' + extraRoutesLabel + ' (누르면 휴무 지정)'}
-                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-[#ea580c] px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                    title={'빈 노선 추가 지원: ' + extraRoutesLabel + ' (누르면 휴무 지정)'}
+                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
                 >
                     <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
-                        {isDetailed ? (targetNames.length > 0 ? targetNames.join(', ') : '노선 지원') : extraRoutesLabel}
+                        {isDetailed ? (targetNames.length > 0 ? targetNames.join(', ') : '추가 지원') : extraRoutesLabel}
                     </span>
                     {isDetailed && (
-                        <span className="hidden w-full truncate text-[10px] font-medium text-orange-100 md:block">
-                            지원 · {extraRoutesLabel}
+                        <span className="hidden w-full truncate text-[10px] font-medium text-emerald-100 md:block">
+                            추가지원 · {extraRoutesLabel}
                         </span>
                     )}
                 </button>
             );
         }
 
+        const hasExtraSupport = extraRouteNames.length > 0;
         const compactWorkLabel = isBackupStandby
             ? '대기/근무'
             : (routeLabel && routeLabel !== '미지정'
-                ? (extraRouteNames.length > 0 ? routeLabel + ' +' + extraRouteNames.join(',') : routeLabel)
+                ? (hasExtraSupport ? routeLabel + ' +' + extraRouteNames.join(',') : routeLabel)
                 : '근무');
 
         return (
             <button
                 type="button"
                 onClick={function () { handleToggleOff(employee, date); }}
-                title={extraRouteNames.length > 0
+                title={hasExtraSupport
                     ? ('기본 노선(' + routeLabel + ') + 추가 지원(' + extraRouteNames.join(', ') + ') · 누르면 휴무 지정')
                     : '누르면 휴무 지정'}
                 className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5 ' + (
-                    isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]'
+                    hasExtraSupport
+                        ? 'bg-emerald-600'
+                        : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
             >
                 <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
-                    {isDetailed ? (isBackupStandby ? '대기/근무' : '근무') : compactWorkLabel}
+                    {isDetailed ? (hasExtraSupport ? '근무 · 지원' : (isBackupStandby ? '대기/근무' : '근무')) : compactWorkLabel}
                 </span>
                 {isDetailed && (
-                    <span className="hidden w-full truncate text-[10px] font-medium text-white/85 md:block">
+                    <span className="hidden w-full truncate text-[10px] font-medium text-white/90 md:block">
                         {routeLabel}
                     </span>
                 )}
-                {isDetailed && extraRouteNames.length > 0 && (
-                    <span className="mt-0.5 hidden max-w-full truncate rounded bg-amber-300/95 px-1.5 py-0.5 text-[9px] font-black leading-tight text-slate-900 md:inline-block">
+                {isDetailed && hasExtraSupport && (
+                    <span className="mt-0.5 hidden max-w-full truncate rounded bg-white/95 px-1.5 py-0.5 text-[9px] font-black leading-tight text-emerald-800 md:inline-block">
                         + {extraRouteNames.join(', ')} 지원
                     </span>
                 )}
