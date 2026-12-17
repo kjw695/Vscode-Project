@@ -28,17 +28,23 @@ import {
     splitCommaTokens
 } from './utils/weeklyScheduleImport';
 
-const PATTERN_OPTIONS = [
-    '주 6일',
-    '주 5일',
-    '주 4일',
-    '주 3일',
-    '주 2일',
-    '주 1일',
-    '격주 5일',
-    '격주 4일',
-    '격주 3일'
-];
+const WORK_DAY_OPTIONS = [6, 5, 4, 3, 2, 1];
+
+/**
+ * 근무 패턴 문자열('주 5일', '격주 5일' 등)에서 기본 일수(1~6)와 격주 여부를 파싱합니다.
+ */
+function parsePatternMeta(patternStr) {
+    const raw = String(patternStr || '주 5일');
+    const isBiweekly = raw.includes('격주');
+    const match = raw.match(/[1-6]/);
+    const days = match ? Number(match[0]) : 5;
+    return { days, isBiweekly };
+}
+
+function buildPatternString(days, isBiweekly) {
+    const safeDays = Math.max(1, Math.min(6, Number(days) || 5));
+    return isBiweekly ? `격주 ${safeDays}일` : `주 ${safeDays}일`;
+}
 
 function formatBizNumberDisplay(digits) {
     const clean = String(digits || '').replace(/[^0-9]/g, '');
@@ -753,7 +759,7 @@ export default function ScheduleImportWizardModal({
                                                 <th className="w-40 px-3 py-2.5">직원 표시 이름</th>
                                                 <th className="w-28 px-3 py-2.5">직군 구분</th>
                                                 <th className="px-3 py-2.5">담당 노선 (자동 추론)</th>
-                                                <th className="w-32 px-3 py-2.5">근무 패턴</th>
+                                                <th className="w-44 px-3 py-2.5">근무 패턴</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100">
@@ -792,11 +798,16 @@ export default function ScheduleImportWizardModal({
                                                                 {emp.noteBadge}
                                                             </p>
                                                         )}
-                                                        {/* 타 캠프 겸직(지원) 중복 선택 및 자동 배차 포함 여부 */}
-                                                        {plan.teams.length > 1 && (
+                                                        {/* 실제 파일에서 타 캠프 지원이 감지된 해당 인원에게만 겸직 체크 UI를 표시합니다 */}
+                                                        {plan.teams.length > 1 && ((emp.detectedSupportCampKeys || []).length > 0 || (emp.supportCampKeys || []).length > 0) && (
                                                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                                                                 {plan.teams
-                                                                    .filter((t) => t.campKey !== emp.campKey)
+                                                                    .filter((t) =>
+                                                                        t.campKey !== emp.campKey && (
+                                                                            (emp.detectedSupportCampKeys || []).includes(t.campKey) ||
+                                                                            (emp.supportCampKeys || []).includes(t.campKey)
+                                                                        )
+                                                                    )
                                                                     .map((otherTeam) => {
                                                                         const isChecked = (emp.supportCampKeys || []).includes(otherTeam.campKey);
                                                                         return (
@@ -889,18 +900,49 @@ export default function ScheduleImportWizardModal({
                                                         )}
                                                     </td>
                                                     <td className="px-3 py-2.5">
-                                                        <select
-                                                            value={emp.pattern}
-                                                            onChange={(e) => updateEmployeePlan(emp.key, { pattern: e.target.value })}
-                                                            className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 outline-none"
-                                                        >
-                                                            {PATTERN_OPTIONS.map((opt) => (
-                                                                <option key={opt} value={opt}>{opt}</option>
-                                                            ))}
-                                                        </select>
-                                                        <p className="mt-0.5 text-[10px] text-slate-400">
-                                                            출근 {emp.workingDays}일 · 휴무 {emp.offDays}일
-                                                        </p>
+                                                        {(() => {
+                                                            const { days, isBiweekly } = parsePatternMeta(emp.pattern);
+                                                            return (
+                                                                <>
+                                                                    <div className="flex items-center gap-1">
+                                                                        <select
+                                                                            value={days}
+                                                                            onChange={(e) => updateEmployeePlan(emp.key, {
+                                                                                pattern: buildPatternString(Number(e.target.value), isBiweekly)
+                                                                            })}
+                                                                            aria-label={`${emp.loginId} 근무 일수`}
+                                                                            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]"
+                                                                        >
+                                                                            {WORK_DAY_OPTIONS.map((d) => (
+                                                                                <option key={d} value={d}>
+                                                                                    {isBiweekly ? `격주 ${(d + 0.5).toFixed(1)}일` : `주 ${d}일`}
+                                                                                </option>
+                                                                            ))}
+                                                                        </select>
+                                                                        <button
+                                                                            type="button"
+                                                                            aria-pressed={isBiweekly}
+                                                                            onClick={() => updateEmployeePlan(emp.key, {
+                                                                                pattern: buildPatternString(days, !isBiweekly)
+                                                                            })}
+                                                                            title="격주 근무 적용/해제 (예: 5일 → 5.5일)"
+                                                                            className={`shrink-0 rounded-lg border px-2 py-1.5 text-[11px] font-extrabold transition ${
+                                                                                isBiweekly
+                                                                                    ? 'border-[#1b4994] bg-[#1b4994] text-white shadow-sm'
+                                                                                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-300 hover:text-[#1b4994]'
+                                                                            }`}
+                                                                        >
+                                                                            격주
+                                                                        </button>
+                                                                    </div>
+                                                                    <p className="mt-0.5 text-[10px] text-slate-400">
+                                                                        {isBiweekly
+                                                                            ? `평균 ${(days + 0.5).toFixed(1)}일 (${days}/${Math.min(7, days + 1)}일 교대)`
+                                                                            : `출근 ${emp.workingDays}일 · 휴무 ${emp.offDays}일`}
+                                                                    </p>
+                                                                </>
+                                                            );
+                                                        })()}
                                                     </td>
                                                 </tr>
                                             ))}

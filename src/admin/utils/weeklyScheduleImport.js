@@ -964,6 +964,7 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
                 offDays: driverStat.offDays,
                 pattern: matchedExistingEmp?.pattern || inferWeeklyPatternLabel(driverStat.workingDays, totalObservedCampDays),
                 excelRotations: fallbackRotations,
+                detectedSupportCampKeys,
                 supportCampKeys: detectedSupportCampKeys,
                 includeSupportInAutoSchedule: Boolean(matchedExistingEmp?.includeSupportInAutoSchedule),
                 existingEmployeeId: matchedExistingEmp ? matchedExistingEmp.id : null,
