@@ -1261,6 +1261,17 @@ export default function Calendar({
             substituteWorkHistory: substituteWorkHistory || []
         });
         const updatedRecord = rebalanced.record;
+        // 겸직 지원자는 대타할 휴무 고정기사가 없는 날에 '대기/근무' 상태로 투입되지 않도록 차단합니다.
+        if (employee._isSupportMember && wasOff) {
+            const assignedAsBackup = Array.isArray(updatedRecord.subs) &&
+                updatedRecord.subs.some(function (subItem) {
+                    return String(subItem.subId) === String(employee.id);
+                });
+            if (!assignedAsBackup) {
+                window.alert('이 날짜에는 대타 배정이 필요한 휴무 고정기사가 없어 겸직 지원자를 투입할 수 없습니다.');
+                return;
+            }
+        }
         const nextSchedule = { ...generatedSchedule, [dateKey]: updatedRecord };
         setWarningsAcknowledged(false);
         setGeneratedSchedule(nextSchedule);
