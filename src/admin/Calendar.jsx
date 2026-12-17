@@ -831,14 +831,7 @@ export default function Calendar({
                     );
                     if (hasSavedSupSchedule) return;
 
-                    const explicitDays = Number(employee.supportTeamWorkDays && employee.supportTeamWorkDays[supIdStr]);
-                    if (explicitDays > 0) {
-                        totalReserved += explicitDays;
-                        return;
-                    }
-
-                    // 별도 일수가 지정되지 않았더라도 겸직 팀 자동배차 포함이 켜져 있으면,
-                    // 해당 겸직 팀의 고정기사 주간 휴무일(부족분)을 자동 추정하여 사전 예약합니다.
+                    // 별도 고정 일수 없이 겸직 팀의 현재 고정기사 휴무 수요(부족분)를 실시간 자동 계산하여 사전 차감합니다.
                     if (employee.includeSupportInAutoSchedule) {
                         const supBaseEmps = employees.filter(function (e) {
                             return e.active !== false && String(e.team_id) === supIdStr && getEmployeeType(e) === 'base';

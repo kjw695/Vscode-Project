@@ -1133,18 +1133,13 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
                 ? 'standby'
                 : 'base';
 
-        // 겸직/지원 캠프 키 목록을 실제 팀 ID 배열과 캠프별 주간 지원 일수 맵으로 변환합니다.
+        // 겸직/지원 캠프 키 목록을 실제 팀 ID 배열로 변환합니다. (지원 일수는 실시간 자동 계산 사용)
         const resolvedSupportTeamIds = [];
-        const resolvedSupportTeamWorkDays = {};
         (Array.isArray(empPlan.supportCampKeys) ? empPlan.supportCampKeys : []).forEach((supCampKey) => {
             const supTeamId = resolvedTeamIdByCampKey.get(supCampKey);
             if (supTeamId === undefined || String(supTeamId) === String(targetTeamId)) return;
             if (!resolvedSupportTeamIds.some((id) => String(id) === String(supTeamId))) {
                 resolvedSupportTeamIds.push(supTeamId);
-            }
-            const daysVal = Number(empPlan.supportCampWorkDays?.[supCampKey] || 0);
-            if (daysVal > 0) {
-                resolvedSupportTeamWorkDays[String(supTeamId)] = daysVal;
             }
         });
 
@@ -1170,10 +1165,6 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
                 type: normalizedType,
                 team_id: targetTeamId,
                 supportTeamIds: mergedSupportTeamIds,
-                supportTeamWorkDays: {
-                    ...(prevEmp.supportTeamWorkDays || {}),
-                    ...resolvedSupportTeamWorkDays
-                },
                 includeSupportInAutoSchedule: Boolean(empPlan.includeSupportInAutoSchedule),
                 pattern: empPlan.pattern || prevEmp.pattern || '주 5일',
                 target: normalizedType === 'sub' ? (prevEmp.target || '전지역 백업') : '',
@@ -1197,7 +1188,6 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
                 type: normalizedType,
                 team_id: targetTeamId,
                 supportTeamIds: resolvedSupportTeamIds,
-                supportTeamWorkDays: resolvedSupportTeamWorkDays,
                 includeSupportInAutoSchedule: Boolean(empPlan.includeSupportInAutoSchedule),
                 pattern: empPlan.pattern || '주 5일',
                 target: normalizedType === 'sub' ? '전지역 백업' : '',

@@ -86,7 +86,6 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
     const [editType, setEditType] = useState('base');
     const [editTeamId, setEditTeamId] = useState(teams[0]?.id || '');
     const [editSupportTeamIds, setEditSupportTeamIds] = useState([]);
-    const [editSupportTeamWorkDays, setEditSupportTeamWorkDays] = useState({});
     const [editIncludeSupportInAutoSchedule, setEditIncludeSupportInAutoSchedule] = useState(false);
     const [editRouteIds, setEditRouteIds] = useState([]);
     const [isRouteListOpen, setIsRouteListOpen] = useState(false);
@@ -190,11 +189,6 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                 ? safeEmployee.supportTeamIds.map(String).filter((id) => id !== String(initialTeamId))
                 : []
         );
-        setEditSupportTeamWorkDays(
-            safeEmployee.supportTeamWorkDays && typeof safeEmployee.supportTeamWorkDays === 'object'
-                ? { ...safeEmployee.supportTeamWorkDays }
-                : {}
-        );
         setEditIncludeSupportInAutoSchedule(Boolean(safeEmployee.includeSupportInAutoSchedule));
         const initialRotations = getExcelRotationOptions(teams.find((team) => String(team.id) === String(initialTeamId)));
         setExcelRotations(initialRotations.filter((rotation) => Array.isArray(safeEmployee.excelRotations) && safeEmployee.excelRotations.includes(rotation)));
@@ -248,7 +242,6 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
         setFixedOffWeekdaysShortWeek([]);
         setFixedOffWeekdaysLongWeek([]);
         setEditSupportTeamIds([]);
-        setEditSupportTeamWorkDays({});
         setEditIncludeSupportInAutoSchedule(false);
         setEditType(defaultType);
         setEditTeamId(teams[0]?.id || '');
@@ -306,11 +299,7 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                     const matchedTeam = teams.find((team) => String(team.id) === String(id));
                     return matchedTeam ? matchedTeam.id : id;
                 }),
-            supportTeamWorkDays: Object.fromEntries(
-                editSupportTeamIds
-                    .filter((id) => String(id) !== String(newTeamId) && Number(editSupportTeamWorkDays[String(id)]) > 0)
-                    .map((id) => [String(id), Number(editSupportTeamWorkDays[String(id)])])
-            ),
+            supportTeamWorkDays: null,
             includeSupportInAutoSchedule: editSupportTeamIds.filter((id) => String(id) !== String(newTeamId)).length > 0
                 ? Boolean(editIncludeSupportInAutoSchedule)
                 : false,
@@ -794,44 +783,26 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                                 const teamIdStr = String(team.id);
                                                 const checked = editSupportTeamIds.includes(teamIdStr);
                                                 return (
-                                                    <div
+                                                    <label
                                                         key={team.id}
-                                                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                                                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                                                             checked
                                                                 ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
                                                                 : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                                                         }`}
                                                     >
-                                                        <label className="inline-flex cursor-pointer items-center gap-1.5">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={checked}
-                                                                onChange={() => setEditSupportTeamIds((prev) =>
-                                                                    checked
-                                                                        ? prev.filter((id) => id !== teamIdStr)
-                                                                        : [...prev, teamIdStr]
-                                                                )}
-                                                                className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
-                                                            />
-                                                            <span>{getTeamLabel(team)}</span>
-                                                        </label>
-                                                        {checked && (
-                                                            <select
-                                                                value={editSupportTeamWorkDays[teamIdStr] || ''}
-                                                                onChange={(e) => setEditSupportTeamWorkDays((prev) => ({
-                                                                    ...prev,
-                                                                    [teamIdStr]: e.target.value ? Number(e.target.value) : 0
-                                                                }))}
-                                                                aria-label={`${getTeamLabel(team)} 주간 지원 일수`}
-                                                                className="ml-1 rounded border border-indigo-200 bg-white px-1.5 py-0.5 text-[11px] font-extrabold text-indigo-800 outline-none"
-                                                            >
-                                                                <option value="">자동</option>
-                                                                {[1, 2, 3, 4, 5].map((d) => (
-                                                                    <option key={d} value={d}>주 {d}일 지원</option>
-                                                                ))}
-                                                            </select>
-                                                        )}
-                                                    </div>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={checked}
+                                                            onChange={() => setEditSupportTeamIds((prev) =>
+                                                                checked
+                                                                    ? prev.filter((id) => id !== teamIdStr)
+                                                                    : [...prev, teamIdStr]
+                                                            )}
+                                                            className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                                                        />
+                                                        <span>{getTeamLabel(team)}</span>
+                                                    </label>
                                                 );
                                             })}
                                     </div>
