@@ -76,18 +76,61 @@ export default function UncoveredRouteAssignModal({
         setActiveGroup('working');
     }, [dayRecord, isOpen, targetBaseEmployee, targetRouteNames]);
 
-    // 직원별 담당 노선 라벨 계산
-    const getEmpRouteLabel = (emp) => {
-        if (emp._isSupportMember) return '겸직 지원';
-        if (emp.type === 'standby') return '예비 인원';
-        const owned = (allTeamRoutes || [])
-            .filter((r) => String(r.assigned_emp_id) === String(emp.id))
-            .map((r) => r.name);
-        if (owned.length > 0) return owned.join(', ');
-        return emp.type === 'sub' ? '백업 기사' : '미지정';
+    // 직원별 당일 실제 운행 노선(백업 대타·추가 지원 포함)과 정렬 키를 계산합니다.
+    const getEmpRouteInfo = (emp, isOffToday) => {
+        const subRoutes = (Array.isArray(dayRecord?.subs) ? dayRecord.subs : [])
+            .filter((sub) => String(sub.subId) === String(emp.id))
+            .flatMap((sub) => String(sub.routeName || '').split(','))
+            .map((rt) => rt.trim())
+            .filter(Boolean);
+
+        const extraRoutes = (Array.isArray(dayRecord?.extraRouteAssignments) ? dayRecord.extraRouteAssignments : [])
+            .filter((item) => item && String(item.assigneeId) === String(emp.id))
+            .map((item) => String(item.routeName || '').trim())
+            .filter(Boolean);
+
+        const ownedRoutes = (!emp._isSupportMember && emp.type !== 'standby')
+            ? (allTeamRoutes || [])
+                .filter((r) => String(r.assigned_emp_id) === String(emp.id))
+                .map((r) => String(r.name || '').trim())
+                .filter(Boolean)
+            : [];
+
+        const isBackupOrSupport = Boolean(emp._isSupportMember) ||
+            emp.type === 'sub' ||
+            emp.employee_type === 'substitute' ||
+            emp.type === 'standby';
+
+        if (isBackupOrSupport) {
+            const activeRoutes = Array.from(new Set(isOffToday ? [] : [...subRoutes, ...extraRoutes]));
+            if (activeRoutes.length > 0) {
+                return {
+                    routeText: activeRoutes.join(', '),
+                    sortRouteKey: activeRoutes[0]
+                };
+            }
+            if (!isOffToday) {
+                return { routeText: '대기 근무', sortRouteKey: '' };
+            }
+            if (emp._isSupportMember) return { routeText: '겸직 지원', sortRouteKey: '' };
+            if (emp.type === 'standby') return { routeText: '예비 인원', sortRouteKey: '' };
+            return { routeText: '배정 노선 없음', sortRouteKey: '' };
+        }
+
+        const combinedFixedRoutes = Array.from(new Set([
+            ...ownedRoutes,
+            ...(isOffToday ? [] : extraRoutes)
+        ]));
+        if (combinedFixedRoutes.length > 0) {
+            return {
+                routeText: combinedFixedRoutes.join(', '),
+                sortRouteKey: combinedFixedRoutes[0]
+            };
+        }
+        return { routeText: '노선 미지정', sortRouteKey: '' };
     };
 
-    // 좌측 직원 목록을 근무자 / 휴무자 / 예비 인원 3그룹으로 분류합니다. (휴무 본인 제외)
+    // 좌측 직원 목록을 근무자 / 휴무자 / 예비 인원 3그룹으로 분류하고 기본 노선순으로 정렬합니다. (휴무 본인 제외)
     const groupedCandidates = useMemo(() => {
         const working = [];
         const off = [];
@@ -102,7 +145,7 @@ export default function UncoveredRouteAssignModal({
                 ? isOffEmployeeFn(dayRecord, emp)
                 : false;
             const externalCamp = externalBusyTeamByEmployeeDate[String(emp.id) + '__' + dateKey] || '';
-            const routeText = getEmpRouteLabel(emp);
+            const { routeText, sortRouteKey } = getEmpRouteInfo(emp, isOffToday);
 
             const enriched = {
                 employee: emp,
@@ -110,6 +153,7 @@ export default function UncoveredRouteAssignModal({
                 name: emp.name || '이름 미등록',
                 loginId: emp.accountUsername || '',
                 routeText,
+                sortRouteKey,
                 isStandby,
                 isSupport: Boolean(emp._isSupportMember),
                 isSub: emp.type === 'sub' || emp.employee_type === 'substitute',
@@ -125,6 +169,23 @@ export default function UncoveredRouteAssignModal({
                 working.push(enriched);
             }
         });
+
+        // 노선이 있는 직원을 먼저 노선 코드 자연 정렬(숫자 인식)하고, 노선이 없으면 이름순으로 뒤에 배치합니다.
+        const compareByRoute = (a, b) => {
+            const hasA = Boolean(a.sortRouteKey);
+            const hasB = Boolean(b.sortRouteKey);
+            if (hasA && !hasB) return -1;
+            if (!hasA && hasB) return 1;
+            if (hasA && hasB) {
+                const routeDiff = a.sortRouteKey.localeCompare(b.sortRouteKey, 'ko', { numeric: true });
+                if (routeDiff !== 0) return routeDiff;
+            }
+            return a.name.localeCompare(b.name, 'ko');
+        };
+
+        working.sort(compareByRoute);
+        off.sort(compareByRoute);
+        standby.sort(compareByRoute);
 
         return { working, off, standby };
         // eslint-disable-next-line react-hooks/exhaustive-deps
