@@ -71,4 +71,71 @@ describe('weekly schedule Excel export', () => {
             campName: '청주1'
         })).toThrow('회전을 설정해주세요.');
     });
+
+    test('merges extraRouteAssignments into fixed driver and standby driver Excel routes', () => {
+        const firstDayKey = dateKey(weekDates[0]);
+        const scheduleWithExtras = Object.fromEntries(weekDates.map((date) => {
+            const key = dateKey(date);
+            if (key === firstDayKey) {
+                return [key, {
+                    offEmployeeIds: ['base-off'],
+                    subs: [],
+                    extraRouteAssignments: [
+                        { routeName: '605A', targetBaseId: 'base-off', targetBaseName: '김철수', assigneeId: 'base-work', assigneeName: '홍길동' },
+                        { routeName: '605B', targetBaseId: 'base-off', targetBaseName: '김철수', assigneeId: 'standby-1', assigneeName: '예비기사' }
+                    ]
+                }];
+            }
+            return [key, { offEmployeeIds: ['standby-1'], subs: [] }];
+        }));
+
+        const rows = buildWeeklyScheduleExportRows({
+            employees: [
+                {
+                    id: 'base-off',
+                    name: '김철수',
+                    type: 'base',
+                    accountUsername: 'driver_off',
+                    excelRotations: ['1회전']
+                },
+                {
+                    id: 'base-work',
+                    name: '홍길동',
+                    type: 'base',
+                    accountUsername: 'driver_work',
+                    excelRotations: ['1회전']
+                },
+                {
+                    id: 'standby-1',
+                    name: '예비기사',
+                    type: 'standby',
+                    accountUsername: 'driver_standby',
+                    excelRotations: ['1회전']
+                }
+            ],
+            routes: [
+                { name: '605A', assigned_emp_id: 'base-off' },
+                { name: '605B', assigned_emp_id: 'base-off' },
+                { name: '606A', assigned_emp_id: 'base-work' }
+            ],
+            schedule: scheduleWithExtras,
+            weekDates,
+            team: { shift: 'day' },
+            businessRegistrationNumber: '1234567890',
+            campName: '청주1'
+        });
+
+        const baseOffDay1 = rows.find((r) => r[0] === firstDayKey && r[4] === 'driver_off');
+        const baseWorkDay1 = rows.find((r) => r[0] === firstDayKey && r[4] === 'driver_work');
+        const standbyDay1 = rows.find((r) => r[0] === firstDayKey && r[4] === 'driver_standby');
+
+        expect(baseOffDay1[5]).toBe('휴무');
+        expect(baseOffDay1[7]).toBe('');
+        // 근무 중인 고정 기사는 본인 노선(606A) 뒤에 추가 지원 노선(605A)이 쉼표로 병합됩니다.
+        expect(baseWorkDay1[5]).toBe('출근');
+        expect(baseWorkDay1[7]).toBe('606A,605A');
+        // 예비 인원은 지원 투입된 날 출근으로 전환되며 배정받은 노선(605B)이 엑셀에 출력됩니다.
+        expect(standbyDay1[5]).toBe('출근');
+        expect(standbyDay1[7]).toBe('605B');
+    });
 });

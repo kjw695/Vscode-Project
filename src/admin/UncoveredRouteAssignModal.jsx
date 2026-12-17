@@ -1,0 +1,519 @@
+// src/admin/UncoveredRouteAssignModal.jsx
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    Search,
+    Truck,
+    UserCheck,
+    Users,
+    X
+} from 'lucide-react';
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+function formatDateWithWeekday(dateKey) {
+    if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || '';
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    return `${dateKey} (${WEEKDAYS[dateObj.getDay()]})`;
+}
+
+/**
+ * 휴무 고정 기사의 미배정 빈 노선을 노선별 분할 배정 또는 일괄 배정할 수 있는 모달입니다.
+ * 좌측: 근무자 · 휴무자 · 예비 인원 탭 및 검색 / 우측: 해당 날짜 빈 노선별 배정 현황
+ */
+export default function UncoveredRouteAssignModal({
+    isOpen,
+    dateKey,
+    targetBaseEmployee,
+    targetRouteNames = [],
+    dayRecord,
+    teamEmployees = [],
+    allTeamRoutes = [],
+    externalBusyTeamByEmployeeDate = {},
+    isOffEmployeeFn,
+    onClose,
+    onApplyAssignments,
+    onRestoreBaseToWork
+}) {
+    const [activeGroup, setActiveGroup] = useState('working'); // 'working' | 'off' | 'standby'
+    const [search, setSearch] = useState('');
+    const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+    const [routeAssigneeMap, setRouteAssigneeMap] = useState({});
+
+    // 모달이 열릴 때 기존 dayRecord의 extraRouteAssignments / subs 상태를 초기값으로 복원합니다.
+    useEffect(() => {
+        if (!isOpen || !targetBaseEmployee) return;
+        const initialMap = {};
+        const existingExtras = Array.isArray(dayRecord?.extraRouteAssignments)
+            ? dayRecord.extraRouteAssignments
+            : [];
+        const existingSubs = Array.isArray(dayRecord?.subs) ? dayRecord.subs : [];
+
+        // 1) 기존 분할 배정 기록 복원
+        existingExtras.forEach((item) => {
+            if (String(item.targetBaseId) === String(targetBaseEmployee.id) && item.routeName && item.assigneeId) {
+                initialMap[item.routeName] = String(item.assigneeId);
+            }
+        });
+
+        // 2) 기존 전체 백업 배정 기록(subs) 복원
+        const matchedSub = existingSubs.find(
+            (sub) => String(sub.targetBaseId) === String(targetBaseEmployee.id)
+        );
+        if (matchedSub && matchedSub.subId) {
+            targetRouteNames.forEach((rtName) => {
+                if (!initialMap[rtName]) {
+                    initialMap[rtName] = String(matchedSub.subId);
+                }
+            });
+        }
+
+        setRouteAssigneeMap(initialMap);
+        setSearch('');
+        setSelectedEmployeeId('');
+        setActiveGroup('working');
+    }, [dayRecord, isOpen, targetBaseEmployee, targetRouteNames]);
+
+    // 직원별 담당 노선 라벨 계산
+    const getEmpRouteLabel = (emp) => {
+        if (emp._isSupportMember) return '겸직 지원';
+        if (emp.type === 'standby') return '예비 인원';
+        const owned = (allTeamRoutes || [])
+            .filter((r) => String(r.assigned_emp_id) === String(emp.id))
+            .map((r) => r.name);
+        if (owned.length > 0) return owned.join(', ');
+        return emp.type === 'sub' ? '백업 기사' : '미지정';
+    };
+
+    // 좌측 직원 목록을 근무자 / 휴무자 / 예비 인원 3그룹으로 분류합니다. (휴무 본인 제외)
+    const groupedCandidates = useMemo(() => {
+        const working = [];
+        const off = [];
+        const standby = [];
+
+        (teamEmployees || []).forEach((emp) => {
+            if (!emp || !targetBaseEmployee) return;
+            if (String(emp.id) === String(targetBaseEmployee.id)) return;
+
+            const isStandby = emp.type === 'standby';
+            const isOffToday = typeof isOffEmployeeFn === 'function'
+                ? isOffEmployeeFn(dayRecord, emp)
+                : false;
+            const externalCamp = externalBusyTeamByEmployeeDate[String(emp.id) + '__' + dateKey] || '';
+            const routeText = getEmpRouteLabel(emp);
+
+            const enriched = {
+                employee: emp,
+                idStr: String(emp.id),
+                name: emp.name || '이름 미등록',
+                loginId: emp.accountUsername || '',
+                routeText,
+                isStandby,
+                isSupport: Boolean(emp._isSupportMember),
+                isSub: emp.type === 'sub' || emp.employee_type === 'substitute',
+                isOffToday,
+                externalCamp
+            };
+
+            if (isStandby) {
+                standby.push(enriched);
+            } else if (isOffToday) {
+                off.push(enriched);
+            } else {
+                working.push(enriched);
+            }
+        });
+
+        return { working, off, standby };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [teamEmployees, targetBaseEmployee, dayRecord, dateKey, externalBusyTeamByEmployeeDate, allTeamRoutes]);
+
+    const visibleCandidates = useMemo(() => {
+        const list = groupedCandidates[activeGroup] || [];
+        const keyword = search.trim().toLowerCase();
+        if (!keyword) return list;
+        return list.filter((item) =>
+            [item.name, item.loginId, item.routeText, item.externalCamp]
+                .filter(Boolean)
+                .some((val) => String(val).toLowerCase().includes(keyword))
+        );
+    }, [activeGroup, groupedCandidates, search]);
+
+    const candidateById = useMemo(() => {
+        const map = new Map();
+        [...groupedCandidates.working, ...groupedCandidates.off, ...groupedCandidates.standby].forEach((item) => {
+            map.set(item.idStr, item);
+        });
+        return map;
+    }, [groupedCandidates]);
+
+    const selectedCandidate = selectedEmployeeId ? candidateById.get(String(selectedEmployeeId)) : null;
+
+    if (!isOpen || !targetBaseEmployee) return null;
+
+    const assignedCount = targetRouteNames.filter((rt) => Boolean(routeAssigneeMap[rt])).length;
+    const allAssigned = targetRouteNames.length > 0 && assignedCount === targetRouteNames.length;
+
+    const handleAssignSingleRoute = (routeName) => {
+        if (!selectedCandidate) return;
+        setRouteAssigneeMap((prev) => ({
+            ...prev,
+            [routeName]: selectedCandidate.idStr
+        }));
+    };
+
+    const handleAssignAllRemaining = () => {
+        if (!selectedCandidate) return;
+        setRouteAssigneeMap((prev) => {
+            const next = { ...prev };
+            targetRouteNames.forEach((rt) => {
+                if (!next[rt]) {
+                    next[rt] = selectedCandidate.idStr;
+                }
+            });
+            return next;
+        });
+    };
+
+    const handleAssignAllOverwrite = () => {
+        if (!selectedCandidate) return;
+        const next = {};
+        targetRouteNames.forEach((rt) => {
+            next[rt] = selectedCandidate.idStr;
+        });
+        setRouteAssigneeMap(next);
+    };
+
+    const handleUnassignRoute = (routeName) => {
+        setRouteAssigneeMap((prev) => {
+            const next = { ...prev };
+            delete next[routeName];
+            return next;
+        });
+    };
+
+    const handleSave = () => {
+        const assignments = [];
+        targetRouteNames.forEach((routeName) => {
+            const assigneeIdStr = routeAssigneeMap[routeName];
+            if (!assigneeIdStr) return;
+            const cand = candidateById.get(assigneeIdStr);
+            if (!cand) return;
+            assignments.push({
+                routeName,
+                targetBaseId: targetBaseEmployee.id,
+                targetBaseName: targetBaseEmployee.name,
+                assigneeId: cand.employee.id,
+                assigneeName: cand.name,
+                assigneeWasOff: cand.isOffToday || cand.isStandby
+            });
+        });
+
+        onApplyAssignments?.({
+            dateKey,
+            targetBaseEmployee,
+            targetRouteNames,
+            assignments
+        });
+    };
+
+    return (
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-[1px] sm:p-5"
+            role="presentation"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget) onClose?.();
+            }}
+        >
+            <div
+                className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="uncovered-route-assign-title"
+            >
+                {/* 상단 헤더 */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#0d2a5c] px-5 py-4 text-white">
+                    <div className="flex items-center gap-2.5">
+                        <div className="rounded-xl bg-rose-500/20 p-2 text-rose-200">
+                            <Truck size={20} />
+                        </div>
+                        <div>
+                            <h2 id="uncovered-route-assign-title" className="text-base font-black">
+                                빈 노선 분할 · 대체 배정
+                            </h2>
+                            <p className="mt-0.5 text-xs text-blue-100/90">
+                                {formatDateWithWeekday(dateKey)} · 휴무 기사 <strong>{targetBaseEmployee.name}</strong> ({targetRouteNames.join(', ')})
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        {onRestoreBaseToWork && (
+                            <button
+                                type="button"
+                                onClick={() => onRestoreBaseToWork(targetBaseEmployee, dateKey)}
+                                className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+                            >
+                                {targetBaseEmployee.name} 휴무 해제(근무)
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            aria-label="빈 노선 배정 창 닫기"
+                            className="rounded-lg p-1.5 text-blue-100 hover:bg-white/15 hover:text-white"
+                        >
+                            <X size={20} />
+                        </button>
+                    </div>
+                </div>
+
+                {/* 본문: 좌측 직원 선택(근무자·휴무자·예비인원) / 우측 빈 노선별 배정 */}
+                <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-slate-200 overflow-y-auto lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+                    {/* 좌측 패널: 직원 선택기 */}
+                    <section className="flex min-h-0 flex-col bg-slate-50/70 p-4 lg:col-span-6">
+                        <div className="mb-2.5 flex items-center justify-between">
+                            <h3 className="flex items-center gap-1.5 text-xs font-black text-slate-800">
+                                <Users size={15} className="text-[#1b4994]" />
+                                1단계: 배정할 직원 선택
+                            </h3>
+                            {selectedCandidate && (
+                                <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-black text-[#1b4994]">
+                                    선택됨: {selectedCandidate.name}
+                                </span>
+                            )}
+                        </div>
+
+                        {/* 그룹 탭: 근무자 / 휴무자 / 예비 인원 */}
+                        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/70 p-1 text-xs font-bold">
+                            {[
+                                ['working', `근무자 (${groupedCandidates.working.length})`],
+                                ['off', `휴무자 (${groupedCandidates.off.length})`],
+                                ['standby', `예비 인원 (${groupedCandidates.standby.length})`]
+                            ].map(([tabKey, label]) => (
+                                <button
+                                    key={tabKey}
+                                    type="button"
+                                    onClick={() => setActiveGroup(tabKey)}
+                                    className={`rounded-lg py-1.5 text-center transition ${
+                                        activeGroup === tabKey
+                                            ? 'bg-white text-[#0d2a5c] shadow-sm'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* 직원 검색 */}
+                        <label className="mt-2.5 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 focus-within:border-[#1b4994]">
+                            <Search size={14} className="shrink-0 text-slate-400" />
+                            <input
+                                type="text"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                placeholder="직원 이름 · 노선 · 아이디 검색"
+                                className="w-full bg-transparent text-xs font-medium outline-none placeholder:text-slate-400"
+                            />
+                            {search && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearch('')}
+                                    className="text-slate-400 hover:text-slate-600"
+                                >
+                                    <X size={13} />
+                                </button>
+                            )}
+                        </label>
+
+                        {/* 직원 리스트 */}
+                        <div className="mt-2.5 max-h-80 flex-1 space-y-1.5 overflow-y-auto pr-0.5 lg:max-h-[420px]">
+                            {visibleCandidates.length === 0 ? (
+                                <div className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-8 text-center text-xs text-slate-400">
+                                    해당 그룹에 표시할 직원이 없습니다.
+                                </div>
+                            ) : visibleCandidates.map((item) => {
+                                const isSelected = selectedEmployeeId === item.idStr;
+                                return (
+                                    <button
+                                        key={item.idStr}
+                                        type="button"
+                                        onClick={() => setSelectedEmployeeId(item.idStr)}
+                                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                                            isSelected
+                                                ? 'border-[#1b4994] bg-blue-50/80 ring-1 ring-blue-300'
+                                                : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="text-xs font-black text-slate-900">{item.name}</span>
+                                                <span className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                                    item.isStandby
+                                                        ? 'bg-slate-200 text-slate-700'
+                                                        : item.isSupport
+                                                            ? 'bg-indigo-100 text-indigo-800'
+                                                            : item.isSub
+                                                                ? 'bg-amber-100 text-amber-800'
+                                                                : 'bg-blue-50 text-[#1b4994]'
+                                                }`}>
+                                                    {item.isStandby ? '예비' : item.isSupport ? '겸직' : item.isSub ? '백업' : '고정'}
+                                                </span>
+                                                {item.externalCamp && (
+                                                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-700">
+                                                        타 캠프({item.externalCamp}) 출근
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                                {item.routeText}
+                                                {item.isOffToday && !item.isStandby && !item.externalCamp ? ' · 휴무 중 (배정 시 출근 전환)' : ''}
+                                                {item.isStandby ? ' · 비상 투입 시 출근 전환' : ''}
+                                            </p>
+                                        </div>
+                                        {isSelected && (
+                                            <UserCheck size={16} className="shrink-0 text-[#1b4994]" />
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </section>
+
+                    {/* 우측 패널: 빈 노선별 분할 / 일괄 배정 */}
+                    <section className="flex min-h-0 flex-col bg-white p-4 lg:col-span-6">
+                        <div className="mb-2.5 flex items-center justify-between gap-2">
+                            <h3 className="flex items-center gap-1.5 text-xs font-black text-slate-800">
+                                <Truck size={15} className="text-rose-600" />
+                                2단계: 빈 노선에 배정 ({assignedCount}/{targetRouteNames.length}개)
+                            </h3>
+                            {allAssigned && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-700">
+                                    <CheckCircle2 size={12} /> 모두 배정됨
+                                </span>
+                            )}
+                        </div>
+
+                        {/* 일괄 배정 퀵 버튼 */}
+                        <div className="mb-3 flex flex-wrap gap-1.5">
+                            <button
+                                type="button"
+                                disabled={!selectedCandidate}
+                                onClick={handleAssignAllRemaining}
+                                className="flex-1 rounded-lg border border-[#1b4994] bg-blue-50 px-2.5 py-2 text-[11px] font-black text-[#1b4994] transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
+                            >
+                                {selectedCandidate
+                                    ? `${selectedCandidate.name}에게 미배정 노선 전체 배정`
+                                    : '왼쪽에서 직원을 먼저 선택하세요'}
+                            </button>
+                            {selectedCandidate && assignedCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={handleAssignAllOverwrite}
+                                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                                >
+                                    전체 덮어쓰기
+                                </button>
+                            )}
+                        </div>
+
+                        {/* 노선별 개별 배정 목록 */}
+                        <div className="flex-1 space-y-2 overflow-y-auto">
+                            {targetRouteNames.length === 0 ? (
+                                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">
+                                    이 직원에게 등록된 담당 노선이 없습니다.
+                                </div>
+                            ) : targetRouteNames.map((routeName) => {
+                                const assignedId = routeAssigneeMap[routeName];
+                                const assignedCand = assignedId ? candidateById.get(assignedId) : null;
+                                return (
+                                    <div
+                                        key={routeName}
+                                        className={`flex items-center justify-between gap-2 rounded-xl border p-3 transition ${
+                                            assignedCand
+                                                ? 'border-emerald-200 bg-emerald-50/40'
+                                                : 'border-rose-200 bg-rose-50/40'
+                                        }`}
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2">
+                                                <span className="rounded-md bg-slate-900 px-2 py-0.5 text-xs font-black text-white">
+                                                    {routeName}
+                                                </span>
+                                                {assignedCand ? (
+                                                    <span className="text-xs font-black text-emerald-800">
+                                                        → {assignedCand.name}
+                                                        <span className="ml-1 text-[10px] font-semibold text-emerald-600">
+                                                            ({assignedCand.isOffToday || assignedCand.isStandby ? '출근 투입' : '추가 지원'})
+                                                        </span>
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
+                                                        <AlertTriangle size={12} /> 미배정
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="flex shrink-0 items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                disabled={!selectedCandidate}
+                                                onClick={() => handleAssignSingleRoute(routeName)}
+                                                className="rounded-lg bg-[#1b4994] px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#0d2a5c] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                                            >
+                                                {assignedCand ? '변경' : '배정'}
+                                            </button>
+                                            {assignedCand && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleUnassignRoute(routeName)}
+                                                    className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                                                >
+                                                    해제
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <p className="mt-3 text-[11px] leading-4 text-slate-400">
+                            • 당일 출근 중인 고정 기사에게 배정하면 본인 노선에 지원 노선이 합산되어 엑셀에 자동 반영됩니다.<br />
+                            • 휴무자·예비 인원에게 배정하면 해당 날짜가 자동으로 출근 처리됩니다.
+                        </p>
+                    </section>
+                </div>
+
+                {/* 하단 액션 바 */}
+                <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+                    <p className="text-xs font-bold text-slate-600">
+                        {allAssigned
+                            ? '모든 빈 노선이 배정되었습니다. 적용하면 경고가 자동으로 해제됩니다.'
+                            : `미배정 노선 ${targetRouteNames.length - assignedCount}개 남음`}
+                    </p>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                            취소
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleSave}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b4994] px-5 py-2 text-xs font-black text-white shadow-sm hover:bg-[#0d2a5c]"
+                        >
+                            <CheckCircle2 size={15} />
+                            배정 적용하기
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}

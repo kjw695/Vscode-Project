@@ -35,6 +35,7 @@ import {
 import { fetchMyVendorInfo } from '../services/teamService';
 import RegionTeamDropdown from './RegionTeamDropdown';
 import ExtraDayOffRequestsPanel from './ExtraDayOffRequestsPanel';
+import UncoveredRouteAssignModal from './UncoveredRouteAssignModal';
 import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes } from './utils/weeklyScheduleExcel';
 import { fetchMyOrganizationExcelSettings, fetchMyOrganizationMembersWithUsername } from '../services/organizationExcelSettingsService';
 
@@ -101,6 +102,62 @@ function getEmployeeRoute(employee, routes) {
     }
     if (getEmployeeType(employee) === 'sub') return '백업';
     return employee.route || employee.routeName || employee.route_name || '미지정';
+}
+
+function getEmployeeRouteList(employee, routes) {
+    if (!employee || employee._isSupportMember || getEmployeeType(employee) === 'standby') return [];
+    const assignedRoutes = (routes || []).filter(function (route) {
+        if (String(route.assigned_emp_id) !== String(employee.id)) return false;
+        if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
+            return String(route.team_id) === String(employee.team_id);
+        }
+        return true;
+    }).map(function (route) { return String(route.name || '').trim(); }).filter(Boolean);
+    if (assignedRoutes.length > 0) return assignedRoutes;
+    return String(employee.route || employee.routeName || employee.route_name || '')
+        .split(',')
+        .map(function (item) { return item.trim(); })
+        .filter(Boolean);
+}
+
+function getExtraAssignmentsForTarget(record, targetEmployee) {
+    if (!record || !targetEmployee || !Array.isArray(record.extraRouteAssignments)) return [];
+    return record.extraRouteAssignments.filter(function (item) {
+        return item && String(item.targetBaseId || '') === String(targetEmployee.id) && item.assigneeId;
+    });
+}
+
+function getExtraAssignmentsForAssignee(record, assigneeEmployee) {
+    if (!record || !assigneeEmployee || !Array.isArray(record.extraRouteAssignments)) return [];
+    return record.extraRouteAssignments.filter(function (item) {
+        return item && String(item.assigneeId || '') === String(assigneeEmployee.id) && item.routeName;
+    });
+}
+
+function isBaseEmployeeCoveredOnDate(record, employee, routes) {
+    if (!record || !employee) return false;
+    const coveredBySub = Array.isArray(record.subs) && record.subs.some(function (subItem) {
+        return String(subItem.targetBaseId || '') === String(employee.id) ||
+            (subItem.targetBaseName && String(subItem.targetBaseName) === String(employee.name));
+    });
+    if (coveredBySub) return true;
+
+    const targetRoutes = getEmployeeRouteList(employee, routes);
+    const extras = getExtraAssignmentsForTarget(record, employee);
+    if (extras.length === 0) return false;
+    if (targetRoutes.length === 0) return true;
+    return targetRoutes.every(function (rtName) {
+        return extras.some(function (item) {
+            return String(item.routeName || '').trim() === rtName && Boolean(item.assigneeId);
+        });
+    });
+}
+
+function parseUncoveredBackupWarning(warning) {
+    const text = String(warning || '');
+    const match = text.match(/\[백업 인원 확인 필요\]\s*(\d{4}-\d{2}-\d{2}):\s*(.+?)\s+담당 노선/);
+    if (!match) return null;
+    return { dateKey: match[1], employeeName: match[2].trim() };
 }
 
 function getDayRecord(schedule, date, year, month) {
@@ -293,6 +350,7 @@ export default function Calendar({
     const [savedRecord, setSavedRecord] = useState(null);
     const [remoteWeekRows, setRemoteWeekRows] = useState([]);
     const [warningsAcknowledged, setWarningsAcknowledged] = useState(false);
+    const [routeAssignTarget, setRouteAssignTarget] = useState(null);
     const [isScheduleSectionCollapsed, setIsScheduleSectionCollapsed] = useState(function () {
         try {
             const saved = localStorage.getItem('admin_schedule_section_collapsed');
@@ -1261,6 +1319,19 @@ export default function Calendar({
             substituteWorkHistory: substituteWorkHistory || []
         });
         const updatedRecord = rebalanced.record;
+        // 기존 수동 분할 배정(extraRouteAssignments)을 유지하되, 방금 출근 복귀한 고정 기사 또는 휴무로 전환된 지원자의 항목은 정리합니다.
+        const prevExtras = Array.isArray(oldRecord.extraRouteAssignments)
+            ? oldRecord.extraRouteAssignments
+            : [];
+        const nextExtras = prevExtras.filter(function (item) {
+            if (!item) return false;
+            if (wasOff && String(item.targetBaseId || '') === String(employee.id)) return false;
+            if (!wasOff && String(item.assigneeId || '') === String(employee.id)) return false;
+            return true;
+        });
+        if (nextExtras.length > 0) {
+            updatedRecord.extraRouteAssignments = nextExtras;
+        }
         // 겸직 지원자는 대타할 휴무 고정기사가 없는 날에 '대기/근무' 상태로 투입되지 않도록 차단합니다.
         if (employee._isSupportMember && wasOff) {
             const assignedAsBackup = Array.isArray(updatedRecord.subs) &&
@@ -1281,6 +1352,21 @@ export default function Calendar({
             employees: teamEmployeesWithRoutes,
             substitutePermissions: substitutePermissions || []
         });
+        // 수동 분할 배정(extraRouteAssignments)으로 이미 모든 노선이 커버된 경고는 제외합니다.
+        const filterAlreadyCoveredWarnings = function (list) {
+            return (list || []).filter(function (warning) {
+                const parsed = parseUncoveredBackupWarning(warning);
+                if (!parsed) return true;
+                const rec = nextSchedule[parsed.dateKey];
+                const emp = activeTeamEmployees.find(function (item) {
+                    return String(item.name || '').trim() === parsed.employeeName;
+                });
+                if (rec && emp && isBaseEmployeeCoveredOnDate(rec, emp, teamRoutes)) {
+                    return false;
+                }
+                return true;
+            });
+        };
         setWarnings(function (previousWarnings) {
             const retainedWarnings = previousWarnings.filter(function (warning) {
                 const value = String(warning);
@@ -1295,10 +1381,96 @@ export default function Calendar({
                     !value.startsWith('[주간 일정 누락]');
             });
             return Array.from(new Set(
-                retainedWarnings.concat(rebalanced.warnings, validationWarnings)
+                filterAlreadyCoveredWarnings(retainedWarnings.concat(rebalanced.warnings, validationWarnings))
             ));
         });
         setScheduleStatus('generated');
+    };
+
+    const openUncoveredRouteModal = function (dateKey, employee) {
+        if (!dateKey || !employee) return;
+        if (scheduleStatus === 'confirmed') {
+            window.alert('확정된 근무표입니다. 수정하려면 먼저 [확정 해제]를 눌러주세요.');
+            return;
+        }
+        setRouteAssignTarget({ dateKey, employee });
+    };
+
+    const handleApplyUncoveredRouteAssignments = function ({ dateKey, targetBaseEmployee, assignments }) {
+        if (!dateKey || !targetBaseEmployee) return;
+        const existingRecord = generatedSchedule[dateKey];
+        if (!existingRecord) return;
+
+        const cleanAssignments = (assignments || [])
+            .filter(function (item) { return item && item.routeName && item.assigneeId; })
+            .map(function (item) {
+                return {
+                    routeName: String(item.routeName).trim(),
+                    targetBaseId: String(targetBaseEmployee.id),
+                    targetBaseName: String(targetBaseEmployee.name || ''),
+                    assigneeId: String(item.assigneeId),
+                    assigneeName: String(item.assigneeName || '')
+                };
+            });
+
+        const assigneeIdSet = new Set(cleanAssignments.map(function (item) { return String(item.assigneeId); }));
+        const assigneeNameSet = new Set(cleanAssignments.map(function (item) { return String(item.assigneeName); }));
+
+        // 기존 분할 배정에서 해당 휴무 고정 기사의 기록을 새 배정 결과로 교체합니다.
+        const retainedExtras = (Array.isArray(existingRecord.extraRouteAssignments) ? existingRecord.extraRouteAssignments : [])
+            .filter(function (item) {
+                return item && String(item.targetBaseId || '') !== String(targetBaseEmployee.id);
+            });
+        const nextExtras = retainedExtras.concat(cleanAssignments);
+
+        // 기존 subs에 해당 고정 기사의 전체 백업 배정이 있었다면 분할 배정과 충돌하지 않도록 정리합니다.
+        const nextSubs = (Array.isArray(existingRecord.subs) ? existingRecord.subs : [])
+            .filter(function (subItem) {
+                return String(subItem.targetBaseId || '') !== String(targetBaseEmployee.id);
+            });
+
+        // 배정받은 직원 중 휴무/대기 상태였던 인원은 해당 날짜의 휴무 목록에서 자동 해제(출근 전환)합니다.
+        const nextOffEmployeeIds = (Array.isArray(existingRecord.offEmployeeIds) ? existingRecord.offEmployeeIds : [])
+            .filter(function (item) {
+                const id = item && typeof item === 'object' ? (item.employeeId || item.employee_id || item.id) : item;
+                return !assigneeIdSet.has(String(id));
+            });
+        const filterOffNames = function (list) {
+            return (Array.isArray(list) ? list : []).filter(function (item) {
+                if (item && typeof item === 'object') {
+                    const id = String(item.employeeId || item.employee_id || item.id || '');
+                    const name = String(item.name || item.employeeName || '');
+                    return !assigneeIdSet.has(id) && !assigneeNameSet.has(name);
+                }
+                return !assigneeIdSet.has(String(item)) && !assigneeNameSet.has(String(item));
+            });
+        };
+
+        const updatedRecord = {
+            ...existingRecord,
+            offEmployeeIds: nextOffEmployeeIds,
+            offs: filterOffNames(existingRecord.offs),
+            subOffs: filterOffNames(existingRecord.subOffs),
+            subs: nextSubs,
+            extraRouteAssignments: nextExtras
+        };
+
+        const nextSchedule = { ...generatedSchedule, [dateKey]: updatedRecord };
+        const isNowCovered = isBaseEmployeeCoveredOnDate(updatedRecord, targetBaseEmployee, teamRoutes);
+        const warningText = '[백업 인원 확인 필요] ' + dateKey + ': ' + targetBaseEmployee.name + ' 담당 노선에 배정 가능한 백업이 없습니다.';
+
+        setGeneratedSchedule(nextSchedule);
+        setWarnings(function (prev) {
+            const filtered = prev.filter(function (w) {
+                const parsed = parseUncoveredBackupWarning(w);
+                if (!parsed) return true;
+                return !(parsed.dateKey === dateKey && parsed.employeeName === String(targetBaseEmployee.name || '').trim());
+            });
+            return isNowCovered ? filtered : filtered.concat([warningText]);
+        });
+        setWarningsAcknowledged(false);
+        setScheduleStatus('generated');
+        setRouteAssignTarget(null);
     };
 
     const handleDownloadScheduleImage = async function () {
@@ -1557,20 +1729,18 @@ export default function Calendar({
             }
             const isStandbyOff = employee.type === 'standby';
             const isBaseDriver = !employee._isSupportMember && getEmployeeType(employee) === 'base';
-            const isCoveredByBackup = isBaseDriver && Array.isArray(info.record?.subs) &&
-                info.record.subs.some(function (subItem) {
-                    return String(subItem.targetBaseId || '') === String(employee.id) ||
-                        (subItem.targetBaseName && String(subItem.targetBaseName) === String(employee.name));
-                });
+            const isCovered = isBaseDriver && isBaseEmployeeCoveredOnDate(info.record, employee, teamRoutes);
+            const extraForTarget = isBaseDriver ? getExtraAssignmentsForTarget(info.record, employee) : [];
+            const isCoveredByExtra = isCovered && extraForTarget.length > 0;
             // 고정 기사가 휴무인데 대체할 백업 인원이 배정되지 않은 날짜를 빨간색으로 강조 표시합니다.
-            const isUncoveredBaseOff = isBaseDriver && !isCoveredByBackup;
+            const isUncoveredBaseOff = isBaseDriver && !isCovered;
 
             if (isUncoveredBaseOff) {
                 return (
                     <button
                         type="button"
-                        onClick={function () { handleToggleOff(employee, date); }}
-                        title="백업 미배정: 이 날 담당 노선에 배정 가능한 백업이 없습니다. (누르면 근무로 변경)"
+                        onClick={function () { openUncoveredRouteModal(formatDate(date), employee); }}
+                        title="백업 미배정: 클릭하면 빈 노선을 다른 직원에게 배정하거나 휴무를 해제할 수 있습니다."
                         className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border-2 border-rose-400 bg-rose-50 px-1.5 py-1 text-left ring-1 ring-rose-200 transition hover:bg-rose-100 md:min-h-[44px] md:px-2.5 md:py-1.5"
                     >
                         <span className="flex w-full items-center justify-center gap-1 text-[9px] font-black text-rose-700 md:justify-between md:text-xs">
@@ -1591,25 +1761,41 @@ export default function Calendar({
             return (
                 <button
                     type="button"
-                    onClick={function () { handleToggleOff(employee, date); }}
-                    title={isStandbyOff ? '예비 인원 대기 중 (누르면 비상 투입으로 변경)' : '누르면 근무로 변경'}
+                    onClick={function () {
+                        if (isCoveredByExtra) {
+                            openUncoveredRouteModal(formatDate(date), employee);
+                            return;
+                        }
+                        handleToggleOff(employee, date);
+                    }}
+                    title={
+                        isCoveredByExtra
+                            ? '빈 노선 지원 배정 완료 (클릭하여 배정 수정 또는 휴무 해제)'
+                            : (isStandbyOff ? '예비 인원 대기 중 (누르면 비상 투입으로 변경)' : '누르면 근무로 변경')
+                    }
                     className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-left transition hover:bg-slate-200/80 md:min-h-[44px] md:px-2.5 md:py-1.5"
                 >
                     <span className="w-full text-center text-[9px] font-black text-slate-600 md:text-left md:text-xs">
                         {isStandbyOff ? '대기' : '휴무'}
                     </span>
                     {isDetailed && (
-                        <span className="hidden w-full truncate text-[10px] font-medium text-slate-400 md:block">
-                            {isStandbyOff ? '예비 (엑셀 제외)' : '종일 휴무'}
+                        <span className={'hidden w-full truncate text-[10px] md:block ' + (
+                            isCoveredByExtra ? 'font-bold text-emerald-600' : 'font-medium text-slate-400'
+                        )}>
+                            {isCoveredByExtra ? '노선 지원 완료' : (isStandbyOff ? '예비 (엑셀 제외)' : '종일 휴무')}
                         </span>
                     )}
                 </button>
             );
         }
 
+        const extraAssigned = getExtraAssignmentsForAssignee(info.record, employee);
+        const extraRouteNames = extraAssigned.map(function (item) { return item.routeName; });
+
         if (info.status === 'backup') {
             const targetBase = (info.assignment && info.assignment.targetBaseName) || '백업';
             const targetRoute = (info.assignment && info.assignment.routeName) || '';
+            const combinedRouteText = [targetRoute].concat(extraRouteNames).filter(Boolean).join(', ');
             return (
                 <button
                     type="button"
@@ -1622,7 +1808,7 @@ export default function Calendar({
                     </span>
                     {isDetailed && (
                         <span className="hidden w-full truncate text-[10px] font-medium text-orange-100 md:block">
-                            {targetRoute ? '백업 · ' + targetRoute : '백업 배정'}
+                            {combinedRouteText ? '백업 · ' + combinedRouteText : '백업 배정'}
                         </span>
                     )}
                 </button>
@@ -1630,11 +1816,35 @@ export default function Calendar({
         }
 
         const isBackupStandby = getEmployeeType(employee) === 'sub';
+        const isSupportOrReserve = isBackupStandby || employee.type === 'standby' || Boolean(employee._isSupportMember);
+        if (isSupportOrReserve && extraRouteNames.length > 0) {
+            const targetNames = Array.from(new Set(extraAssigned.map(function (item) { return item.targetBaseName; }).filter(Boolean)));
+            return (
+                <button
+                    type="button"
+                    onClick={function () { handleToggleOff(employee, date); }}
+                    title={'노선 지원 배정: ' + extraRouteNames.join(', ') + ' (누르면 휴무 지정)'}
+                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-[#ea580c] px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                >
+                    <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
+                        {targetNames.length > 0 ? targetNames.join(', ') : '노선 지원'}
+                    </span>
+                    {isDetailed && (
+                        <span className="hidden w-full truncate text-[10px] font-medium text-orange-100 md:block">
+                            지원 · {extraRouteNames.join(', ')}
+                        </span>
+                    )}
+                </button>
+            );
+        }
+
         return (
             <button
                 type="button"
                 onClick={function () { handleToggleOff(employee, date); }}
-                title="누르면 휴무 지정"
+                title={extraRouteNames.length > 0
+                    ? ('기본 노선(' + routeLabel + ') + 추가 지원(' + extraRouteNames.join(', ') + ') · 누르면 휴무 지정')
+                    : '누르면 휴무 지정'}
                 className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5 ' + (
                     isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]'
                 )}
@@ -1645,6 +1855,11 @@ export default function Calendar({
                 {isDetailed && (
                     <span className="hidden w-full truncate text-[10px] font-medium text-white/85 md:block">
                         {routeLabel}
+                    </span>
+                )}
+                {extraRouteNames.length > 0 && (
+                    <span className="mt-0.5 hidden max-w-full truncate rounded bg-amber-300/95 px-1.5 py-0.5 text-[9px] font-black leading-tight text-slate-900 md:inline-block">
+                        + {extraRouteNames.join(', ')} 지원
                     </span>
                 )}
             </button>
@@ -2048,8 +2263,44 @@ export default function Calendar({
                                             ? '휴무 지정 완료 · 백업 인원 확인 필요'
                                             : '확인이 필요한 항목'} {warnings.length}건
                                     </h4>
-                                    <ul className="max-h-32 space-y-1 overflow-y-auto text-xs leading-5 text-rose-700">
-                                        {warnings.map(function (warning, index) { return <li key={index}>• {warning}</li>; })}
+                                    <ul className="max-h-36 space-y-1.5 overflow-y-auto text-xs leading-5 text-rose-700">
+                                        {warnings.map(function (warning, index) {
+                                            const parsed = parseUncoveredBackupWarning(warning);
+                                            const matchedEmployee = parsed
+                                                ? activeTeamEmployees.find(function (emp) {
+                                                    return String(emp.name || '').trim() === parsed.employeeName;
+                                                })
+                                                : null;
+                                            const missingRoutes = matchedEmployee
+                                                ? getEmployeeRouteList(matchedEmployee, teamRoutes)
+                                                : [];
+                                            return (
+                                                <li
+                                                    key={index}
+                                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-100/40 px-2 py-1"
+                                                >
+                                                    <span className="min-w-0 flex-1">
+                                                        • {warning}
+                                                        {missingRoutes.length > 0 && (
+                                                            <span className="ml-1.5 inline-block rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-black text-rose-700">
+                                                                빈 노선: {missingRoutes.join(', ')}
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                    {parsed && matchedEmployee && scheduleStatus !== 'confirmed' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={function () {
+                                                                openUncoveredRouteModal(parsed.dateKey, matchedEmployee);
+                                                            }}
+                                                            className="shrink-0 rounded-md border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-black text-rose-700 shadow-sm transition hover:border-rose-600 hover:bg-rose-600 hover:text-white"
+                                                        >
+                                                            빈 노선 배정 →
+                                                        </button>
+                                                    )}
+                                                </li>
+                                            );
+                                        })}
                                     </ul>
                                     <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-rose-200 bg-white p-2.5 text-xs font-bold leading-5 text-slate-700">
                                         <input
@@ -2359,6 +2610,28 @@ export default function Calendar({
                     )}
                 </section>
             </main>
+
+            <UncoveredRouteAssignModal
+                isOpen={Boolean(routeAssignTarget)}
+                dateKey={routeAssignTarget ? routeAssignTarget.dateKey : ''}
+                targetBaseEmployee={routeAssignTarget ? routeAssignTarget.employee : null}
+                targetRouteNames={routeAssignTarget ? getEmployeeRouteList(routeAssignTarget.employee, teamRoutes) : []}
+                dayRecord={routeAssignTarget ? generatedSchedule[routeAssignTarget.dateKey] : null}
+                teamEmployees={activeTeamEmployees}
+                allTeamRoutes={teamRoutes}
+                externalBusyTeamByEmployeeDate={externalBusyInfo.teamLabelByEmployeeDate}
+                isOffEmployeeFn={isOffRecord}
+                onClose={function () { setRouteAssignTarget(null); }}
+                onApplyAssignments={handleApplyUncoveredRouteAssignments}
+                onRestoreBaseToWork={function (emp, dKey) {
+                    setRouteAssignTarget(null);
+                    if (!emp || !dKey) return;
+                    const parts = String(dKey).split('-').map(Number);
+                    if (parts.length === 3) {
+                        handleToggleOff(emp, new Date(parts[0], parts[1] - 1, parts[2]));
+                    }
+                }}
+            />
         </div>
     );
 }

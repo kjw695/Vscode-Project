@@ -30,10 +30,21 @@ function normalizeCommaList(value) {
     const values = Array.isArray(value)
         ? value
         : String(value || '').split(',');
-    return values
-        .map(function (item) { return String(item || '').trim(); })
-        .filter(Boolean)
-        .join(',');
+    return Array.from(new Set(
+        values
+            .map(function (item) { return String(item || '').trim(); })
+            .filter(Boolean)
+    )).join(',');
+}
+
+function getExtraAssignedRoutesForEmployee(record, employee) {
+    if (!record || !employee || !Array.isArray(record.extraRouteAssignments)) return [];
+    return record.extraRouteAssignments
+        .filter(function (item) {
+            return item && String(item.assigneeId || '') === String(employee.id) && item.routeName;
+        })
+        .map(function (item) { return String(item.routeName).trim(); })
+        .filter(Boolean);
 }
 
 function isEmployeeOff(record, employee) {
@@ -158,9 +169,11 @@ export function buildWeeklyScheduleExportRows(options) {
             let routeValue = '';
 
             if (isWorking) {
-                routeValue = isBackup
-                    ? normalizeCommaList(assignment?.routeName || '')
-                    : getEmployeeRoutes(employee, routes);
+                const extraRoutes = getExtraAssignedRoutesForEmployee(record, employee);
+                const baseRouteTokens = isBackup
+                    ? String(assignment?.routeName || '').split(',')
+                    : getEmployeeRoutes(employee, routes).split(',');
+                routeValue = normalizeCommaList(baseRouteTokens.concat(extraRoutes));
                 if (!rotation) {
                     errors.push((employee.name || loginId) + ': ' + allowedRotations.join(', ') + ' 중 회전을 설정해주세요.');
                 }
