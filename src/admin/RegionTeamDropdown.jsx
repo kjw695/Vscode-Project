@@ -20,6 +20,7 @@ export default function RegionTeamDropdown({
     allLabel = '모든 팀',
     allValue = 'all',
     includeAll = true,
+    includeRegionSelect = false,
     name,
     className = '',
     buttonClassName = '',
@@ -69,11 +70,15 @@ export default function RegionTeamDropdown({
     }, [visibleTeams]);
 
     const selectedTeam = teams.find((team) => String(team.id) === String(value));
+    const isRegionSelected = includeRegionSelect && String(value || '').startsWith('region::');
+    const selectedRegionName = isRegionSelected ? String(value).slice('region::'.length) : '';
     const selectedLabel = includeAll && String(value) === String(allValue)
-        ? allLabel
-        : selectedTeam
-            ? [selectedTeam.region || '기본 지역', getShiftLabel(getTeamShift(selectedTeam)), selectedTeam.name || '이름 없는 팀'].join(' · ')
-            : (includeShift ? getShiftLabel(shiftValue) + ' 팀이 없습니다' : '');
+        ? (includeShift ? getShiftLabel(shiftValue) + ' · ' + allLabel : allLabel)
+        : isRegionSelected
+            ? (includeShift ? getShiftLabel(shiftValue) + ' · ' + selectedRegionName + ' 전체' : selectedRegionName + ' 전체')
+            : selectedTeam
+                ? [selectedTeam.region || '기본 지역', getShiftLabel(getTeamShift(selectedTeam)), selectedTeam.name || '이름 없는 팀'].join(' · ')
+                : (includeShift ? getShiftLabel(shiftValue) + ' 팀이 없습니다' : '');
 
     useEffect(() => {
         if (!isOpen) {
@@ -240,25 +245,43 @@ export default function RegionTeamDropdown({
 
                     {regionGroups.map(({ regionName, teams: regionTeams }) => {
                         const isCollapsed = collapsedRegions.has(regionName) && !searchQuery.trim();
+                        const regionValue = 'region::' + regionName;
+                        const isThisRegionSelected = includeRegionSelect && String(value) === regionValue;
                         return (
                         <div key={regionName}>
-                            <button
-                                type="button"
-                                aria-expanded={!isCollapsed}
-                                onClick={() => setCollapsedRegions((previous) => {
-                                    const next = new Set(previous);
-                                    if (next.has(regionName)) next.delete(regionName);
-                                    else next.add(regionName);
-                                    return next;
-                                })}
-                                className="flex w-full items-center justify-between gap-2 border-y border-slate-100 bg-slate-50 px-3 py-3 text-left text-sm font-black text-slate-600 hover:bg-slate-100"
-                            >
-                                <span className="min-w-0 truncate">{regionName}</span>
-                                <span className="flex shrink-0 items-center gap-2 text-xs font-bold text-slate-400">
-                                    {regionTeams.length}개 팀
-                                    <ChevronDown size={16} className={'transition-transform ' + (isCollapsed ? '' : 'rotate-180')} />
-                                </span>
-                            </button>
+                            <div className="flex w-full items-center justify-between gap-1 border-y border-slate-100 bg-slate-50 px-3 py-2">
+                                <button
+                                    type="button"
+                                    aria-expanded={!isCollapsed}
+                                    onClick={() => setCollapsedRegions((previous) => {
+                                        const next = new Set(previous);
+                                        if (next.has(regionName)) next.delete(regionName);
+                                        else next.add(regionName);
+                                        return next;
+                                    })}
+                                    className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm font-black text-slate-600 hover:text-slate-900"
+                                >
+                                    <ChevronDown size={15} className={'shrink-0 text-slate-400 transition-transform ' + (isCollapsed ? '' : 'rotate-180')} />
+                                    <span className="min-w-0 truncate">{regionName}</span>
+                                    <span className="shrink-0 text-[11px] font-bold text-slate-400">{regionTeams.length}개 팀</span>
+                                </button>
+                                {includeRegionSelect && (
+                                    <button
+                                        type="button"
+                                        role="option"
+                                        aria-selected={isThisRegionSelected}
+                                        onClick={() => choose(regionValue)}
+                                        className={'inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-extrabold transition ' + (
+                                            isThisRegionSelected
+                                                ? 'border-indigo-500 bg-indigo-600 text-white'
+                                                : 'border-slate-200 bg-white text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50'
+                                        )}
+                                    >
+                                        <span>지역 전체</span>
+                                        {isThisRegionSelected && <CheckCircle2 size={12} />}
+                                    </button>
+                                )}
+                            </div>
                             {!isCollapsed && regionTeams.map((team) => {
                                 const isSelected = String(value) === String(team.id);
                                 return (

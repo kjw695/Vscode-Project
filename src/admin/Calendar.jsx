@@ -296,12 +296,12 @@ export default function Calendar({
         if (initialTeamId && teams.some(function (team) { return String(team.id) === String(initialTeamId); })) {
             return initialTeamId;
         }
-        return teams && teams.length > 0 ? teams[0].id : '';
+        return teams && teams.length > 0 ? 'all' : '';
     });
     const [selectedShift, setSelectedShift] = useState(function () {
         const matched = initialTeamId
             ? teams.find(function (team) { return String(team.id) === String(initialTeamId); })
-            : (teams && teams[0]);
+            : (teams.find(function (team) { return getTeamShift(team) === 'day'; }) || (teams && teams[0]));
         return getTeamShift(matched);
     });
     const [view, setView] = useState(externalViewMode === 'monthly' ? 'monthly' : 'weekly');
@@ -364,7 +364,30 @@ export default function Calendar({
         }
     });
 
-    const selectedTeamRecord = teams.find(function (team) { return String(team.id) === String(selectedTeam); }) || null;
+    const isAllScope = String(selectedTeam) === 'all';
+    const isRegionScope = String(selectedTeam || '').startsWith('region::');
+    const selectedRegionName = isRegionScope ? String(selectedTeam).slice('region::'.length) : '';
+    const isMultiTeamView = isAllScope || isRegionScope;
+    const selectedTeamRecord = isMultiTeamView
+        ? null
+        : (teams.find(function (team) { return String(team.id) === String(selectedTeam); }) || null);
+    const scopeTeams = useMemo(function () {
+        const shiftTeams = teams.filter(function (team) { return getTeamShift(team) === selectedShift; });
+        const filteredScope = isAllScope
+            ? shiftTeams
+            : isRegionScope
+                ? shiftTeams.filter(function (team) {
+                    return (String(team.region || '기본 지역').trim() || '기본 지역') === selectedRegionName;
+                })
+                : (selectedTeamRecord ? [selectedTeamRecord] : []);
+        return filteredScope.slice().sort(function (a, b) {
+            const regA = String(a.region || '기본 지역');
+            const regB = String(b.region || '기본 지역');
+            const regDiff = regA.localeCompare(regB, 'ko');
+            if (regDiff !== 0) return regDiff;
+            return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
+        });
+    }, [teams, selectedShift, isAllScope, isRegionScope, selectedRegionName, selectedTeamRecord]);
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth() + 1;
     const monthKey = String(year) + '-' + pad2(month);
@@ -386,9 +409,20 @@ export default function Calendar({
 
     useEffect(function () {
         const teamsInShift = teams.filter(function (team) { return getTeamShift(team) === selectedShift; });
+        if (teamsInShift.length === 0) {
+            if (selectedTeam !== '') setSelectedTeam('');
+            return;
+        }
+        if (String(selectedTeam) === 'all') return;
+        if (String(selectedTeam || '').startsWith('region::')) {
+            const regName = String(selectedTeam).slice('region::'.length);
+            const hasRegion = teamsInShift.some(function (team) {
+                return (String(team.region || '기본 지역').trim() || '기본 지역') === regName;
+            });
+            if (hasRegion) return;
+        }
         if (teamsInShift.some(function (team) { return String(team.id) === String(selectedTeam); })) return;
-        const nextTeamId = teamsInShift.length > 0 ? teamsInShift[0].id : '';
-        if (String(nextTeamId) !== String(selectedTeam)) setSelectedTeam(nextTeamId);
+        setSelectedTeam('all');
     }, [teams, selectedShift, selectedTeam]);
 
     useEffect(function () {
@@ -903,6 +937,265 @@ export default function Calendar({
         });
     }, [activeTeamEmployees, search, routes, employeeTypeFilter, isScheduleGenerated, weekDates, generatedSchedule, year, month]);
 
+    // 전체 / 지역 통합 조회 모드에서 범위 내 모든 팀의 주간 근무표와 미배정·중복 현황을 집계합니다.
+    const multiTeamSections = useMemo(function () {
+        if (!isMultiTeamView) return [];
+
+        const getTeamScheduleBundle = function (teamObj) {
+            const teamIdStr = String(teamObj.id);
+            const remote = (remoteWeekRows || []).find(function (row) {
+                return String(row.team_id) === teamIdStr && String(row.week_start) === weekStartKey;
+            });
+            let localRec = null;
+            try {
+                const raw = localStorage.getItem('my_schedule_' + teamIdStr + '_' + weekStartKey);
+                if (raw) localRec = JSON.parse(raw);
+            } catch (err) {
+                localRec = null;
+            }
+            const localTime = localRec?.updatedAt ? Date.parse(localRec.updatedAt) : 0;
+            const remoteTime = remote?.updated_at ? Date.parse(remote.updated_at) : 0;
+            if (remote && (!localRec || !Number.isFinite(localTime) || remoteTime >= localTime)) {
+                return {
+                    schedule: remote.schedule || {},
+                    employeeDetails: remote.employee_details || null,
+                    status: remote.status === 'confirmed' ? 'confirmed' : 'saved'
+                };
+            }
+            if (localRec && localRec.schedule) {
+                return {
+                    schedule: localRec.schedule || {},
+                    employeeDetails: localRec.employeeDetails || null,
+                    status: localRec.status === 'confirmed' ? 'confirmed' : 'saved'
+                };
+            }
+            return { schedule: {}, employeeDetails: null, status: 'ready' };
+        };
+
+        const bundleByTeamId = new Map();
+        teams.forEach(function (teamObj) {
+            bundleByTeamId.set(String(teamObj.id), getTeamScheduleBundle(teamObj));
+        });
+
+        const normalisedSearch = search.trim().toLowerCase();
+
+        return scopeTeams.map(function (teamObj) {
+            const teamIdStr = String(teamObj.id);
+            const bundle = bundleByTeamId.get(teamIdStr) || { schedule: {}, employeeDetails: null, status: 'ready' };
+            const teamSchedule = bundle.schedule || {};
+            const hasSchedule = Object.keys(teamSchedule).length > 0;
+            const teamRoutesForTeam = routes.filter(function (rt) { return String(rt.team_id) === teamIdStr; });
+
+            const roster = employees
+                .filter(function (emp) {
+                    if (emp.active === false) return false;
+                    const isPrimary = String(emp.team_id) === teamIdStr;
+                    const isSupport = Array.isArray(emp.supportTeamIds) &&
+                        emp.supportTeamIds.some(function (id) { return String(id) === teamIdStr; });
+                    return isPrimary || isSupport;
+                })
+                .map(function (emp) {
+                    const isPrimary = String(emp.team_id) === teamIdStr;
+                    if (isPrimary) return emp;
+                    return {
+                        ...emp,
+                        _isSupportMember: true,
+                        _primaryTeamId: emp.team_id,
+                        _originalType: emp.type,
+                        team_id: teamObj.id,
+                        type: 'sub'
+                    };
+                });
+
+            // 타 캠프 출근 감지 맵 (현재 팀 외 다른 팀 저장 근무표 기준)
+            const externalLabelMap = {};
+            teams.forEach(function (otherTeam) {
+                if (String(otherTeam.id) === teamIdStr) return;
+                const otherBundle = bundleByTeamId.get(String(otherTeam.id));
+                if (!otherBundle || Object.keys(otherBundle.schedule || {}).length === 0) return;
+                const otherLabel = otherTeam.name || otherTeam.region || '타 캠프';
+                weekDates.forEach(function (dt) {
+                    const dKey = formatDate(dt);
+                    const otherDayRec = otherBundle.schedule[dKey];
+                    if (!otherDayRec) return;
+                    roster.forEach(function (emp) {
+                        const empIdStr = String(emp.id);
+                        const primaryTeamId = emp._primaryTeamId !== undefined ? emp._primaryTeamId : emp.team_id;
+                        const primaryType = emp._originalType !== undefined ? emp._originalType : emp.type;
+                        const isAssignedSubInOther = Array.isArray(otherDayRec.subs) &&
+                            otherDayRec.subs.some(function (item) { return String(item.subId) === empIdStr; });
+                        const isOffInOther = isOffRecord(otherDayRec, emp);
+                        const isPrimaryInOther = String(primaryTeamId) === String(otherTeam.id);
+                        const wasIncluded = otherBundle.employeeDetails ? Boolean(otherBundle.employeeDetails[empIdStr]) : false;
+                        const workedInOther = isAssignedSubInOther ||
+                            (isPrimaryInOther && wasIncluded && !isOffInOther && primaryType !== 'standby');
+                        if (workedInOther) {
+                            externalLabelMap[empIdStr + '__' + dKey] = otherLabel;
+                        }
+                    });
+                });
+            });
+
+            // 필터 및 노선순(고정) → 이름순(백업·겸직) → 예비 맨 뒤 정렬
+            const visibleEmployees = roster.filter(function (emp) {
+                const matchesName = !normalisedSearch ||
+                    String(emp.name || '').toLowerCase().includes(normalisedSearch) ||
+                    getEmployeeRoute(emp, routes).toLowerCase().includes(normalisedSearch);
+                const empType = getEmployeeType(emp);
+                const matchesType = employeeTypeFilter === 'all' || employeeTypeFilter === empType;
+                if (!matchesName || !matchesType) return false;
+                if (empType === 'standby' && employeeTypeFilter !== 'standby') {
+                    if (!hasSchedule) return false;
+                    const workedAny = weekDates.some(function (dt) {
+                        const info = getCellStatus(emp, dt, teamSchedule, year, month);
+                        return info.status === 'work' || info.status === 'backup';
+                    });
+                    if (!workedAny) return false;
+                }
+                return true;
+            }).sort(function (a, b) {
+                const rank = function (e) {
+                    const t = getEmployeeType(e);
+                    if (t === 'standby') return 2;
+                    if (e._isSupportMember || t === 'sub') return 1;
+                    return 0;
+                };
+                const rA = rank(a);
+                const rB = rank(b);
+                if (rA !== rB) return rA - rB;
+                if (rA === 0) {
+                    const rtA = getEmployeeRouteList(a, routes)[0] || '';
+                    const rtB = getEmployeeRouteList(b, routes)[0] || '';
+                    if (rtA && !rtB) return -1;
+                    if (!rtA && rtB) return 1;
+                    if (rtA && rtB) {
+                        const diff = rtA.localeCompare(rtB, 'ko', { numeric: true });
+                        if (diff !== 0) return diff;
+                    }
+                }
+                return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
+            });
+
+            // 팀별 미배정 및 중복 노선 집계
+            const uncoveredEntries = [];
+            const duplicateEntries = [];
+            const teamDisplayName = getTeamDisplayName(teamObj);
+            if (hasSchedule) {
+                weekDates.forEach(function (dt) {
+                    const dKey = formatDate(dt);
+                    const dateLabel = (dt.getMonth() + 1) + '/' + dt.getDate() + ' (' + WEEKDAYS[dt.getDay()] + ')';
+                    const dayRec = getDayRecord(teamSchedule, dt, year, month);
+                    if (!dayRec) return;
+
+                    roster.forEach(function (emp) {
+                        if (emp._isSupportMember || getEmployeeType(emp) !== 'base') return;
+                        if (!isOffRecord(dayRec, emp)) return;
+                        const coveredBySub = Array.isArray(dayRec.subs) && dayRec.subs.some(function (s) {
+                            return String(s.targetBaseId || '') === String(emp.id) ||
+                                (s.targetBaseName && String(s.targetBaseName) === String(emp.name));
+                        });
+                        if (coveredBySub) return;
+                        const extras = getExtraAssignmentsForTarget(dayRec, emp);
+                        getEmployeeRouteList(emp, teamRoutesForTeam).forEach(function (rtName) {
+                            const isRtCovered = extras.some(function (item) {
+                                return String(item.routeName || '').trim() === rtName && Boolean(item.assigneeId);
+                            });
+                            if (!isRtCovered) {
+                                uncoveredEntries.push({
+                                    teamId: teamObj.id,
+                                    teamName: teamDisplayName,
+                                    dateKey: dKey,
+                                    dateLabel: dateLabel,
+                                    routeName: rtName,
+                                    employee: emp
+                                });
+                            }
+                        });
+                    });
+
+                    const driversByRoute = new Map();
+                    const pushDriver = function (rtName, emp, roleLabel) {
+                        const cleanRt = String(rtName || '').trim();
+                        if (!cleanRt) return;
+                        if (!driversByRoute.has(cleanRt)) driversByRoute.set(cleanRt, []);
+                        const arr = driversByRoute.get(cleanRt);
+                        if (!arr.some(function (d) { return String(d.id) === String(emp.id); })) {
+                            arr.push({ id: emp.id, name: emp.name || '이름 미등록', roleLabel: roleLabel });
+                        }
+                    };
+                    roster.forEach(function (emp) {
+                        if (isOffRecord(dayRec, emp)) return;
+                        const isBase = !emp._isSupportMember && getEmployeeType(emp) === 'base';
+                        const extraItems = getExtraAssignmentsForAssignee(dayRec, emp);
+                        const isOffOnly = extraItems.length > 0 && extraItems.every(function (i) { return Boolean(i.assigneeWasOff); });
+                        if (isBase && !isOffOnly) {
+                            getEmployeeRouteList(emp, teamRoutesForTeam).forEach(function (rt) { pushDriver(rt, emp, '고정'); });
+                        }
+                        (Array.isArray(dayRec.subs) ? dayRec.subs : [])
+                            .filter(function (s) { return String(s.subId) === String(emp.id); })
+                            .forEach(function (s) {
+                                String(s.routeName || '').split(',').forEach(function (rt) { pushDriver(rt, emp, '백업 대타'); });
+                            });
+                        extraItems.forEach(function (item) { pushDriver(item.routeName, emp, '추가 지원'); });
+                    });
+                    driversByRoute.forEach(function (drivers, rtName) {
+                        if (drivers.length >= 2) {
+                            duplicateEntries.push({
+                                teamId: teamObj.id,
+                                teamName: teamDisplayName,
+                                dateKey: dKey,
+                                dateLabel: dateLabel,
+                                routeName: rtName,
+                                drivers: drivers
+                            });
+                        }
+                    });
+                });
+            }
+
+            const todayRec = getDayRecord(teamSchedule, currentDate, year, month);
+            return {
+                team: teamObj,
+                teamDisplayName: teamDisplayName,
+                schedule: teamSchedule,
+                hasSchedule: hasSchedule,
+                status: bundle.status,
+                teamRoutes: teamRoutesForTeam,
+                roster: roster,
+                visibleEmployees: visibleEmployees,
+                externalLabelMap: externalLabelMap,
+                uncoveredEntries: uncoveredEntries,
+                duplicateEntries: duplicateEntries,
+                todayOffCount: getRecordOffCount(todayRec)
+            };
+        });
+    }, [isMultiTeamView, scopeTeams, teams, remoteWeekRows, weekStartKey, employees, routes, weekDates, search, employeeTypeFilter, year, month, currentDate]);
+
+    const displayRouteAudit = useMemo(function () {
+        if (!isMultiTeamView) return weeklyRouteAudit;
+        const uncoveredEntries = [];
+        const duplicateEntries = [];
+        multiTeamSections.forEach(function (sec) {
+            sec.uncoveredEntries.forEach(function (item) { uncoveredEntries.push(item); });
+            sec.duplicateEntries.forEach(function (item) { duplicateEntries.push(item); });
+        });
+        return { uncoveredEntries, duplicateEntries };
+    }, [isMultiTeamView, multiTeamSections, weeklyRouteAudit]);
+
+    const multiTeamTotalEmployees = useMemo(function () {
+        if (!isMultiTeamView) return activeTeamEmployees.length;
+        const uniqueIds = new Set();
+        multiTeamSections.forEach(function (sec) {
+            sec.roster.forEach(function (emp) { uniqueIds.add(String(emp.id)); });
+        });
+        return uniqueIds.size;
+    }, [isMultiTeamView, multiTeamSections, activeTeamEmployees.length]);
+
+    const multiTeamTotalTodayOff = useMemo(function () {
+        if (!isMultiTeamView) return getRecordOffCount(currentRecord);
+        return multiTeamSections.reduce(function (sum, sec) { return sum + sec.todayOffCount; }, 0);
+    }, [isMultiTeamView, multiTeamSections, currentRecord]);
+
     const handleJumpToToday = function () {
         const today = new Date();
         setCurrentDate(today);
@@ -939,7 +1232,7 @@ export default function Calendar({
     const handleShiftChange = function (nextShift) {
         const teamsInShift = teams.filter(function (team) { return getTeamShift(team) === nextShift; });
         setSelectedShift(nextShift);
-        setSelectedTeam(teamsInShift.length > 0 ? teamsInShift[0].id : '');
+        setSelectedTeam(teamsInShift.length > 0 ? 'all' : '');
         setSearch('');
         setEmployeeTypeFilter('all');
         setGeneratedSchedule({});
@@ -2136,6 +2429,162 @@ export default function Calendar({
         );
     };
 
+    // 전체 / 지역 통합 조회 모드용 읽기 전용 셀 렌더러 (클릭 시 해당 팀 편집 모드로 빠르게 이동 가능)
+    const renderReadOnlyTeamCell = function (employee, date, sec) {
+        const info = getCellStatus(employee, date, sec.schedule, year, month);
+        const isDetailed = cellDisplayMode === 'detailed';
+        const routeLabel = getEmployeeRoute(employee, routes);
+        const onClickCell = function () { handleTeamChange(sec.team.id); };
+
+        if (info.status === 'outside') {
+            return <span className="text-xs text-slate-300">—</span>;
+        }
+        if (info.status === 'pending') {
+            return (
+                <button
+                    type="button"
+                    onClick={onClickCell}
+                    title="미생성 · 클릭하여 이 팀 편집으로 이동"
+                    className="flex min-h-[34px] w-full items-center justify-center rounded border border-dashed border-slate-200 bg-slate-50/70 px-1 py-1 text-[9px] font-semibold text-slate-400 hover:border-blue-300 md:min-h-[42px] md:px-2 md:text-xs"
+                >
+                    <span className="md:hidden">미정</span>
+                    <span className="hidden md:inline">미생성</span>
+                </button>
+            );
+        }
+        if (info.status === 'off') {
+            const externalCampName = sec.externalLabelMap[String(employee.id) + '__' + formatDate(date)] || '';
+            if (externalCampName) {
+                return (
+                    <button
+                        type="button"
+                        onClick={onClickCell}
+                        title={externalCampName + ' 캠프 출근 (클릭하여 이 팀 편집으로 이동)'}
+                        className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-1 text-left transition hover:bg-indigo-100 md:min-h-[42px] md:px-2.5 md:py-1.5"
+                    >
+                        <span className="w-full truncate text-center text-[9px] font-black text-indigo-800 md:text-left md:text-xs">타 캠프</span>
+                        {isDetailed && (
+                            <span className="hidden w-full truncate text-[10px] font-semibold text-indigo-600 md:block">{externalCampName} 출근</span>
+                        )}
+                    </button>
+                );
+            }
+            const isBaseDriver = !employee._isSupportMember && getEmployeeType(employee) === 'base';
+            const isCovered = isBaseDriver && isBaseEmployeeCoveredOnDate(info.record, employee, sec.teamRoutes);
+            if (isBaseDriver && !isCovered) {
+                return (
+                    <button
+                        type="button"
+                        onClick={onClickCell}
+                        title="백업 미배정 · 클릭하여 이 팀 편집으로 이동"
+                        className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border-2 border-rose-400 bg-rose-50 px-1.5 py-1 text-left ring-1 ring-rose-200 transition hover:bg-rose-100 md:min-h-[42px] md:px-2.5 md:py-1.5"
+                    >
+                        <span className="flex w-full items-center justify-center gap-1 text-[9px] font-black text-rose-700 md:justify-between md:text-xs">
+                            <span>휴무</span>
+                            <span className="hidden rounded bg-rose-600 px-1 py-0.5 text-[9px] font-black leading-none text-white md:inline">확인</span>
+                        </span>
+                        {isDetailed && <span className="hidden w-full truncate text-[10px] font-bold text-rose-600 md:block">백업 미배정</span>}
+                    </button>
+                );
+            }
+            return (
+                <button
+                    type="button"
+                    onClick={onClickCell}
+                    title="클릭하여 이 팀 편집으로 이동"
+                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-left transition hover:bg-slate-200/80 md:min-h-[42px] md:px-2.5 md:py-1.5"
+                >
+                    <span className="w-full text-center text-[9px] font-black text-slate-600 md:text-left md:text-xs">휴무</span>
+                    {isDetailed && (
+                        <span className={'hidden w-full truncate text-[10px] md:block ' + (isCovered ? 'font-bold text-emerald-600' : 'font-medium text-slate-400')}>
+                            {isCovered ? '노선 지원 완료' : '종일 휴무'}
+                        </span>
+                    )}
+                </button>
+            );
+        }
+
+        const extraAssigned = getExtraAssignmentsForAssignee(info.record, employee);
+        const extraRouteNames = extraAssigned.map(function (item) { return item.routeName; });
+        const hasExtraSupport = extraRouteNames.length > 0;
+
+        if (info.status === 'backup') {
+            const targetBase = (info.assignment && info.assignment.targetBaseName) || '백업';
+            const targetRoute = (info.assignment && info.assignment.routeName) || '';
+            const combinedRouteText = [targetRoute].concat(extraRouteNames).filter(Boolean).join(', ');
+            return (
+                <button
+                    type="button"
+                    onClick={onClickCell}
+                    title="클릭하여 이 팀 편집으로 이동"
+                    className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[42px] md:px-2.5 md:py-1.5 ' + (
+                        hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
+                    )}
+                >
+                    <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
+                        {isDetailed ? targetBase : (combinedRouteText || targetBase)}
+                    </span>
+                    {isDetailed && (
+                        <span className={'hidden w-full truncate text-[10px] font-medium md:block ' + (hasExtraSupport ? 'text-emerald-100' : 'text-orange-100')}>
+                            {combinedRouteText ? (hasExtraSupport ? '추가지원 · ' : '백업 · ') + combinedRouteText : '백업 배정'}
+                        </span>
+                    )}
+                </button>
+            );
+        }
+
+        const isBackupStandby = getEmployeeType(employee) === 'sub';
+        const isOffDaySupportOnly = hasExtraSupport && extraAssigned.every(function (item) { return Boolean(item.assigneeWasOff); });
+        if ((isBackupStandby || employee.type === 'standby' || Boolean(employee._isSupportMember) || isOffDaySupportOnly) && hasExtraSupport) {
+            const targetNames = Array.from(new Set(extraAssigned.map(function (item) { return item.targetBaseName; }).filter(Boolean)));
+            const extraRoutesLabel = extraRouteNames.join(', ');
+            return (
+                <button
+                    type="button"
+                    onClick={onClickCell}
+                    title="클릭하여 이 팀 편집으로 이동"
+                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[42px] md:px-2.5 md:py-1.5"
+                >
+                    <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
+                        {isDetailed ? (targetNames.join(', ') || '추가 지원') : extraRoutesLabel}
+                    </span>
+                    {isDetailed && (
+                        <span className="hidden w-full truncate text-[10px] font-medium text-emerald-100 md:block">추가지원 · {extraRoutesLabel}</span>
+                    )}
+                </button>
+            );
+        }
+
+        const compactWorkLabel = isBackupStandby
+            ? '대기/근무'
+            : (routeLabel && routeLabel !== '미지정'
+                ? (hasExtraSupport ? routeLabel + ' +' + extraRouteNames.join(',') : routeLabel)
+                : '근무');
+
+        return (
+            <button
+                type="button"
+                onClick={onClickCell}
+                title="클릭하여 이 팀 편집으로 이동"
+                className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[42px] md:px-2.5 md:py-1.5 ' + (
+                    hasExtraSupport ? 'bg-emerald-600' : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
+                )}
+            >
+                <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
+                    {isDetailed ? (hasExtraSupport ? '근무 · 지원' : (isBackupStandby ? '대기/근무' : '근무')) : compactWorkLabel}
+                </span>
+                {isDetailed && (
+                    <span className="hidden w-full truncate text-[10px] font-medium text-white/90 md:block">{routeLabel}</span>
+                )}
+                {isDetailed && hasExtraSupport && (
+                    <span className="mt-0.5 hidden max-w-full truncate rounded bg-white/95 px-1.5 py-0.5 text-[9px] font-black leading-tight text-emerald-800 md:inline-block">
+                        + {extraRouteNames.join(', ')} 지원
+                    </span>
+                )}
+            </button>
+        );
+    };
+
     return (
         <div className={(embedded ? '' : 'admin-safe-top min-h-screen ') + 'flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800'}>
             {!embedded && (
@@ -2263,7 +2712,8 @@ export default function Calendar({
                             <button
                                 type="button"
                                 onClick={handleStartAutoSchedule}
-                                disabled={scheduleStatus === 'processing' || activeTeamEmployees.length === 0}
+                                disabled={isMultiTeamView || scheduleStatus === 'processing' || activeTeamEmployees.length === 0}
+                                title={isMultiTeamView ? '개별 팀을 선택한 뒤 자동 생성할 수 있습니다.' : undefined}
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#1b4994] bg-blue-50/70 px-3 py-2 text-xs font-bold text-[#1b4994] transition hover:bg-blue-100/80 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 sm:text-sm"
                             >
                                 {scheduleStatus === 'processing' ? <RotateCcw size={15} className="animate-spin" /> : <Play size={15} />}
@@ -2273,14 +2723,14 @@ export default function Calendar({
                             <button
                                 type="button"
                                 onClick={handleSaveDraft}
-                                disabled={!isScheduleGenerated || scheduleStatus === 'confirmed'}
+                                disabled={isMultiTeamView || !isScheduleGenerated || scheduleStatus === 'confirmed'}
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
                             >
                                 <Save size={15} />
                                 임시 저장
                             </button>
 
-                            {scheduleStatus === 'confirmed' ? (
+                            {!isMultiTeamView && scheduleStatus === 'confirmed' ? (
                                 <button
                                     type="button"
                                     onClick={handleReopenDraft}
@@ -2293,7 +2743,7 @@ export default function Calendar({
                                 <button
                                     type="button"
                                     onClick={handleConfirmSchedule}
-                                    disabled={!isScheduleGenerated || scheduleStatus !== 'saved' || (warnings.length > 0 && !warningsAcknowledged)}
+                                    disabled={isMultiTeamView || !isScheduleGenerated || scheduleStatus !== 'saved' || (warnings.length > 0 && !warningsAcknowledged)}
                                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#0d2a5c] disabled:cursor-not-allowed disabled:bg-slate-300 sm:text-sm"
                                 >
                                     <CheckCircle2 size={15} />
@@ -2383,7 +2833,10 @@ export default function Calendar({
                                 teams={teams}
                                 value={selectedTeam}
                                 onChange={handleTeamChange}
-                                includeAll={false}
+                                includeAll
+                                includeRegionSelect
+                                allLabel="전체 팀"
+                                allValue="all"
                                 includeShift
                                 shiftValue={selectedShift}
                                 onShiftChange={handleShiftChange}
@@ -2399,7 +2852,7 @@ export default function Calendar({
                                     aria-label="직무 구분 필터"
                                     className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-7 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]"
                                 >
-                                    <option value="all">직무 · 전체 ({activeTeamEmployees.length}명)</option>
+                                    <option value="all">직무 · 전체 ({multiTeamTotalEmployees}명)</option>
                                     <option value="base">직무 · 고정 기사</option>
                                     <option value="sub">직무 · 백업 기사</option>
                                     <option value="standby">직무 · 예비 인원</option>
@@ -2472,10 +2925,10 @@ export default function Calendar({
                         <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
                             <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-500">
                                 <Users size={14} className="shrink-0 text-[#1b4994]" />
-                                <span className="truncate">팀 인원</span>
+                                <span className="truncate">{isMultiTeamView ? '전체 인원' : '팀 인원'}</span>
                             </div>
                             <div className="shrink-0 text-base font-black text-slate-900">
-                                {activeTeamEmployees.length}
+                                {multiTeamTotalEmployees}
                                 <span className="ml-0.5 text-[11px] font-semibold text-slate-400">명</span>
                             </div>
                         </div>
@@ -2485,7 +2938,7 @@ export default function Calendar({
                                 <span className="truncate">휴무 ({formatDate(currentDate).slice(5)})</span>
                             </div>
                             <div className="shrink-0 text-base font-black text-rose-600">
-                                {getRecordOffCount(currentRecord)}
+                                {multiTeamTotalTodayOff}
                                 <span className="ml-0.5 text-[11px] font-semibold text-slate-400">명</span>
                             </div>
                         </div>
@@ -2493,21 +2946,21 @@ export default function Calendar({
                             type="button"
                             onClick={function () { setRouteAuditModal('uncovered'); }}
                             className={'flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left shadow-sm transition ' + (
-                                (isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length) > 0
+                                ((isMultiTeamView || isScheduleGenerated) ? displayRouteAudit.uncoveredEntries.length : unassignedRoutes.length) > 0
                                     ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100/70'
                                     : 'border-slate-200 bg-white hover:bg-slate-50'
                             )}
                         >
                             <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-500">
                                 <Truck size={14} className="shrink-0 text-amber-500" />
-                                <span className="truncate">{isScheduleGenerated ? '미배정 노선' : '팀 미배정'}</span>
+                                <span className="truncate">{(isMultiTeamView || isScheduleGenerated) ? '미배정 노선' : '팀 미배정'}</span>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
                                 <span className="text-base font-black text-amber-600">
-                                    {isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length}
+                                    {(isMultiTeamView || isScheduleGenerated) ? displayRouteAudit.uncoveredEntries.length : unassignedRoutes.length}
                                     <span className="ml-0.5 text-[11px] font-semibold text-slate-400">개</span>
                                 </span>
-                                {(isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length) > 0 && (
+                                {((isMultiTeamView || isScheduleGenerated) ? displayRouteAudit.uncoveredEntries.length : unassignedRoutes.length) > 0 && (
                                     <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[9px] font-black text-white">보기</span>
                                 )}
                             </div>
@@ -2516,21 +2969,21 @@ export default function Calendar({
                             type="button"
                             onClick={function () { setRouteAuditModal('duplicate'); }}
                             className={'flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left shadow-sm transition ' + (
-                                weeklyRouteAudit.duplicateEntries.length > 0
+                                displayRouteAudit.duplicateEntries.length > 0
                                     ? 'border-rose-300 bg-rose-50/80 hover:bg-rose-100/80'
                                     : 'border-slate-200 bg-white hover:bg-slate-50'
                             )}
                         >
                             <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-500">
-                                <AlertCircle size={14} className={'shrink-0 ' + (weeklyRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')} />
+                                <AlertCircle size={14} className={'shrink-0 ' + (displayRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')} />
                                 <span className="truncate">중복 노선</span>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
-                                <span className={'text-base font-black ' + (weeklyRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')}>
-                                    {weeklyRouteAudit.duplicateEntries.length}
+                                <span className={'text-base font-black ' + (displayRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')}>
+                                    {displayRouteAudit.duplicateEntries.length}
                                     <span className="ml-0.5 text-[11px] font-semibold text-slate-400">건</span>
                                 </span>
-                                {weeklyRouteAudit.duplicateEntries.length > 0 && (
+                                {displayRouteAudit.duplicateEntries.length > 0 && (
                                     <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white">확인</span>
                                 )}
                             </div>
@@ -2549,7 +3002,19 @@ export default function Calendar({
 
                     {view === 'weekly' ? (
                         <div className="weekly-schedule-capture">
-                            {warnings.length > 0 && isScheduleGenerated && (
+                            {isMultiTeamView && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-100 bg-blue-50/80 px-4 py-2.5 text-xs text-[#0d2a5c]">
+                                    <span className="font-bold">
+                                        {isAllScope
+                                            ? (getShiftLabel(selectedShift) + ' 전체 팀 통합 조회 중 (' + multiTeamSections.length + '개 팀)')
+                                            : (selectedRegionName + ' 지역 ' + getShiftLabel(selectedShift) + ' 통합 조회 중 (' + multiTeamSections.length + '개 팀)')}
+                                    </span>
+                                    <span className="text-[11px] font-medium text-slate-600">
+                                        자동 생성 · 수정 · 엑셀 다운로드는 각 팀의 <strong>[이 팀 편집 →]</strong> 버튼을 눌러 진행하세요.
+                                    </span>
+                                </div>
+                            )}
+                            {!isMultiTeamView && warnings.length > 0 && isScheduleGenerated && (
                                 <div className="m-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 md:m-4">
                                     <h4 className="mb-1 flex items-center gap-2 text-sm font-black text-rose-700">
                                         <AlertCircle size={16} />
@@ -2619,7 +3084,7 @@ export default function Calendar({
                                                 <div className="flex items-center justify-between">
                                                     <span>직원 · 노선</span>
                                                     <span className="hidden rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 md:inline">
-                                                        {filteredEmployees.length}명
+                                                        {isMultiTeamView ? multiTeamTotalEmployees : filteredEmployees.length}명
                                                     </span>
                                                 </div>
                                             </th>
@@ -2669,7 +3134,140 @@ export default function Calendar({
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {filteredEmployees.map(function (employee) {
+                                        {isMultiTeamView ? (
+                                            multiTeamSections.length === 0 ? (
+                                                <tr>
+                                                    <td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-400">
+                                                        선택한 조건에 해당하는 팀이 없습니다.
+                                                    </td>
+                                                </tr>
+                                            ) : multiTeamSections.map(function (sec) {
+                                                const teamStatusLabel = sec.status === 'confirmed'
+                                                    ? '확정됨'
+                                                    : sec.status === 'saved'
+                                                        ? '임시저장'
+                                                        : '미생성';
+                                                const teamStatusStyle = sec.status === 'confirmed'
+                                                    ? 'bg-emerald-100 text-emerald-700'
+                                                    : sec.status === 'saved'
+                                                        ? 'bg-blue-100 text-[#1b4994]'
+                                                        : 'bg-slate-200 text-slate-600';
+
+                                                return (
+                                                    <React.Fragment key={String(sec.team.id)}>
+                                                        <tr className="bg-slate-100/90">
+                                                            <td
+                                                                colSpan={8}
+                                                                className="border-y border-slate-300/80 px-3 py-2 md:px-4"
+                                                            >
+                                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                    <div className="flex flex-wrap items-center gap-2">
+                                                                        <span className="text-xs font-black text-[#0d2a5c] md:text-sm">
+                                                                            {sec.teamDisplayName}
+                                                                        </span>
+                                                                        <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                                                            {sec.visibleEmployees.length}명
+                                                                        </span>
+                                                                        <span className={'rounded-full px-2 py-0.5 text-[10px] font-extrabold ' + teamStatusStyle}>
+                                                                            {teamStatusLabel}
+                                                                        </span>
+                                                                        {sec.uncoveredEntries.length > 0 && (
+                                                                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-black text-rose-700">
+                                                                                미배정 {sec.uncoveredEntries.length}개
+                                                                            </span>
+                                                                        )}
+                                                                        {sec.duplicateEntries.length > 0 && (
+                                                                            <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                                                                중복 {sec.duplicateEntries.length}건
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={function () { handleTeamChange(sec.team.id); }}
+                                                                        className="rounded-lg border border-[#1b4994] bg-white px-2.5 py-1 text-[11px] font-black text-[#1b4994] shadow-sm transition hover:bg-[#1b4994] hover:text-white"
+                                                                    >
+                                                                        이 팀 편집 →
+                                                                    </button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                        {sec.visibleEmployees.length === 0 ? (
+                                                            <tr>
+                                                                <td colSpan={8} className="border-b border-slate-100 px-4 py-4 text-center text-xs text-slate-400">
+                                                                    표시할 직원이 없습니다.
+                                                                </td>
+                                                            </tr>
+                                                        ) : sec.visibleEmployees.map(function (employee) {
+                                                            const isStandbyType = employee.type === 'standby';
+                                                            const isSupportVisitor = Boolean(employee._isSupportMember);
+                                                            const isBackupType = !isStandbyType && (isSupportVisitor || getEmployeeType(employee) === 'sub');
+                                                            const routeText = getEmployeeRoute(employee, routes);
+                                                            const patternText = String(employee.pattern || employee.work_pattern || '주 5일');
+                                                            const weeklyDays = sec.hasSchedule
+                                                                ? weekDates.reduce(function (cnt, dt) {
+                                                                    const cell = getCellStatus(employee, dt, sec.schedule, year, month);
+                                                                    return (cell.status === 'work' || cell.status === 'backup') ? cnt + 1 : cnt;
+                                                                }, 0)
+                                                                : null;
+
+                                                            return (
+                                                                <tr key={String(sec.team.id) + '-' + String(employee.id)} className="group hover:bg-slate-50/60">
+                                                                    <th
+                                                                        scope="row"
+                                                                        className={'sticky left-0 z-20 border-b border-r border-slate-200 px-2 py-2 text-left md:px-4 md:py-2.5 ' + (
+                                                                            isStandbyType ? 'bg-slate-50/90' : isBackupType ? 'bg-amber-50/70' : 'bg-white'
+                                                                        )}
+                                                                        style={{ left: 0 }}
+                                                                    >
+                                                                        <div className="hidden items-center gap-1.5 text-[10px] font-semibold text-slate-400 md:flex">
+                                                                            <span className={'rounded px-1.5 py-0.5 font-extrabold ' + (
+                                                                                isSupportVisitor
+                                                                                    ? 'bg-indigo-100 text-indigo-800'
+                                                                                    : isStandbyType
+                                                                                        ? 'bg-slate-200 text-slate-700'
+                                                                                        : isBackupType
+                                                                                            ? 'bg-teal-100 text-teal-800'
+                                                                                            : 'bg-blue-50 text-[#1b4994]'
+                                                                            )}>
+                                                                                {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
+                                                                            </span>
+                                                                            <span className="max-w-[105px] truncate text-slate-500" title={routeText}>
+                                                                                {isStandbyType ? '비상 대기' : routeText}
+                                                                            </span>
+                                                                            <span>· {patternText}</span>
+                                                                        </div>
+                                                                        <div className="mt-0.5 flex items-baseline justify-between gap-1">
+                                                                            <span className="truncate text-[11px] font-black text-slate-900 md:text-sm">
+                                                                                {employee.name}
+                                                                            </span>
+                                                                            {weeklyDays !== null && (
+                                                                                <span className="hidden shrink-0 text-[10px] font-bold text-slate-400 md:inline">
+                                                                                    {weeklyDays}일 근무
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                    </th>
+                                                                    {weekDates.map(function (date) {
+                                                                        const isTodayCell = formatDate(date) === todayKey;
+                                                                        return (
+                                                                            <td
+                                                                                key={formatDate(date)}
+                                                                                className={'border-b border-r border-slate-100 p-1 md:p-1.5 ' + (
+                                                                                    isTodayCell ? 'bg-blue-50/35' : ''
+                                                                                )}
+                                                                            >
+                                                                                {renderReadOnlyTeamCell(employee, date, sec)}
+                                                                            </td>
+                                                                        );
+                                                                    })}
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                    </React.Fragment>
+                                                );
+                                            })
+                                        ) : filteredEmployees.map(function (employee) {
                                             const isStandbyType = employee.type === 'standby';
                                             const isSupportVisitor = Boolean(employee._isSupportMember);
                                             const isBackupType = !isStandbyType && (isSupportVisitor || getEmployeeType(employee) === 'sub');
@@ -2917,8 +3515,8 @@ export default function Calendar({
                             <div>
                                 <h3 className="text-sm font-black sm:text-base">
                                     {routeAuditModal === 'duplicate'
-                                        ? ('중복 배정 노선 확인 (' + weeklyRouteAudit.duplicateEntries.length + '건)')
-                                        : ('주간 미배정(빈) 노선 (' + weeklyRouteAudit.uncoveredEntries.length + '개)')}
+                                        ? ('중복 배정 노선 확인 (' + displayRouteAudit.duplicateEntries.length + '건)')
+                                        : ('주간 미배정(빈) 노선 (' + displayRouteAudit.uncoveredEntries.length + '개)')}
                                 </h3>
                                 <p className="mt-0.5 text-xs text-white/80">
                                     {routeAuditModal === 'duplicate'
@@ -2938,18 +3536,23 @@ export default function Calendar({
 
                         <div className="flex-1 space-y-2 overflow-y-auto p-4">
                             {routeAuditModal === 'uncovered' ? (
-                                weeklyRouteAudit.uncoveredEntries.length === 0 ? (
+                                displayRouteAudit.uncoveredEntries.length === 0 ? (
                                     <div className="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 px-4 py-8 text-center text-xs font-bold text-emerald-700">
                                         이번 주 미배정(빈) 노선이 없습니다! 모든 노선이 정상 배정되었습니다.
                                     </div>
-                                ) : weeklyRouteAudit.uncoveredEntries.map(function (item, idx) {
+                                ) : displayRouteAudit.uncoveredEntries.map(function (item, idx) {
                                     return (
                                         <div
-                                            key={item.dateKey + '-' + item.routeName + '-' + idx}
+                                            key={(item.teamId || '') + '-' + item.dateKey + '-' + item.routeName + '-' + idx}
                                             className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-2.5"
                                         >
                                             <div className="min-w-0">
-                                                <div className="flex items-center gap-2">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {item.teamName && (
+                                                        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-extrabold text-[#1b4994]">
+                                                            {item.teamName}
+                                                        </span>
+                                                    )}
                                                     <span className="rounded bg-slate-900 px-2 py-0.5 text-xs font-black text-white">
                                                         {item.routeName}
                                                     </span>
@@ -2959,33 +3562,42 @@ export default function Calendar({
                                                     휴무 기사: <strong className="text-slate-700">{item.employee.name}</strong>
                                                 </p>
                                             </div>
-                                            {scheduleStatus !== 'confirmed' && (
+                                            {(isMultiTeamView || scheduleStatus !== 'confirmed') && (
                                                 <button
                                                     type="button"
                                                     onClick={function () {
                                                         setRouteAuditModal(null);
+                                                        if (isMultiTeamView && item.teamId) {
+                                                            handleTeamChange(item.teamId);
+                                                            return;
+                                                        }
                                                         openUncoveredRouteModal(item.dateKey, item.employee);
                                                     }}
                                                     className="shrink-0 rounded-lg bg-[#1b4994] px-3 py-1.5 text-xs font-black text-white hover:bg-[#0d2a5c]"
                                                 >
-                                                    배정 →
+                                                    {isMultiTeamView ? '팀 이동 →' : '배정 →'}
                                                 </button>
                                             )}
                                         </div>
                                     );
                                 })
                             ) : (
-                                weeklyRouteAudit.duplicateEntries.length === 0 ? (
+                                displayRouteAudit.duplicateEntries.length === 0 ? (
                                     <div className="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 px-4 py-8 text-center text-xs font-bold text-emerald-700">
                                         중복 배정된 노선이 없습니다! 모든 노선이 1명씩 정확히 배정되었습니다.
                                     </div>
-                                ) : weeklyRouteAudit.duplicateEntries.map(function (item, idx) {
+                                ) : displayRouteAudit.duplicateEntries.map(function (item, idx) {
                                     return (
                                         <div
-                                            key={item.dateKey + '-' + item.routeName + '-' + idx}
+                                            key={(item.teamId || '') + '-' + item.dateKey + '-' + item.routeName + '-' + idx}
                                             className="rounded-xl border border-rose-200 bg-rose-50/60 px-3.5 py-3"
                                         >
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {item.teamName && (
+                                                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-extrabold text-[#1b4994]">
+                                                        {item.teamName}
+                                                    </span>
+                                                )}
                                                 <span className="rounded bg-rose-600 px-2 py-0.5 text-xs font-black text-white">
                                                     {item.routeName}
                                                 </span>
