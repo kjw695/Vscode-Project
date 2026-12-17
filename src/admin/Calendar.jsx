@@ -22,7 +22,8 @@ import {
     RotateCcw,
     Download,
     Upload,
-    Images
+    Images,
+    X
 } from 'lucide-react';
 
 import { generateWeeklySchedule, rebalanceWeeklyScheduleDay, validateWeeklySchedule } from './utils/schedulingEngine';
@@ -350,6 +351,7 @@ export default function Calendar({
     const [remoteWeekRows, setRemoteWeekRows] = useState([]);
     const [warningsAcknowledged, setWarningsAcknowledged] = useState(false);
     const [routeAssignTarget, setRouteAssignTarget] = useState(null);
+    const [routeAuditModal, setRouteAuditModal] = useState(null); // 'uncovered' | 'duplicate' | null
     const [isScheduleSectionCollapsed, setIsScheduleSectionCollapsed] = useState(function () {
         try {
             const saved = localStorage.getItem('admin_schedule_section_collapsed');
@@ -754,6 +756,103 @@ export default function Calendar({
     const selectedDate = new Date(year, month - 1, Math.min(selectedDay, new Date(year, month, 0).getDate()));
     const selectedRecord = getDayRecord(monthSchedule, selectedDate, year, month);
     const isScheduleGenerated = Object.keys(generatedSchedule).length > 0;
+
+    // 주간 미배정(빈) 노선 및 동일 날짜·동일 노선 중복 배정 현황을 실시간 집계합니다.
+    const weeklyRouteAudit = useMemo(function () {
+        const uncoveredEntries = [];
+        const duplicateEntries = [];
+        if (!isScheduleGenerated) {
+            return { uncoveredEntries, duplicateEntries };
+        }
+
+        weekDates.forEach(function (date) {
+            const dKey = formatDate(date);
+            const dateLabel = (date.getMonth() + 1) + '/' + date.getDate() + ' (' + WEEKDAYS[date.getDay()] + ')';
+            const dayRecord = getDayRecord(generatedSchedule, date, year, month);
+            if (!dayRecord) return;
+
+            // 1) 미배정(빈) 노선 집계: 휴무 중인 고정 기사의 노선 중 subs와 extraRouteAssignments 어디에도 배정되지 않은 노선
+            activeTeamEmployees.forEach(function (emp) {
+                if (emp._isSupportMember || getEmployeeType(emp) !== 'base') return;
+                if (!isOffRecord(dayRecord, emp)) return;
+                const coveredBySub = Array.isArray(dayRecord.subs) && dayRecord.subs.some(function (subItem) {
+                    return String(subItem.targetBaseId || '') === String(emp.id) ||
+                        (subItem.targetBaseName && String(subItem.targetBaseName) === String(emp.name));
+                });
+                if (coveredBySub) return;
+
+                const extras = getExtraAssignmentsForTarget(dayRecord, emp);
+                const empRoutes = getEmployeeRouteList(emp, teamRoutes);
+                empRoutes.forEach(function (rtName) {
+                    const isRtCovered = extras.some(function (item) {
+                        return String(item.routeName || '').trim() === rtName && Boolean(item.assigneeId);
+                    });
+                    if (!isRtCovered) {
+                        uncoveredEntries.push({
+                            dateKey: dKey,
+                            dateLabel: dateLabel,
+                            routeName: rtName,
+                            employee: emp
+                        });
+                    }
+                });
+            });
+
+            // 2) 중복 배정 노선 집계: 같은 날짜에 출근한 2명 이상의 직원이 동일한 노선에 배정된 경우
+            const driversByRoute = new Map();
+            const pushRouteDriver = function (rtName, emp, roleLabel) {
+                const cleanRt = String(rtName || '').trim();
+                if (!cleanRt) return;
+                if (!driversByRoute.has(cleanRt)) {
+                    driversByRoute.set(cleanRt, []);
+                }
+                const list = driversByRoute.get(cleanRt);
+                if (!list.some(function (entry) { return String(entry.id) === String(emp.id); })) {
+                    list.push({ id: emp.id, name: emp.name || '이름 미등록', roleLabel: roleLabel });
+                }
+            };
+
+            activeTeamEmployees.forEach(function (emp) {
+                if (isOffRecord(dayRecord, emp)) return;
+                const empType = getEmployeeType(emp);
+                const isBase = !emp._isSupportMember && empType === 'base';
+                const extraItems = getExtraAssignmentsForAssignee(dayRecord, emp);
+                const isOffDaySupportOnly = extraItems.length > 0 &&
+                    extraItems.every(function (item) { return Boolean(item.assigneeWasOff); });
+
+                if (isBase && !isOffDaySupportOnly) {
+                    getEmployeeRouteList(emp, teamRoutes).forEach(function (rtName) {
+                        pushRouteDriver(rtName, emp, '고정');
+                    });
+                }
+
+                (Array.isArray(dayRecord.subs) ? dayRecord.subs : [])
+                    .filter(function (sub) { return String(sub.subId) === String(emp.id); })
+                    .forEach(function (sub) {
+                        String(sub.routeName || '').split(',').forEach(function (rtName) {
+                            pushRouteDriver(rtName, emp, '백업 대타');
+                        });
+                    });
+
+                extraItems.forEach(function (item) {
+                    pushRouteDriver(item.routeName, emp, '추가 지원');
+                });
+            });
+
+            driversByRoute.forEach(function (drivers, rtName) {
+                if (drivers.length >= 2) {
+                    duplicateEntries.push({
+                        dateKey: dKey,
+                        dateLabel: dateLabel,
+                        routeName: rtName,
+                        drivers: drivers
+                    });
+                }
+            });
+        });
+
+        return { uncoveredEntries, duplicateEntries };
+    }, [activeTeamEmployees, generatedSchedule, isScheduleGenerated, month, teamRoutes, weekDates, year]);
 
     const filteredEmployees = useMemo(function () {
         const normalisedSearch = search.trim().toLowerCase();
@@ -1571,18 +1670,114 @@ export default function Calendar({
                     ctx.fillStyle = isBackupEmployee ? '#fffbeb' : '#ffffff'; ctx.fillRect(x, y, dayWidth, rowHeight);
                     ctx.strokeStyle = '#e2e8f0'; ctx.strokeRect(x, y, dayWidth, rowHeight);
                     const info = getCellStatus(employee, date, generatedSchedule, year, month);
-                    const label = info.status === 'off' ? '휴무' : info.status === 'backup' ? ((info.assignment && info.assignment.targetBaseName) || '백업') : info.status === 'work' ? '근무' : info.status === 'outside' ? '—' : '미생성';
-                    const badgeFill = info.status === 'off' ? '#ffe4e6' : info.status === 'backup' ? '#fef3c7' : info.status === 'work' ? '#d1fae5' : '#f1f5f9';
-                    const badgeStroke = info.status === 'off' ? '#fecdd3' : info.status === 'backup' ? '#fde68a' : info.status === 'work' ? '#a7f3d0' : '#e2e8f0';
-                    const badgeText = info.status === 'off' ? '#be123c' : info.status === 'backup' ? '#92400e' : info.status === 'work' ? '#047857' : '#64748b';
-                    roundRect(x + 7, y + 9, dayWidth - 14, rowHeight - 18, 8, badgeFill, badgeStroke);
-                    ctx.fillStyle = info.status === 'backup' ? '#111827' : badgeText; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-                    ctx.fillText(label.length > 10 ? label.slice(0, 9) + '…' : label, x + dayWidth / 2, y + 32);
+                    const dKey = formatDate(date);
+                    const externalCampName = externalBusyInfo.teamLabelByEmployeeDate[String(employee.id) + '__' + dKey] || '';
+                    const extraAssigned = getExtraAssignmentsForAssignee(info.record, employee);
+                    const extraRouteNames = extraAssigned.map(function (item) { return item.routeName; });
+                    const hasExtraSupport = extraRouteNames.length > 0;
+                    const isBaseDriver = !employee._isSupportMember && getEmployeeType(employee) === 'base';
+                    const isCoveredOff = isBaseDriver && isBaseEmployeeCoveredOnDate(info.record, employee, teamRoutes);
+
+                    let line1 = '';
+                    let line2 = '';
+                    let badgeFill = '#f1f5f9';
+                    let badgeStroke = '#e2e8f0';
+                    let text1Color = '#64748b';
+                    let text2Color = '#94a3b8';
+
+                    if (info.status === 'off') {
+                        if (externalCampName) {
+                            line1 = '타 캠프';
+                            line2 = externalCampName + ' 출근';
+                            badgeFill = '#eef2ff';
+                            badgeStroke = '#c7d2fe';
+                            text1Color = '#3730a3';
+                            text2Color = '#4f46e5';
+                        } else if (isBaseDriver && !isCoveredOff) {
+                            line1 = '휴무';
+                            line2 = '백업 미배정';
+                            badgeFill = '#ffe4e6';
+                            badgeStroke = '#fb7185';
+                            text1Color = '#be123c';
+                            text2Color = '#e11d48';
+                        } else {
+                            line1 = '휴무';
+                            line2 = isCoveredOff ? '노선 지원' : '';
+                            badgeFill = '#f1f5f9';
+                            badgeStroke = '#cbd5e1';
+                            text1Color = '#475569';
+                            text2Color = '#059669';
+                        }
+                    } else if (info.status === 'backup') {
+                        const targetBase = (info.assignment && info.assignment.targetBaseName) || '백업';
+                        const targetRoute = (info.assignment && info.assignment.routeName) || '';
+                        const combinedRt = [targetRoute].concat(extraRouteNames).filter(Boolean).join(', ');
+                        line1 = targetBase;
+                        line2 = combinedRt;
+                        badgeFill = hasExtraSupport ? '#059669' : '#ea580c';
+                        badgeStroke = hasExtraSupport ? '#047857' : '#c2410c';
+                        text1Color = '#ffffff';
+                        text2Color = hasExtraSupport ? '#d1fae5' : '#ffedd5';
+                    } else if (info.status === 'work') {
+                        const isOffDaySupportOnly = hasExtraSupport &&
+                            extraAssigned.every(function (item) { return Boolean(item.assigneeWasOff); });
+                        const isBackupStandby = getEmployeeType(employee) === 'sub';
+                        if (hasExtraSupport) {
+                            const targetNames = Array.from(new Set(extraAssigned.map(function (item) { return item.targetBaseName; }).filter(Boolean)));
+                            line1 = (isBackupStandby || isOffDaySupportOnly || employee.type === 'standby' || employee._isSupportMember)
+                                ? (targetNames.join(', ') || '추가 지원')
+                                : '근무·지원';
+                            line2 = (isBackupStandby || isOffDaySupportOnly || employee.type === 'standby' || employee._isSupportMember)
+                                ? extraRouteNames.join(', ')
+                                : '+' + extraRouteNames.join(', ');
+                            badgeFill = '#059669';
+                            badgeStroke = '#047857';
+                            text1Color = '#ffffff';
+                            text2Color = '#d1fae5';
+                        } else if (isBackupStandby) {
+                            line1 = '대기/근무';
+                            line2 = '';
+                            badgeFill = '#0d9488';
+                            badgeStroke = '#0f766e';
+                            text1Color = '#ffffff';
+                            text2Color = '#ccfbf1';
+                        } else {
+                            line1 = '근무';
+                            line2 = routeLabel !== '미지정' ? routeLabel : '';
+                            badgeFill = '#2563eb';
+                            badgeStroke = '#1d4ed8';
+                            text1Color = '#ffffff';
+                            text2Color = '#dbeafe';
+                        }
+                    } else {
+                        line1 = info.status === 'outside' ? '—' : '미생성';
+                    }
+
+                    roundRect(x + 6, y + 7, dayWidth - 12, rowHeight - 14, 8, badgeFill, badgeStroke);
+                    ctx.textAlign = 'center';
+                    if (line2) {
+                        ctx.fillStyle = text1Color;
+                        ctx.font = 'bold 11px sans-serif';
+                        ctx.fillText(line1.length > 10 ? line1.slice(0, 9) + '…' : line1, x + dayWidth / 2, y + 24);
+                        ctx.fillStyle = text2Color;
+                        ctx.font = '600 10px sans-serif';
+                        ctx.fillText(line2.length > 12 ? line2.slice(0, 11) + '…' : line2, x + dayWidth / 2, y + 39);
+                    } else {
+                        ctx.fillStyle = text1Color;
+                        ctx.font = 'bold 12px sans-serif';
+                        ctx.fillText(line1.length > 10 ? line1.slice(0, 9) + '…' : line1, x + dayWidth / 2, y + 32);
+                    }
                 });
             });
             const legendY = tableY + headerHeight + rowHeight * rows.length + 27;
             ctx.textAlign = 'left'; ctx.font = '12px sans-serif'; ctx.fillStyle = '#475569';
-            const legend = [{ label: '근무', fill: '#d1fae5', x: padding + 10 }, { label: '휴무', fill: '#ffe4e6', x: padding + 105 }, { label: '백업근무', fill: '#fef3c7', x: padding + 200 }];
+            const legend = [
+                { label: '근무', fill: '#2563eb', x: padding + 10 },
+                { label: '백업', fill: '#ea580c', x: padding + 88 },
+                { label: '추가지원', fill: '#059669', x: padding + 166 },
+                { label: '타 캠프', fill: '#eef2ff', x: padding + 266 },
+                { label: '휴무', fill: '#f1f5f9', x: padding + 356 }
+            ];
             legend.forEach(function (item) {
                 roundRect(item.x, legendY - 10, 14, 14, 4, item.fill, '#e2e8f0');
                 ctx.fillStyle = '#475569'; ctx.fillText(item.label, item.x + 21, legendY + 2);
@@ -1820,6 +2015,20 @@ export default function Calendar({
 
         const extraAssigned = getExtraAssignmentsForAssignee(info.record, employee);
         const extraRouteNames = extraAssigned.map(function (item) { return item.routeName; });
+        // 초록색(추가 지원) 셀 클릭 시 휴무 전환 대신 해당 빈 노선 배정 모달을 바로 열어 수정·해제할 수 있게 합니다.
+        const handleOpenExtraSupportModal = function () {
+            const firstExtra = extraAssigned[0];
+            const targetEmp = firstExtra
+                ? activeTeamEmployees.find(function (empItem) {
+                    return String(empItem.id) === String(firstExtra.targetBaseId);
+                })
+                : null;
+            if (targetEmp) {
+                openUncoveredRouteModal(formatDate(date), targetEmp);
+                return;
+            }
+            handleToggleOff(employee, date);
+        };
 
         if (info.status === 'backup') {
             const targetBase = (info.assignment && info.assignment.targetBaseName) || '백업';
@@ -1829,8 +2038,16 @@ export default function Calendar({
             return (
                 <button
                     type="button"
-                    onClick={function () { handleToggleOff(employee, date); }}
-                    title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + ' · 누르면 휴무 지정'}
+                    onClick={function () {
+                        if (hasExtraSupport) {
+                            handleOpenExtraSupportModal();
+                            return;
+                        }
+                        handleToggleOff(employee, date);
+                    }}
+                    title={hasExtraSupport
+                        ? (targetBase + ' (' + combinedRouteText + ') · 클릭하여 추가 지원 수정/해제')
+                        : (targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + ' · 누르면 휴무 지정')}
                     className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5 ' + (
                         hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
                     )}
@@ -1860,8 +2077,8 @@ export default function Calendar({
             return (
                 <button
                     type="button"
-                    onClick={function () { handleToggleOff(employee, date); }}
-                    title={(isOffDaySupportOnly ? '휴무일 추가 지원: ' : '빈 노선 추가 지원: ') + extraRoutesLabel + ' (누르면 휴무 지정)'}
+                    onClick={handleOpenExtraSupportModal}
+                    title={(isOffDaySupportOnly ? '휴무일 추가 지원: ' : '빈 노선 추가 지원: ') + extraRoutesLabel + ' (클릭하여 추가 지원 수정/해제)'}
                     className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5"
                 >
                     <span className="w-full truncate text-center text-[9px] font-black md:text-left md:text-xs">
@@ -1886,9 +2103,15 @@ export default function Calendar({
         return (
             <button
                 type="button"
-                onClick={function () { handleToggleOff(employee, date); }}
+                onClick={function () {
+                    if (hasExtraSupport) {
+                        handleOpenExtraSupportModal();
+                        return;
+                    }
+                    handleToggleOff(employee, date);
+                }}
                 title={hasExtraSupport
-                    ? ('기본 노선(' + routeLabel + ') + 추가 지원(' + extraRouteNames.join(', ') + ') · 누르면 휴무 지정')
+                    ? ('기본 노선(' + routeLabel + ') + 추가 지원(' + extraRouteNames.join(', ') + ') · 클릭하여 추가 지원 수정/해제')
                     : '누르면 휴무 지정'}
                 className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 md:min-h-[44px] md:px-2.5 md:py-1.5 ' + (
                     hasExtraSupport
@@ -2245,7 +2468,7 @@ export default function Calendar({
 
                 {/* 선택 팀 요약 지표 카드 */}
                 {!isSelectedTeamCollapsed && (
-                    <section className="grid w-full grid-cols-3 gap-2 sm:gap-3">
+                    <section className="grid w-full grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
                         <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
                             <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
                                 <Users size={14} className="shrink-0 text-[#1b4994]" />
@@ -2266,16 +2489,52 @@ export default function Calendar({
                                 <span className="ml-0.5 text-xs font-semibold text-slate-400">명</span>
                             </div>
                         </div>
-                        <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
-                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
-                                <Truck size={14} className="shrink-0 text-amber-500" />
-                                <span className="truncate">팀 미배정 노선</span>
+                        <button
+                            type="button"
+                            onClick={function () { setRouteAuditModal('uncovered'); }}
+                            className={'min-w-0 rounded-xl border px-3 py-2.5 text-left shadow-sm transition sm:px-4 sm:py-3 ' + (
+                                (isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length) > 0
+                                    ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100/70'
+                                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                            )}
+                        >
+                            <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-500">
+                                <span className="flex min-w-0 items-center gap-1.5">
+                                    <Truck size={14} className="shrink-0 text-amber-500" />
+                                    <span className="truncate">{isScheduleGenerated ? '주간 미배정 노선' : '팀 미배정 노선'}</span>
+                                </span>
+                                {(isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length) > 0 && (
+                                    <span className="shrink-0 rounded bg-amber-600 px-1.5 py-0.5 text-[9px] font-black text-white">보기</span>
+                                )}
                             </div>
                             <div className="mt-1 text-lg font-black text-amber-600 sm:text-xl">
-                                {unassignedRoutes.length}
+                                {isScheduleGenerated ? weeklyRouteAudit.uncoveredEntries.length : unassignedRoutes.length}
                                 <span className="ml-0.5 text-xs font-semibold text-slate-400">개</span>
                             </div>
-                        </div>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={function () { setRouteAuditModal('duplicate'); }}
+                            className={'min-w-0 rounded-xl border px-3 py-2.5 text-left shadow-sm transition sm:px-4 sm:py-3 ' + (
+                                weeklyRouteAudit.duplicateEntries.length > 0
+                                    ? 'border-rose-300 bg-rose-50/80 hover:bg-rose-100/80'
+                                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                            )}
+                        >
+                            <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-500">
+                                <span className="flex min-w-0 items-center gap-1.5">
+                                    <AlertCircle size={14} className={'shrink-0 ' + (weeklyRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')} />
+                                    <span className="truncate">중복 배정 노선</span>
+                                </span>
+                                {weeklyRouteAudit.duplicateEntries.length > 0 && (
+                                    <span className="shrink-0 rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white">확인</span>
+                                )}
+                            </div>
+                            <div className={'mt-1 text-lg font-black sm:text-xl ' + (weeklyRouteAudit.duplicateEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600')}>
+                                {weeklyRouteAudit.duplicateEntries.length}
+                                <span className="ml-0.5 text-xs font-semibold text-slate-400">건</span>
+                            </div>
+                        </button>
                     </section>
                 )}
 
@@ -2645,6 +2904,127 @@ export default function Calendar({
                     )}
                 </section>
             </main>
+
+            {/* 주간 미배정 노선 / 중복 배정 노선 상세 확인 모달 */}
+            {routeAuditModal && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[1px]"
+                    role="presentation"
+                    onMouseDown={function (e) { if (e.target === e.currentTarget) setRouteAuditModal(null); }}
+                >
+                    <div className="flex max-h-[82vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" role="dialog" aria-modal="true">
+                        <div className={'flex items-center justify-between px-5 py-4 text-white ' + (routeAuditModal === 'duplicate' ? 'bg-rose-700' : 'bg-[#0d2a5c]')}>
+                            <div>
+                                <h3 className="text-sm font-black sm:text-base">
+                                    {routeAuditModal === 'duplicate'
+                                        ? ('중복 배정 노선 확인 (' + weeklyRouteAudit.duplicateEntries.length + '건)')
+                                        : ('주간 미배정(빈) 노선 (' + weeklyRouteAudit.uncoveredEntries.length + '개)')}
+                                </h3>
+                                <p className="mt-0.5 text-xs text-white/80">
+                                    {routeAuditModal === 'duplicate'
+                                        ? '같은 날짜에 2명 이상이 동일 노선에 배정된 항목입니다.'
+                                        : '항목을 누르면 바로 빈 노선 배정 창으로 이동합니다.'}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={function () { setRouteAuditModal(null); }}
+                                aria-label="닫기"
+                                className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 space-y-2 overflow-y-auto p-4">
+                            {routeAuditModal === 'uncovered' ? (
+                                weeklyRouteAudit.uncoveredEntries.length === 0 ? (
+                                    <div className="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 px-4 py-8 text-center text-xs font-bold text-emerald-700">
+                                        이번 주 미배정(빈) 노선이 없습니다! 모든 노선이 정상 배정되었습니다.
+                                    </div>
+                                ) : weeklyRouteAudit.uncoveredEntries.map(function (item, idx) {
+                                    return (
+                                        <div
+                                            key={item.dateKey + '-' + item.routeName + '-' + idx}
+                                            className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-2.5"
+                                        >
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="rounded bg-slate-900 px-2 py-0.5 text-xs font-black text-white">
+                                                        {item.routeName}
+                                                    </span>
+                                                    <span className="text-xs font-bold text-slate-700">{item.dateLabel}</span>
+                                                </div>
+                                                <p className="mt-0.5 text-[11px] text-slate-500">
+                                                    휴무 기사: <strong className="text-slate-700">{item.employee.name}</strong>
+                                                </p>
+                                            </div>
+                                            {scheduleStatus !== 'confirmed' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={function () {
+                                                        setRouteAuditModal(null);
+                                                        openUncoveredRouteModal(item.dateKey, item.employee);
+                                                    }}
+                                                    className="shrink-0 rounded-lg bg-[#1b4994] px-3 py-1.5 text-xs font-black text-white hover:bg-[#0d2a5c]"
+                                                >
+                                                    배정 →
+                                                </button>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                            ) : (
+                                weeklyRouteAudit.duplicateEntries.length === 0 ? (
+                                    <div className="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 px-4 py-8 text-center text-xs font-bold text-emerald-700">
+                                        중복 배정된 노선이 없습니다! 모든 노선이 1명씩 정확히 배정되었습니다.
+                                    </div>
+                                ) : weeklyRouteAudit.duplicateEntries.map(function (item, idx) {
+                                    return (
+                                        <div
+                                            key={item.dateKey + '-' + item.routeName + '-' + idx}
+                                            className="rounded-xl border border-rose-200 bg-rose-50/60 px-3.5 py-3"
+                                        >
+                                            <div className="flex items-center gap-2">
+                                                <span className="rounded bg-rose-600 px-2 py-0.5 text-xs font-black text-white">
+                                                    {item.routeName}
+                                                </span>
+                                                <span className="text-xs font-black text-slate-800">{item.dateLabel}</span>
+                                                <span className="text-[11px] font-bold text-rose-700">({item.drivers.length}명 중복)</span>
+                                            </div>
+                                            <div className="mt-2 flex flex-wrap gap-1.5">
+                                                {item.drivers.map(function (drv) {
+                                                    return (
+                                                        <span
+                                                            key={String(drv.id)}
+                                                            className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                                                        >
+                                                            <span>{drv.name}</span>
+                                                            <span className="rounded bg-slate-100 px-1 py-0.5 text-[10px] font-semibold text-slate-500">
+                                                                {drv.roleLabel}
+                                                            </span>
+                                                        </span>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+
+                        <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-4 py-3">
+                            <button
+                                type="button"
+                                onClick={function () { setRouteAuditModal(null); }}
+                                className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                            >
+                                닫기
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <UncoveredRouteAssignModal
                 isOpen={Boolean(routeAssignTarget)}
