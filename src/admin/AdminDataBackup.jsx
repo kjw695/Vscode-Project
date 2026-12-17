@@ -47,7 +47,14 @@ const formatDate = (value) => {
     });
 };
 
-export default function AdminDataBackup({ onBack, currentData, onRestored, embedded = false }) {
+export default function AdminDataBackup({
+    onBack,
+    currentData,
+    onRestored,
+    onLocalRestore,
+    isLocalMode = false,
+    embedded = false
+}) {
     const [backups, setBackups] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -58,10 +65,35 @@ export default function AdminDataBackup({ onBack, currentData, onRestored, embed
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
 
+    const readLocalBackups = () => {
+        try {
+            const raw = window.localStorage.getItem('local_admin_audit_backups');
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (err) {
+            return [];
+        }
+    };
+
+    const writeLocalBackups = (list) => {
+        try {
+            window.localStorage.setItem('local_admin_audit_backups', JSON.stringify(list.slice(0, 20)));
+        } catch (err) {
+            console.warn('[AdminDataBackup] 로컬 백업 저장 실패:', err);
+        }
+    };
+
     const refreshBackups = useCallback(async (isRefresh = false) => {
         if (isRefresh) setRefreshing(true);
         else setLoading(true);
         setError('');
+
+        if (isLocalMode) {
+            setBackups(readLocalBackups());
+            setLoading(false);
+            setRefreshing(false);
+            return;
+        }
 
         try {
             const rows = await fetchMyOrganizationAdminBackups();
@@ -72,7 +104,7 @@ export default function AdminDataBackup({ onBack, currentData, onRestored, embed
             setLoading(false);
             setRefreshing(false);
         }
-    }, []);
+    }, [isLocalMode]);
 
     useEffect(() => {
         refreshBackups();
@@ -92,6 +124,25 @@ export default function AdminDataBackup({ onBack, currentData, onRestored, embed
         setNotice('');
 
         try {
+            if (isLocalMode) {
+                const nextEntry = {
+                    id: 'local_backup_' + Date.now(),
+                    created_at: new Date().toISOString(),
+                    backup_type: 'manual',
+                    source_version: '로컬',
+                    description: '관리자 수동 백업',
+                    snapshot: {
+                        regions: currentData?.regions || [],
+                        teams: currentData?.teams || [],
+                        employees: currentData?.employees || [],
+                        routes: currentData?.routes || []
+                    }
+                };
+                writeLocalBackups([nextEntry, ...readLocalBackups()]);
+                await refreshBackups(true);
+                setNotice('현재 데이터를 이 기기의 백업·감사 로그에 저장했습니다.');
+                return;
+            }
             await createMyOrganizationAdminBackup('관리자 수동 백업');
             await refreshBackups(true);
             setNotice('현재 회사 관리자 데이터를 백업했습니다.');
@@ -103,6 +154,14 @@ export default function AdminDataBackup({ onBack, currentData, onRestored, embed
     };
 
     const handlePreview = async (backup) => {
+        if (isLocalMode) {
+            if (!backup?.snapshot) {
+                setError('선택한 백업의 데이터를 찾을 수 없습니다.');
+                return;
+            }
+            setPreview(backup);
+            return;
+        }
         setPreviewLoadingId(backup.id);
         setError('');
         setNotice('');
@@ -133,6 +192,27 @@ export default function AdminDataBackup({ onBack, currentData, onRestored, embed
         setNotice('');
 
         try {
+            if (isLocalMode) {
+                const preRestoreEntry = {
+                    id: 'local_backup_' + Date.now(),
+                    created_at: new Date().toISOString(),
+                    backup_type: 'pre_restore',
+                    source_version: '로컬',
+                    description: '복구 직전 자동 백업',
+                    snapshot: {
+                        regions: currentData?.regions || [],
+                        teams: currentData?.teams || [],
+                        employees: currentData?.employees || [],
+                        routes: currentData?.routes || []
+                    }
+                };
+                writeLocalBackups([preRestoreEntry, ...readLocalBackups()]);
+                onLocalRestore?.(preview.snapshot);
+                setPreview(null);
+                window.alert('복구가 완료됐습니다. 복구 직전 데이터도 별도 백업으로 보관했습니다.');
+                await refreshBackups(true);
+                return;
+            }
             await restoreMyOrganizationAdminBackup(preview.id);
             setPreview(null);
             window.alert('복구가 완료됐습니다. 복구 직전 데이터도 별도 백업으로 보관했습니다.');

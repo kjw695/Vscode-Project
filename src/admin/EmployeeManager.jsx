@@ -180,7 +180,9 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
         const match = String(safeEmployee.pattern).match(/[1-6]/);
         setWorkDays(match ? Number(match[0]) : 5);
         setEditType(getNormalizedEmployeeType(safeEmployee));
-        const initialTeamId = safeEmployee.accountMember ? (safeEmployee.team_id ?? '') : (safeEmployee.team_id || teams[0]?.id || '');
+        const initialTeamId = safeEmployee.team_id !== undefined && safeEmployee.team_id !== null
+            ? safeEmployee.team_id
+            : '';
         setEditTeamId(initialTeamId);
         setEditSupportTeamIds(
             Array.isArray(safeEmployee.supportTeamIds)
@@ -716,7 +718,23 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                     <input name="name" required defaultValue={selectedEmployee.name || ''} placeholder="이름" className="w-full rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-3 text-sm font-semibold outline-none focus:border-indigo-500" />
                                 </div>
                                 <div>
-                                    <label className="mb-1 block truncate text-xs font-black text-gray-600">소속 팀</label>
+                                    <div className="mb-1 flex items-center justify-between gap-1">
+                                        <label className="block truncate text-xs font-black text-gray-600">소속 팀</label>
+                                        {editTeamId !== '' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setEditTeamId('');
+                                                    setEditRouteIds([]);
+                                                    setIsRouteListOpen(false);
+                                                    setRouteListFilter('all');
+                                                }}
+                                                className="shrink-0 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-black text-rose-700 hover:bg-rose-100"
+                                            >
+                                                배정 취소
+                                            </button>
+                                        )}
+                                    </div>
                                     <RegionTeamDropdown
                                         name="team_id"
                                         teams={teams}
@@ -733,6 +751,9 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                             setRouteListFilter('all');
                                         }}
                                     />
+                                    {editTeamId === '' && (
+                                        <p className="mt-1 text-[10px] font-bold text-amber-700">미배정 (저장 시 팀·노선 배정이 해제됩니다)</p>
+                                    )}
                                 </div>
                                 <div>
                                     <label className="mb-1 block text-xs font-black text-gray-600">구분</label>

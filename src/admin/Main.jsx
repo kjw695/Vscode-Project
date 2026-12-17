@@ -34,10 +34,14 @@ function AdminDashboard({ onBack }) {
 
     const {
         employees,
+        setEmployees,
         memberSyncStatus,
         regions,
+        setRegions,
         teams,
+        setTeams,
         routes,
+        setRoutes,
         scope,
         syncStatus,
         organizationId,
@@ -421,12 +425,20 @@ function AdminDashboard({ onBack }) {
             )}
 
             {currentView === 'adminBackup' && (
-                scope === 'shared' && organizationRole === 'owner' ? (
+                (scope === 'shared' && organizationRole === 'owner') || scope === 'local' ? (
                     <AdminDataBackup
                         embedded
+                        isLocalMode={scope !== 'shared'}
                         onBack={() => setCurrentView('home')}
                         currentData={{ regions, teams, employees, routes }}
                         onRestored={reloadSharedState}
+                        onLocalRestore={(snapshot) => {
+                            if (!snapshot) return;
+                            setRegions(Array.isArray(snapshot.regions) ? snapshot.regions : []);
+                            setTeams(Array.isArray(snapshot.teams) ? snapshot.teams : []);
+                            setEmployees(Array.isArray(snapshot.employees) ? snapshot.employees : []);
+                            setRoutes(Array.isArray(snapshot.routes) ? snapshot.routes : []);
+                        }}
                     />
                 ) : (
                     <div className="mx-auto max-w-xl p-6">

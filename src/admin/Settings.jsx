@@ -13,11 +13,13 @@ import {
     Pencil,
     Check,
     X,
-    Search
+    Search,
+    AlertTriangle,
+    ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useAdminData } from './contexts/DataContext';
-import { fetchMyVendorInfo } from '../services/teamService';
+import { createMyOrganizationAdminBackup, fetchMyVendorInfo } from '../services/teamService';
 
 const DEFAULT_REGION = '기본 지역';
 const getTeamRegion = (team) => team?.region || DEFAULT_REGION;
@@ -36,7 +38,11 @@ const { user: currentUser, profile } = useAuth();
         regions = [],
         setRegions,
         employees = [],
-        routes = []
+        setEmployees,
+        routes = [],
+        setRoutes,
+        scope,
+        organizationRole
     } = useAdminData();
 
     const [newRegionName, setNewRegionName] = useState('');
@@ -53,6 +59,8 @@ const { user: currentUser, profile } = useAuth();
         }
     });
     const [editing, setEditing] = useState(null);
+    const [teamDeleteDialog, setTeamDeleteDialog] = useState(null);
+    const [isDeletingTeam, setIsDeletingTeam] = useState(false);
     const [notice, setNotice] = useState('');
     const [addedTeamId, setAddedTeamId] = useState(null);
 
@@ -333,13 +341,54 @@ useEffect(() => {
         setNotice(region + ' 지역에 ' + getShiftLabel(newTeam.shift) + ' ' + name + ' 팀을 추가했습니다.');
     };
 
-    const handleDeleteRegion = (region) => {
+    // 삭제 직전 현재 상태 스냅샷을 공용 서버(백업·감사 로그) 및 로컬 감사 보관함에 기록합니다.
+    const recordPreDeleteAuditBackup = async (description) => {
+        let serverBackedUp = false;
+        try {
+            const existingRaw = window.localStorage.getItem('local_admin_audit_backups');
+            const existingList = existingRaw ? JSON.parse(existingRaw) : [];
+            const nextEntry = {
+                id: 'local_backup_' + Date.now(),
+                created_at: new Date().toISOString(),
+                backup_type: 'automatic',
+                description,
+                snapshot: { regions, teams, employees, routes }
+            };
+            const trimmed = [nextEntry, ...(Array.isArray(existingList) ? existingList : [])].slice(0, 20);
+            window.localStorage.setItem('local_admin_audit_backups', JSON.stringify(trimmed));
+        } catch (localErr) {
+            console.warn('[Settings] 로컬 감사 백업 저장 실패:', localErr);
+        }
+
+        if (scope === 'shared' && organizationRole === 'owner') {
+            try {
+                await createMyOrganizationAdminBackup(description);
+                serverBackedUp = true;
+            } catch (backupError) {
+                console.error('[Settings] 삭제 전 서버 백업 생성 실패:', backupError);
+                const proceedWithoutServerBackup = window.confirm(
+                    '삭제 전 공용 서버 백업 생성에 실패했습니다.\n그래도 삭제를 계속 진행할까요? (취소하면 삭제를 중단합니다)'
+                );
+                if (!proceedWithoutServerBackup) {
+                    return { aborted: true, serverBackedUp: false };
+                }
+            }
+        }
+        return { aborted: false, serverBackedUp };
+    };
+
+    const handleDeleteRegion = async (region) => {
         const regionTeams = teams.filter((team) => getTeamRegion(team) === region);
         if (regionTeams.length > 0) {
             window.alert('이 지역에는 팀이 ' + regionTeams.length + '개 있습니다. 팀을 다른 지역으로 옮기거나 삭제한 뒤 지역을 삭제해주세요.');
             return;
         }
-        if (!window.confirm(region + ' 지역을 삭제할까요?')) return;
+        if (!window.confirm(
+            `⚠️ 경고: [${region}] 지역을 삭제하시겠습니까?\n삭제 직전 상태는 [백업 · 감사 로그]에 기록되어 언제든 되돌릴 수 있습니다.`
+        )) return;
+
+        const backupRes = await recordPreDeleteAuditBackup(`지역 삭제 전 자동 백업: ${region}`);
+        if (backupRes.aborted) return;
 
         setRegions((previous) => previous.filter((item) => item !== region));
         setExpandedRegions((previous) => {
@@ -347,28 +396,97 @@ useEffect(() => {
             delete next[region];
             return next;
         });
-        setNotice(region + ' 지역을 삭제했습니다.');
+        setNotice(region + ' 지역을 삭제했습니다. 삭제 직전 상태가 [백업 · 감사 로그]에 기록되었습니다.');
     };
 
     const handleDeleteTeam = (team) => {
-        const employeeCount = employees.filter((employee) => String(employee.team_id) === String(team.id)).length;
-        const routeCount = routes.filter((route) => String(route.team_id) === String(team.id)).length;
+        const teamIdStr = String(team.id);
+        const employeeCount = employees.filter((employee) => String(employee.team_id) === teamIdStr).length;
+        const routeCount = routes.filter((route) => String(route.team_id) === teamIdStr).length;
+        const supportCount = employees.filter(
+            (employee) => Array.isArray(employee.supportTeamIds) &&
+                employee.supportTeamIds.some((id) => String(id) === teamIdStr)
+        ).length;
+        const otherTeams = teams.filter((item) => String(item.id) !== teamIdStr);
 
-        if (employeeCount > 0 || routeCount > 0) {
-            window.alert(
-                '이 팀에는 직원 ' + employeeCount + '명, 노선 ' + routeCount + '개가 연결되어 있습니다. ' +
-                '직원과 노선을 먼저 옮기거나 정리해야 삭제할 수 있습니다.'
+        window.__adminSettingsHasOverlay = true;
+        setTeamDeleteDialog({
+            team,
+            employeeCount,
+            routeCount,
+            supportCount,
+            otherTeams,
+            action: 'unassign',
+            transferTeamId: otherTeams[0] ? String(otherTeams[0].id) : ''
+        });
+    };
+
+    const handleConfirmDeleteTeam = async () => {
+        if (!teamDeleteDialog || isDeletingTeam) return;
+        const { team, employeeCount, routeCount, action, transferTeamId } = teamDeleteDialog;
+        const teamIdStr = String(team.id);
+        const isTransfer = action === 'transfer' && transferTeamId;
+        const transferTargetTeam = isTransfer
+            ? teams.find((item) => String(item.id) === String(transferTeamId))
+            : null;
+
+        setIsDeletingTeam(true);
+        try {
+            const detailSummary = isTransfer && transferTargetTeam
+                ? `직원 ${employeeCount}명·노선 ${routeCount}개를 [${transferTargetTeam.name}]으로 이동`
+                : `직원 ${employeeCount}명 미배정 전환 · 노선 ${routeCount}개 삭제`;
+            const auditDescription = `팀 삭제 전 자동 백업: ${getTeamRegion(team)} · ${team.name} (${detailSummary})`;
+
+            const backupRes = await recordPreDeleteAuditBackup(auditDescription);
+            if (backupRes.aborted) {
+                setIsDeletingTeam(false);
+                return;
+            }
+
+            // 1) 직원 소속 및 겸직 목록 정리
+            setEmployees((previous) => previous.map((employee) => {
+                const isPrimary = String(employee.team_id) === teamIdStr;
+                const prevSupports = Array.isArray(employee.supportTeamIds) ? employee.supportTeamIds : [];
+                const cleanedSupports = prevSupports.filter((id) => String(id) !== teamIdStr);
+                const supportChanged = cleanedSupports.length !== prevSupports.length;
+
+                if (!isPrimary && !supportChanged) return employee;
+
+                const nextTeamId = isPrimary
+                    ? (isTransfer && transferTargetTeam ? transferTargetTeam.id : '')
+                    : employee.team_id;
+                const finalSupports = cleanedSupports.filter((id) => String(id) !== String(nextTeamId));
+
+                return {
+                    ...employee,
+                    team_id: nextTeamId,
+                    supportTeamIds: finalSupports,
+                    includeSupportInAutoSchedule: finalSupports.length > 0 ? Boolean(employee.includeSupportInAutoSchedule) : false
+                };
+            }));
+
+            // 2) 노선 정리 (이관 또는 삭제)
+            if (isTransfer && transferTargetTeam) {
+                setRoutes((previous) => previous.map((route) =>
+                    String(route.team_id) === teamIdStr
+                        ? { ...route, team_id: transferTargetTeam.id }
+                        : route
+                ));
+            } else {
+                setRoutes((previous) => previous.filter((route) => String(route.team_id) !== teamIdStr));
+            }
+
+            // 3) 팀 삭제
+            setTeams((previous) => previous.filter((item) => String(item.id) !== teamIdStr));
+
+            window.__adminSettingsHasOverlay = false;
+            setTeamDeleteDialog(null);
+            setNotice(
+                `${team.name} 팀을 삭제했습니다 (${detailSummary}). 삭제 직전 상태가 [백업 · 감사 로그]에 기록되어 언제든 되돌릴 수 있습니다.`
             );
-            return;
+        } finally {
+            setIsDeletingTeam(false);
         }
-        if (teams.length <= 1) {
-            window.alert('최소 1개의 팀은 유지되어야 합니다.');
-            return;
-        }
-        if (!window.confirm(team.name + ' 팀을 삭제할까요?')) return;
-
-        setTeams((previous) => previous.filter((item) => String(item.id) !== String(team.id)));
-        setNotice(team.name + ' 팀을 삭제했습니다.');
     };
 
     const openRegionEditor = (region) => {
@@ -733,6 +851,156 @@ useEffect(() => {
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* 팀 삭제 경고 · 정리 방식 선택 및 자동 백업 안내 모달 */}
+            {teamDeleteDialog && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
+                    role="presentation"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget && !isDeletingTeam) {
+                            window.__adminSettingsHasOverlay = false;
+                            setTeamDeleteDialog(null);
+                        }
+                    }}
+                >
+                    <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-rose-200 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="delete-team-dialog-title">
+                        <div className="flex items-center justify-between border-b border-rose-100 bg-rose-50 px-5 py-4">
+                            <div className="flex items-center gap-2.5">
+                                <div className="rounded-xl bg-rose-100 p-2 text-rose-600">
+                                    <AlertTriangle size={20} />
+                                </div>
+                                <div>
+                                    <h2 id="delete-team-dialog-title" className="text-base font-black text-rose-950">
+                                        팀 삭제 경고 · 확인
+                                    </h2>
+                                    <p className="text-xs font-semibold text-rose-700">
+                                        {getTeamRegion(teamDeleteDialog.team)} · {getShiftLabel(getTeamShift(teamDeleteDialog.team))} · {teamDeleteDialog.team.name}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={isDeletingTeam}
+                                onClick={() => {
+                                    window.__adminSettingsHasOverlay = false;
+                                    setTeamDeleteDialog(null);
+                                }}
+                                aria-label="팀 삭제 창 닫기"
+                                className="rounded-lg p-1.5 text-rose-400 hover:bg-rose-100 hover:text-rose-700"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div className="space-y-4 p-5">
+                            <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5 text-xs leading-5 text-rose-900">
+                                <p className="font-black">
+                                    이 팀을 삭제하면 연결된 소속 정보와 노선 배치가 변경됩니다.
+                                </p>
+                                <p className="mt-1">
+                                    현재 연결됨: <strong>소속 직원 {teamDeleteDialog.employeeCount}명</strong> · <strong>노선 {teamDeleteDialog.routeCount}개</strong>
+                                    {teamDeleteDialog.supportCount > 0 ? ` · 겸직 참조 ${teamDeleteDialog.supportCount}명` : ''}
+                                </p>
+                                {teamDeleteDialog.otherTeams.length === 0 && (
+                                    <p className="mt-1.5 font-bold text-amber-800">
+                                        ※ 마지막 남은 팀입니다. 삭제 후에도 언제든 새 팀을 만들거나 엑셀 업로드로 다시 구성할 수 있습니다.
+                                    </p>
+                                )}
+                            </div>
+
+                            {(teamDeleteDialog.employeeCount > 0 || teamDeleteDialog.routeCount > 0) && (
+                                <div className="space-y-2.5">
+                                    <p className="text-xs font-black text-slate-700">연결된 직원·노선 처리 방식 선택</p>
+
+                                    <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                                        teamDeleteDialog.action === 'unassign'
+                                            ? 'border-[#1b4994] bg-blue-50/50'
+                                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                                    }`}>
+                                        <input
+                                            type="radio"
+                                            name="teamDeleteAction"
+                                            checked={teamDeleteDialog.action === 'unassign'}
+                                            onChange={() => setTeamDeleteDialog((prev) => ({ ...prev, action: 'unassign' }))}
+                                            className="mt-0.5 h-4 w-4 text-[#1b4994]"
+                                        />
+                                        <div className="text-xs">
+                                            <p className="font-black text-slate-900">직원 배정 취소(미배정 전환) 후 팀·노선 삭제</p>
+                                            <p className="mt-0.5 text-slate-500">
+                                                직원 {teamDeleteDialog.employeeCount}명은 삭제하지 않고 <strong>미배정(팀 없음)</strong> 상태로 보관하며, 이 팀의 노선 {teamDeleteDialog.routeCount}개만 삭제합니다.
+                                            </p>
+                                        </div>
+                                    </label>
+
+                                    {teamDeleteDialog.otherTeams.length > 0 && (
+                                        <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                                            teamDeleteDialog.action === 'transfer'
+                                                ? 'border-[#1b4994] bg-blue-50/50'
+                                                : 'border-slate-200 bg-white hover:bg-slate-50'
+                                        }`}>
+                                            <input
+                                                type="radio"
+                                                name="teamDeleteAction"
+                                                checked={teamDeleteDialog.action === 'transfer'}
+                                                onChange={() => setTeamDeleteDialog((prev) => ({ ...prev, action: 'transfer' }))}
+                                                className="mt-0.5 h-4 w-4 text-[#1b4994]"
+                                            />
+                                            <div className="min-w-0 flex-1 text-xs">
+                                                <p className="font-black text-slate-900">다른 팀으로 직원·노선 일괄 이동 후 팀 삭제</p>
+                                                <p className="mt-0.5 text-slate-500">선택한 팀으로 모든 소속 직원과 노선을 그대로 이관합니다.</p>
+                                                {teamDeleteDialog.action === 'transfer' && (
+                                                    <select
+                                                        value={teamDeleteDialog.transferTeamId}
+                                                        onChange={(e) => setTeamDeleteDialog((prev) => ({ ...prev, transferTeamId: e.target.value }))}
+                                                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-800 outline-none focus:border-[#1b4994]"
+                                                    >
+                                                        {teamDeleteDialog.otherTeams.map((other) => (
+                                                            <option key={other.id} value={String(other.id)}>
+                                                                {getTeamRegion(other)} · {getShiftLabel(getTeamShift(other))} · {other.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                )}
+                                            </div>
+                                        </label>
+                                    )}
+                                </div>
+                            )}
+
+                            <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-[11px] leading-4 text-emerald-900">
+                                <ShieldCheck size={16} className="mt-0.5 shrink-0 text-emerald-600" />
+                                <span>
+                                    삭제 실행 직전 현재 전체 데이터가 <strong>[백업 · 감사 로그]</strong>에 자동 백업되므로, 실수로 삭제하더라도 언제든 1클릭으로 되돌릴 수 있습니다.
+                                </span>
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    disabled={isDeletingTeam}
+                                    onClick={() => {
+                                        window.__adminSettingsHasOverlay = false;
+                                        setTeamDeleteDialog(null);
+                                    }}
+                                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                >
+                                    취소
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isDeletingTeam}
+                                    onClick={handleConfirmDeleteTeam}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-black text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                    <Trash2 size={14} />
+                                    {isDeletingTeam ? '백업 기록 및 삭제 중...' : '백업 기록 후 팀 삭제하기'}
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             )}
