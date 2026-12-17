@@ -57,6 +57,7 @@ export function generateWeeklySchedule(options = {}) {
         fixedDaysOff: options.fixedDaysOff || [],
         substituteWorkHistory: options.substituteWorkHistory || [],
         externalBusyDatesByEmployee: options.externalBusyDatesByEmployee || {},
+        reservedExternalDaysByEmployee: options.reservedExternalDaysByEmployee || {},
         // 격주 패턴은 월이 바뀌어도 초기화하지 않고 주차를 연속해서 계산합니다.
         weekIndexOffset: getStableWeekIndex(sunday)
     });
@@ -69,6 +70,7 @@ function generateScheduleForWeeks(options) {
     const fixedDaysOff = options.fixedDaysOff || [];
     const substituteWorkHistory = options.substituteWorkHistory || [];
     const externalBusyDatesByEmployee = options.externalBusyDatesByEmployee || {};
+    const reservedExternalDaysByEmployee = options.reservedExternalDaysByEmployee || {};
     const weekIndexOffset = Number(options.weekIndexOffset || 0);
 
     const activeEmployees = employees.filter(function (employee) {
@@ -183,11 +185,14 @@ function generateScheduleForWeeks(options) {
 
         weeks.forEach(function (weekDates, weekIndex) {
             const rawWorkDays = getWorkDaysForWeek(employee, weekIndexOffset + weekIndex);
-            // 타 캠프(겸직)에서 이번 주 이미 근무하는 일수만큼 현재 캠프의 목표 근무일수를 차감하여 주간 휴무일을 보장합니다.
+            // 타 캠프(겸직)에서 이번 주 이미 확정/저장된 출근일수 또는 미생성 겸직 팀의 사전 예약 지원일수만큼
+            // 현재 캠프의 목표 근무일수를 차감하여, 어느 캠프를 먼저 생성해도 총 근무일수와 휴무일을 보장합니다.
             const externalWorkDaysInWeek = weekDates.filter(function (dateKey) {
                 return externalBusySet.has(dateKey);
             }).length;
-            const workDays = Math.max(0, rawWorkDays - externalWorkDaysInWeek);
+            const reservedDays = Math.max(0, Number(reservedExternalDaysByEmployee[String(employee.id)] || 0));
+            const effectiveExternalDays = Math.max(externalWorkDaysInWeek, reservedDays);
+            const workDays = Math.max(0, rawWorkDays - effectiveExternalDays);
             const targetOffCount = Math.max(0, weekDates.length - Math.min(workDays, weekDates.length));
             if (rawWorkDays >= 7) {
                 warnings.push(

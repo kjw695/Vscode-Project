@@ -318,6 +318,21 @@ describe('weeklyScheduleImport 역분석 및 자동 분류 엔진', () => {
         const standbyOffDates = scheduleKeys.filter((d) => crossCampResult.schedule[d].offEmployeeIds.includes('E_STANDBY'));
         expect(standbyOffDates).toHaveLength(7);
 
+        // 1-2. 반대로 청주1을 먼저 생성(천안1 미저장)해도 천안 지원 2일 예약이 있으면 주 4일 직원은 청주에 2일만 배정됨
+        const cheongjuFirstResult = generateWeeklySchedule({
+            weekStart: '2024-11-24',
+            employees: [
+                { id: 'E_FOUR', name: '김사일', team_id: 'T_CJ', type: 'base', pattern: '주 4일', active: true }
+            ],
+            reservedExternalDaysByEmployee: {
+                E_FOUR: 2
+            }
+        });
+        const cjFirstOffDates = Object.keys(cheongjuFirstResult.schedule).filter(
+            (d) => cheongjuFirstResult.schedule[d].offEmployeeIds.includes('E_FOUR')
+        );
+        expect(cjFirstOffDates).toHaveLength(5); // 7일 - (4일 - 천안예약 2일) = 5일 비출근 -> 청주 2일만 출근!
+
         // 2. 엑셀 출력: 전일 휴무인 예비 인원은 엑셀에서 제외됨
         const weekDates = scheduleKeys.map((key) => {
             const [y, m, d] = key.split('-').map(Number);

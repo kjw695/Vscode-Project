@@ -765,6 +765,7 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
     // 각 loginId의 주 소속 캠프 및 겸직(지원) 캠프 결정 (근무일수 및 전체 행 수가 가장 많은 캠프가 주 소속)
     const primaryCampByLoginId = new Map();
     const supportCampKeysByLoginId = new Map();
+    const supportCampWorkDaysByLoginId = new Map();
     const crossCampNotesByLoginId = new Map();
 
     driverCampStats.forEach((perCampMap, loginId) => {
@@ -784,12 +785,20 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
                 loginId,
                 extraCamps.map((item) => item.campKey)
             );
+            const daysMap = {};
+            extraCamps.forEach((item) => {
+                if (item.workDates.size > 0) {
+                    daysMap[item.campKey] = item.workDates.size;
+                }
+            });
+            supportCampWorkDaysByLoginId.set(loginId, daysMap);
             const extraSummary = extraCamps
                 .map((item) => `${item.campName} ${item.workDates.size}일`)
                 .join(', ');
             crossCampNotesByLoginId.set(loginId, `타 캠프 지원 감지 (${extraSummary})`);
         } else {
             supportCampKeysByLoginId.set(loginId, []);
+            supportCampWorkDaysByLoginId.set(loginId, {});
         }
     });
 
@@ -948,6 +957,7 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
                     : allowedRotations);
 
             const detectedSupportCampKeys = supportCampKeysByLoginId.get(loginId) || [];
+            const detectedSupportWorkDays = supportCampWorkDaysByLoginId.get(loginId) || {};
 
             proposedEmployees.push({
                 key: `emp_${loginId}`,
@@ -966,6 +976,7 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
                 excelRotations: fallbackRotations,
                 detectedSupportCampKeys,
                 supportCampKeys: detectedSupportCampKeys,
+                supportCampWorkDays: detectedSupportWorkDays,
                 includeSupportInAutoSchedule: Boolean(matchedExistingEmp?.includeSupportInAutoSchedule),
                 existingEmployeeId: matchedExistingEmp ? matchedExistingEmp.id : null,
                 matchedMemberId: matchedMember ? String(matchedMember.member_id) : null,
@@ -1122,12 +1133,20 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
                 ? 'standby'
                 : 'base';
 
-        // 겸직/지원 캠프 키 목록을 실제 팀 ID 배열로 변환합니다. (주 소속 팀은 제외)
-        const resolvedSupportTeamIds = Array.from(new Set(
-            (Array.isArray(empPlan.supportCampKeys) ? empPlan.supportCampKeys : [])
-                .map((supCampKey) => resolvedTeamIdByCampKey.get(supCampKey))
-                .filter((id) => id !== undefined && String(id) !== String(targetTeamId))
-        ));
+        // 겸직/지원 캠프 키 목록을 실제 팀 ID 배열과 캠프별 주간 지원 일수 맵으로 변환합니다.
+        const resolvedSupportTeamIds = [];
+        const resolvedSupportTeamWorkDays = {};
+        (Array.isArray(empPlan.supportCampKeys) ? empPlan.supportCampKeys : []).forEach((supCampKey) => {
+            const supTeamId = resolvedTeamIdByCampKey.get(supCampKey);
+            if (supTeamId === undefined || String(supTeamId) === String(targetTeamId)) return;
+            if (!resolvedSupportTeamIds.some((id) => String(id) === String(supTeamId))) {
+                resolvedSupportTeamIds.push(supTeamId);
+            }
+            const daysVal = Number(empPlan.supportCampWorkDays?.[supCampKey] || 0);
+            if (daysVal > 0) {
+                resolvedSupportTeamWorkDays[String(supTeamId)] = daysVal;
+            }
+        });
 
         const existingIndex = empPlan.existingEmployeeId != null
             ? nextEmployees.findIndex((emp) => String(emp.id) === String(empPlan.existingEmployeeId))
@@ -1151,6 +1170,10 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
                 type: normalizedType,
                 team_id: targetTeamId,
                 supportTeamIds: mergedSupportTeamIds,
+                supportTeamWorkDays: {
+                    ...(prevEmp.supportTeamWorkDays || {}),
+                    ...resolvedSupportTeamWorkDays
+                },
                 includeSupportInAutoSchedule: Boolean(empPlan.includeSupportInAutoSchedule),
                 pattern: empPlan.pattern || prevEmp.pattern || '주 5일',
                 target: normalizedType === 'sub' ? (prevEmp.target || '전지역 백업') : '',
@@ -1174,6 +1197,7 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
                 type: normalizedType,
                 team_id: targetTeamId,
                 supportTeamIds: resolvedSupportTeamIds,
+                supportTeamWorkDays: resolvedSupportTeamWorkDays,
                 includeSupportInAutoSchedule: Boolean(empPlan.includeSupportInAutoSchedule),
                 pattern: empPlan.pattern || '주 5일',
                 target: normalizedType === 'sub' ? '전지역 백업' : '',

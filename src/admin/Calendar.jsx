@@ -804,13 +804,83 @@ export default function Calendar({
                     route: getEmployeeRoute(employee, routes)
                 });
             });
+            // 아직 근무표가 저장되지 않은 겸직(지원) 팀이 있는 경우,
+            // 주 소속 팀(예: 청주1)을 먼저 생성할 때도 겸직 팀(예: 천안1)에 배정될 지원 일수를 미리 차감합니다.
+            const reservedExternalDaysByEmployee = {};
+            activeTeamEmployees.forEach(function (employee) {
+                if (employee._isSupportMember) return;
+                const supIds = Array.isArray(employee.supportTeamIds) ? employee.supportTeamIds : [];
+                if (supIds.length === 0) return;
+
+                let totalReserved = 0;
+                supIds.forEach(function (supTeamId) {
+                    const supIdStr = String(supTeamId);
+                    if (supIdStr === String(selectedTeam)) return;
+                    // 해당 겸직 팀의 이번 주 근무표가 이미 저장되어 있다면 실제 출근일(externalBusyInfo)이 우선 적용됩니다.
+                    const hasSavedSupSchedule = Boolean(
+                        (user?.id && organizationId && remoteWeekRows.some(function (r) {
+                            return String(r.team_id) === supIdStr && String(r.week_start) === weekStartKey;
+                        })) ||
+                        (!organizationId && (function () {
+                            try {
+                                return Boolean(localStorage.getItem('my_schedule_' + supIdStr + '_' + weekStartKey));
+                            } catch (e) {
+                                return false;
+                            }
+                        })())
+                    );
+                    if (hasSavedSupSchedule) return;
+
+                    const explicitDays = Number(employee.supportTeamWorkDays && employee.supportTeamWorkDays[supIdStr]);
+                    if (explicitDays > 0) {
+                        totalReserved += explicitDays;
+                        return;
+                    }
+
+                    // 별도 일수가 지정되지 않았더라도 겸직 팀 자동배차 포함이 켜져 있으면,
+                    // 해당 겸직 팀의 고정기사 주간 휴무일(부족분)을 자동 추정하여 사전 예약합니다.
+                    if (employee.includeSupportInAutoSchedule) {
+                        const supBaseEmps = employees.filter(function (e) {
+                            return e.active !== false && String(e.team_id) === supIdStr && getEmployeeType(e) === 'base';
+                        });
+                        const supLocalSubs = employees.filter(function (e) {
+                            return e.active !== false && String(e.team_id) === supIdStr && getEmployeeType(e) === 'sub';
+                        });
+                        const supTotalBaseOffs = supBaseEmps.reduce(function (sum, baseEmp) {
+                            const match = String(baseEmp.pattern || baseEmp.work_pattern || '주 5일').match(/[1-6]/);
+                            const baseWorkDays = match ? Number(match[0]) : 5;
+                            return sum + Math.max(0, 7 - baseWorkDays);
+                        }, 0);
+                        const supLocalSubCapacity = supLocalSubs.reduce(function (sum, subEmp) {
+                            const match = String(subEmp.pattern || subEmp.work_pattern || '주 5일').match(/[1-6]/);
+                            return sum + (match ? Number(match[0]) : 5);
+                        }, 0);
+                        const uncoveredNeed = Math.max(0, supTotalBaseOffs - supLocalSubCapacity);
+                        const activeSupportersCount = Math.max(1, employees.filter(function (e) {
+                            return e.active !== false &&
+                                e.includeSupportInAutoSchedule &&
+                                Array.isArray(e.supportTeamIds) &&
+                                e.supportTeamIds.some(function (id) { return String(id) === supIdStr; });
+                        }).length);
+                        if (uncoveredNeed > 0) {
+                            totalReserved += Math.ceil(uncoveredNeed / activeSupportersCount);
+                        }
+                    }
+                });
+
+                if (totalReserved > 0) {
+                    reservedExternalDaysByEmployee[String(employee.id)] = totalReserved;
+                }
+            });
+
             const result = generateWeeklySchedule({
                 weekStart: formatDate(weekDates[0]),
                 employees: teamEmployeesWithRoutes,
                 substitutePermissions: substitutePermissions || [],
                 fixedDaysOff: fixedDaysOff || [],
                 substituteWorkHistory: substituteWorkHistory || [],
-                externalBusyDatesByEmployee: externalBusyInfo.datesByEmployee
+                externalBusyDatesByEmployee: externalBusyInfo.datesByEmployee,
+                reservedExternalDaysByEmployee: reservedExternalDaysByEmployee
             });
 
             setGeneratedSchedule(result.schedule || {});
