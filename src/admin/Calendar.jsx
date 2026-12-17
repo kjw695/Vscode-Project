@@ -291,6 +291,7 @@ export default function Calendar({
     const [generatedSchedule, setGeneratedSchedule] = useState({});
     const [warnings, setWarnings] = useState([]);
     const [savedRecord, setSavedRecord] = useState(null);
+    const [remoteWeekRows, setRemoteWeekRows] = useState([]);
     const [warningsAcknowledged, setWarningsAcknowledged] = useState(false);
     const [isScheduleSectionCollapsed, setIsScheduleSectionCollapsed] = useState(function () {
         try {
@@ -386,13 +387,15 @@ export default function Calendar({
             }
 
             let sharedRecord = null;
+            let fetchedRemoteRows = [];
             if (user?.id && organizationId) {
                 try {
                     const rows = await fetchMyOrganizationWeeklySchedules(
                         formatDate(weekDates[0]),
                         formatDate(weekDates[6])
                     );
-                    const remote = rows.find(function (item) {
+                    fetchedRemoteRows = Array.isArray(rows) ? rows : [];
+                    const remote = fetchedRemoteRows.find(function (item) {
                         return String(item.team_id) === String(selectedTeam) &&
                             String(item.week_start) === weekStartKey;
                     });
@@ -421,6 +424,7 @@ export default function Calendar({
             }
 
             if (!isActive) return;
+            setRemoteWeekRows(fetchedRemoteRows);
 
             const localCandidate = localRecord || legacyDraft;
             const localTime = localCandidate?.updatedAt ? Date.parse(localCandidate.updatedAt) : 0;
@@ -557,14 +561,32 @@ export default function Calendar({
         teams.forEach(function (otherTeam) {
             if (String(otherTeam.id) === String(selectedTeam)) return;
             let otherRecord = null;
-            try {
-                const raw = localStorage.getItem('my_schedule_' + String(otherTeam.id) + '_' + weekStartKey);
-                if (raw) otherRecord = JSON.parse(raw);
-            } catch (err) {
-                return;
+            // 회사 공용 서버 연결 시에는 서버에 실제 저장된 해당 주차 근무표를 우선 기준으로 삼습니다.
+            if (user?.id && organizationId) {
+                const remoteMatch = remoteWeekRows.find(function (row) {
+                    return String(row.team_id) === String(otherTeam.id) &&
+                        String(row.week_start) === weekStartKey;
+                });
+                if (remoteMatch) {
+                    otherRecord = {
+                        status: remoteMatch.status,
+                        schedule: remoteMatch.schedule || {},
+                        employeeDetails: remoteMatch.employee_details || {}
+                    };
+                }
+            } else {
+                try {
+                    const raw = localStorage.getItem('my_schedule_' + String(otherTeam.id) + '_' + weekStartKey);
+                    if (raw) otherRecord = JSON.parse(raw);
+                } catch (err) {
+                    return;
+                }
             }
             const otherSchedule = otherRecord && otherRecord.schedule;
             if (!otherSchedule || typeof otherSchedule !== 'object') return;
+            const otherDetails = otherRecord.employeeDetails && typeof otherRecord.employeeDetails === 'object'
+                ? otherRecord.employeeDetails
+                : null;
 
             const otherLabel = otherTeam.excelCampName || otherTeam.name || '타 캠프';
             weekDateKeys.forEach(function (dateKey) {
@@ -587,8 +609,14 @@ export default function Calendar({
                         dayRecord.subs.some(function (item) { return String(item.subId) === empIdStr; });
                     const isOffInOther = isOffRecord(dayRecord, emp);
                     const isPrimaryInOther = String(primaryTeamId) === String(otherTeam.id);
+                    // 타 캠프 저장 시점에 이 직원이 실제로 명단(employeeDetails)에 포함되어 있었는지 확인하여
+                    // 과거 캐시나 미등록 시점의 근무표 때문에 출근으로 오감지되는 현상을 차단합니다.
+                    const wasIncludedInOtherRecord = otherDetails
+                        ? Boolean(otherDetails[empIdStr])
+                        : false;
 
-                    const workedInOther = isAssignedSubInOther || (isPrimaryInOther && !isOffInOther && primaryType !== 'standby');
+                    const workedInOther = isAssignedSubInOther ||
+                        (isPrimaryInOther && wasIncludedInOtherRecord && !isOffInOther && primaryType !== 'standby');
                     if (workedInOther) {
                         if (!datesByEmployee[empIdStr]) datesByEmployee[empIdStr] = [];
                         if (datesByEmployee[empIdStr].indexOf(dateKey) < 0) {
@@ -601,7 +629,7 @@ export default function Calendar({
         });
 
         return { datesByEmployee, teamLabelByEmployeeDate };
-    }, [activeTeamEmployees, selectedTeam, teams, weekDates, weekStartKey]);
+    }, [activeTeamEmployees, organizationId, remoteWeekRows, selectedTeam, teams, user?.id, weekDates, weekStartKey]);
 
     const teamRoutes = useMemo(function () {
         return routes.filter(function (route) {
