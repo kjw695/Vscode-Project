@@ -47,7 +47,7 @@ const MONTH_WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
  * 셀 가로폭에 맞춰 줄바꿈이나 생략(...) 없이 글자 크기를 자동으로 축소해 꽉 채워 표시하는 컴포넌트입니다.
  * DOM style.fontSize를 직접 조정해 창 크기 조절 시에도 리렌더링 지연 없이 부드럽게 반응합니다.
  */
-function AutoFitText({ text, maxSize = 12, minSize = 6.5, className = '' }) {
+function AutoFitText({ text, maxSize = 12, minSize = 6.5, align = 'center', className = '' }) {
     const containerRef = useRef(null);
     const textRef = useRef(null);
 
@@ -91,7 +91,10 @@ function AutoFitText({ text, maxSize = 12, minSize = 6.5, className = '' }) {
     }, [text, maxSize, minSize]);
 
     return (
-        <span ref={containerRef} className="flex w-full items-center justify-center overflow-hidden">
+        <span
+            ref={containerRef}
+            className={'flex w-full items-center overflow-hidden ' + (align === 'left' ? 'justify-start' : 'justify-center')}
+        >
             <span
                 ref={textRef}
                 style={{ fontSize: maxSize + 'px' }}
@@ -3439,7 +3442,7 @@ export default function Calendar({
                                     <thead>
                                         <tr>
                                             <th
-                                                className="sticky left-0 top-0 z-40 w-[112px] border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-left font-black text-slate-700 sm:w-[132px] sm:px-3 xl:w-[152px] xl:px-3.5"
+                                                className="sticky left-0 top-0 z-40 w-[86px] border-b border-r border-slate-200 bg-slate-50 px-1.5 py-2 text-left font-black text-slate-700 sm:w-[100px] sm:px-2 lg:w-[112px] xl:w-[126px] xl:px-2.5"
                                                 style={{ left: 0 }}
                                             >
                                                 <span>직원</span>
@@ -3581,13 +3584,13 @@ export default function Calendar({
                                                                     <th
                                                                         scope="row"
                                                                         title={routeText + ' · ' + ratioTooltip}
-                                                                        className={'sticky left-0 z-20 border-b border-r border-slate-200 px-2 py-1.5 text-left sm:px-3 xl:px-3.5 ' + (
+                                                                        className={'sticky left-0 z-20 border-b border-r border-slate-200 px-1.5 py-1.5 text-left sm:px-2 xl:px-2.5 ' + (
                                                                             isStandbyType ? 'bg-slate-50/90' : isBackupType ? 'bg-amber-50/70' : 'bg-white'
                                                                         )}
                                                                         style={{ left: 0 }}
                                                                     >
-                                                                        <div className="flex items-center justify-between gap-1 text-[9px] font-semibold text-slate-400 sm:text-[10px]">
-                                                                            <div className="flex min-w-0 items-center gap-1">
+                                                                        <div className="flex items-center justify-between gap-0.5 text-[8px] font-semibold text-slate-400 sm:text-[9px]">
+                                                                            <div className="flex min-w-0 items-center gap-0.5">
                                                                                 <span className={'shrink-0 rounded px-1 py-0.5 font-extrabold ' + (
                                                                                     isSupportVisitor
                                                                                         ? 'bg-indigo-100 text-indigo-800'
@@ -3602,18 +3605,18 @@ export default function Calendar({
                                                                                 {weekTarget.isBiweekly && !isStandbyType && (
                                                                                     <span
                                                                                         title={ratioTooltip}
-                                                                                        className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-extrabold ' + (
+                                                                                        className={'shrink-0 rounded px-1 py-0.5 text-[8px] font-extrabold ' + (
                                                                                             weekTarget.isLongWeek ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'
                                                                                         )}
                                                                                     >
-                                                                                        {weekTarget.isLongWeek ? '격주·출근' : '격주·휴무'}
+                                                                                        {weekTarget.isLongWeek ? '격·출' : '격·휴'}
                                                                                     </span>
                                                                                 )}
                                                                             </div>
                                                                             {!isStandbyType && (
                                                                                 <span
                                                                                     title={ratioTooltip}
-                                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-black sm:text-[10px] ' + ratioBadgeStyle}
+                                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[8px] font-black sm:text-[9px] ' + ratioBadgeStyle}
                                                                                 >
                                                                                     {weeklyDays !== null
                                                                                         ? (weeklyDays + '/' + weekTarget.expectedDays)
@@ -3621,8 +3624,14 @@ export default function Calendar({
                                                                                 </span>
                                                                             )}
                                                                         </div>
-                                                                        <div className="mt-0.5 truncate text-[11px] font-black text-slate-900 sm:text-xs xl:text-sm">
-                                                                            {employee.name}
+                                                                        <div className="mt-0.5 text-slate-900">
+                                                                            <AutoFitText
+                                                                                text={employee.name}
+                                                                                maxSize={13}
+                                                                                minSize={7.5}
+                                                                                align="left"
+                                                                                className="font-black"
+                                                                            />
                                                                         </div>
                                                                     </th>
                                                                     {weekDates.map(function (date) {
@@ -3667,13 +3676,13 @@ export default function Calendar({
                                                     <th
                                                         scope="row"
                                                         title={routeText + ' · ' + ratioTooltip}
-                                                        className={'sticky left-0 z-20 border-b border-r border-slate-200 px-2 py-1.5 text-left sm:px-3 xl:px-3.5 ' + (
+                                                        className={'sticky left-0 z-20 border-b border-r border-slate-200 px-1.5 py-1.5 text-left sm:px-2 xl:px-2.5 ' + (
                                                             isStandbyType ? 'bg-slate-50/90' : isBackupType ? 'bg-amber-50/70' : 'bg-white'
                                                         )}
                                                         style={{ left: 0 }}
                                                     >
-                                                        <div className="flex items-center justify-between gap-1 text-[9px] font-semibold text-slate-400 sm:text-[10px]">
-                                                            <div className="flex min-w-0 items-center gap-1">
+                                                        <div className="flex items-center justify-between gap-0.5 text-[8px] font-semibold text-slate-400 sm:text-[9px]">
+                                                            <div className="flex min-w-0 items-center gap-0.5">
                                                                 <span className={'shrink-0 rounded px-1 py-0.5 font-extrabold ' + (
                                                                     isSupportVisitor
                                                                         ? 'bg-indigo-100 text-indigo-800'
@@ -3688,18 +3697,18 @@ export default function Calendar({
                                                                 {weekTarget.isBiweekly && !isStandbyType && (
                                                                     <span
                                                                         title={ratioTooltip}
-                                                                        className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-extrabold ' + (
+                                                                        className={'shrink-0 rounded px-1 py-0.5 text-[8px] font-extrabold ' + (
                                                                             weekTarget.isLongWeek ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'
                                                                         )}
                                                                     >
-                                                                        {weekTarget.isLongWeek ? '격주·출근' : '격주·휴무'}
+                                                                        {weekTarget.isLongWeek ? '격·출' : '격·휴'}
                                                                     </span>
                                                                 )}
                                                             </div>
                                                             {!isStandbyType && (
                                                                 <span
                                                                     title={ratioTooltip}
-                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-black sm:text-[10px] ' + ratioBadgeStyle}
+                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[8px] font-black sm:text-[9px] ' + ratioBadgeStyle}
                                                                 >
                                                                     {weeklyDays !== null
                                                                         ? (weeklyDays + '/' + weekTarget.expectedDays)
@@ -3707,8 +3716,14 @@ export default function Calendar({
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <div className="mt-0.5 truncate text-[11px] font-black text-slate-900 sm:text-xs xl:text-sm">
-                                                            {employee.name}
+                                                        <div className="mt-0.5 text-slate-900">
+                                                            <AutoFitText
+                                                                text={employee.name}
+                                                                maxSize={13}
+                                                                minSize={7.5}
+                                                                align="left"
+                                                                className="font-black"
+                                                            />
                                                         </div>
                                                     </th>
 
