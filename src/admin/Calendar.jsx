@@ -2538,7 +2538,10 @@ export default function Calendar({
         if (!isScheduleGenerated) return null;
         return weekDates.reduce(function (count, date) {
             const info = getCellStatus(employee, date, generatedSchedule, year, month);
-            return (info.status === 'work' || info.status === 'backup') ? count + 1 : count;
+            const workedHere = info.status === 'work' || info.status === 'backup';
+            // 겸직 기사의 타 캠프 출근일도 실제 주간 근무일수에 합산합니다.
+            const workedExternal = Boolean(externalBusyInfo.teamLabelByEmployeeDate[String(employee.id) + '__' + formatDate(date)]);
+            return (workedHere || workedExternal) ? count + 1 : count;
         }, 0);
     };
 
@@ -3469,7 +3472,9 @@ export default function Calendar({
                                                             const weeklyDays = sec.hasSchedule
                                                                 ? weekDates.reduce(function (cnt, dt) {
                                                                     const cell = getCellStatus(employee, dt, sec.schedule, year, month);
-                                                                    return (cell.status === 'work' || cell.status === 'backup') ? cnt + 1 : cnt;
+                                                                    const workedHere = cell.status === 'work' || cell.status === 'backup';
+                                                                    const workedExternal = Boolean(sec.externalLabelMap[String(employee.id) + '__' + formatDate(dt)]);
+                                                                    return (workedHere || workedExternal) ? cnt + 1 : cnt;
                                                                 }, 0)
                                                                 : null;
                                                             const ratioBadgeStyle = weeklyDays === null
@@ -3481,7 +3486,7 @@ export default function Calendar({
                                                                         : 'bg-slate-100 text-slate-600';
                                                             const ratioTooltip = weekTarget.isBiweekly
                                                                 ? (weekTarget.patternLabel + ' · 이번 주 기준 ' + weekTarget.expectedDays + '일(' + (weekTarget.isLongWeek ? '격주 출근주' : '격주 휴무주') + ')')
-                                                                : (weekTarget.patternLabel + ' 기준');
+                                                                : (weekTarget.patternLabel + ' 기준 (타 캠프 출근 포함)');
 
                                                             return (
                                                                 <tr key={String(sec.team.id) + '-' + String(employee.id)} className="group hover:bg-slate-50/60">
@@ -3493,43 +3498,43 @@ export default function Calendar({
                                                                         )}
                                                                         style={{ left: 0 }}
                                                                     >
-                                                                        <div className="flex items-center gap-1 text-[9px] font-semibold text-slate-400 sm:text-[10px]">
-                                                                            <span className={'shrink-0 rounded px-1 py-0.5 font-extrabold ' + (
-                                                                                isSupportVisitor
-                                                                                    ? 'bg-indigo-100 text-indigo-800'
-                                                                                    : isStandbyType
-                                                                                        ? 'bg-slate-200 text-slate-700'
-                                                                                        : isBackupType
-                                                                                            ? 'bg-teal-100 text-teal-800'
-                                                                                            : 'bg-blue-50 text-[#1b4994]'
-                                                                            )}>
-                                                                                {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
-                                                                            </span>
-                                                                            {weekTarget.isBiweekly && !isStandbyType && (
-                                                                                <span
-                                                                                    title={ratioTooltip}
-                                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-extrabold ' + (
-                                                                                        weekTarget.isLongWeek ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'
-                                                                                    )}
-                                                                                >
-                                                                                    {weekTarget.isLongWeek ? '격주·출근' : '격주·휴무'}
+                                                                        <div className="flex items-center justify-between gap-1 text-[9px] font-semibold text-slate-400 sm:text-[10px]">
+                                                                            <div className="flex min-w-0 items-center gap-1">
+                                                                                <span className={'shrink-0 rounded px-1 py-0.5 font-extrabold ' + (
+                                                                                    isSupportVisitor
+                                                                                        ? 'bg-indigo-100 text-indigo-800'
+                                                                                        : isStandbyType
+                                                                                            ? 'bg-slate-200 text-slate-700'
+                                                                                            : isBackupType
+                                                                                                ? 'bg-teal-100 text-teal-800'
+                                                                                                : 'bg-blue-50 text-[#1b4994]'
+                                                                                )}>
+                                                                                    {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
                                                                                 </span>
-                                                                            )}
-                                                                        </div>
-                                                                        <div className="mt-0.5 flex items-center justify-between gap-1">
-                                                                            <span className="truncate text-[11px] font-black text-slate-900 sm:text-xs xl:text-sm">
-                                                                                {employee.name}
-                                                                            </span>
+                                                                                {weekTarget.isBiweekly && !isStandbyType && (
+                                                                                    <span
+                                                                                        title={ratioTooltip}
+                                                                                        className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-extrabold ' + (
+                                                                                            weekTarget.isLongWeek ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'
+                                                                                        )}
+                                                                                    >
+                                                                                        {weekTarget.isLongWeek ? '격주·출근' : '격주·휴무'}
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
                                                                             {!isStandbyType && (
                                                                                 <span
                                                                                     title={ratioTooltip}
-                                                                                    className={'shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black sm:text-[10px] ' + ratioBadgeStyle}
+                                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-black sm:text-[10px] ' + ratioBadgeStyle}
                                                                                 >
                                                                                     {weeklyDays !== null
-                                                                                        ? (weeklyDays + '/' + weekTarget.expectedDays + '일')
-                                                                                        : ('주' + weekTarget.expectedDays + '일')}
+                                                                                        ? (weeklyDays + '/' + weekTarget.expectedDays)
+                                                                                        : ('주' + weekTarget.expectedDays)}
                                                                                 </span>
                                                                             )}
+                                                                        </div>
+                                                                        <div className="mt-0.5 truncate text-[11px] font-black text-slate-900 sm:text-xs xl:text-sm">
+                                                                            {employee.name}
                                                                         </div>
                                                                     </th>
                                                                     {weekDates.map(function (date) {
@@ -3567,7 +3572,7 @@ export default function Calendar({
                                                         : 'bg-slate-100 text-slate-600';
                                             const ratioTooltip = weekTarget.isBiweekly
                                                 ? (weekTarget.patternLabel + ' · 이번 주 기준 ' + weekTarget.expectedDays + '일(' + (weekTarget.isLongWeek ? '격주 출근주' : '격주 휴무주') + ')')
-                                                : (weekTarget.patternLabel + ' 기준');
+                                                : (weekTarget.patternLabel + ' 기준 (타 캠프 출근 포함)');
 
                                             return (
                                                 <tr key={employee.id} className="group hover:bg-slate-50/60">
@@ -3579,43 +3584,43 @@ export default function Calendar({
                                                         )}
                                                         style={{ left: 0 }}
                                                     >
-                                                        <div className="flex items-center gap-1 text-[9px] font-semibold text-slate-400 sm:text-[10px]">
-                                                            <span className={'shrink-0 rounded px-1 py-0.5 font-extrabold ' + (
-                                                                isSupportVisitor
-                                                                    ? 'bg-indigo-100 text-indigo-800'
-                                                                    : isStandbyType
-                                                                        ? 'bg-slate-200 text-slate-700'
-                                                                        : isBackupType
-                                                                            ? 'bg-teal-100 text-teal-800'
-                                                                            : 'bg-blue-50 text-[#1b4994]'
-                                                            )}>
-                                                                {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
-                                                            </span>
-                                                            {weekTarget.isBiweekly && !isStandbyType && (
-                                                                <span
-                                                                    title={ratioTooltip}
-                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-extrabold ' + (
-                                                                        weekTarget.isLongWeek ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'
-                                                                    )}
-                                                                >
-                                                                    {weekTarget.isLongWeek ? '격주·출근' : '격주·휴무'}
+                                                        <div className="flex items-center justify-between gap-1 text-[9px] font-semibold text-slate-400 sm:text-[10px]">
+                                                            <div className="flex min-w-0 items-center gap-1">
+                                                                <span className={'shrink-0 rounded px-1 py-0.5 font-extrabold ' + (
+                                                                    isSupportVisitor
+                                                                        ? 'bg-indigo-100 text-indigo-800'
+                                                                        : isStandbyType
+                                                                            ? 'bg-slate-200 text-slate-700'
+                                                                            : isBackupType
+                                                                                ? 'bg-teal-100 text-teal-800'
+                                                                                : 'bg-blue-50 text-[#1b4994]'
+                                                                )}>
+                                                                    {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
                                                                 </span>
-                                                            )}
-                                                        </div>
-                                                        <div className="mt-0.5 flex items-center justify-between gap-1">
-                                                            <span className="truncate text-[11px] font-black text-slate-900 sm:text-xs xl:text-sm">
-                                                                {employee.name}
-                                                            </span>
+                                                                {weekTarget.isBiweekly && !isStandbyType && (
+                                                                    <span
+                                                                        title={ratioTooltip}
+                                                                        className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-extrabold ' + (
+                                                                            weekTarget.isLongWeek ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'
+                                                                        )}
+                                                                    >
+                                                                        {weekTarget.isLongWeek ? '격주·출근' : '격주·휴무'}
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                             {!isStandbyType && (
                                                                 <span
                                                                     title={ratioTooltip}
-                                                                    className={'shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black sm:text-[10px] ' + ratioBadgeStyle}
+                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-black sm:text-[10px] ' + ratioBadgeStyle}
                                                                 >
                                                                     {weeklyDays !== null
-                                                                        ? (weeklyDays + '/' + weekTarget.expectedDays + '일')
-                                                                        : ('주' + weekTarget.expectedDays + '일')}
+                                                                        ? (weeklyDays + '/' + weekTarget.expectedDays)
+                                                                        : ('주' + weekTarget.expectedDays)}
                                                                 </span>
                                                             )}
+                                                        </div>
+                                                        <div className="mt-0.5 truncate text-[11px] font-black text-slate-900 sm:text-xs xl:text-sm">
+                                                            {employee.name}
                                                         </div>
                                                     </th>
 
