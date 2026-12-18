@@ -1,5 +1,5 @@
 // src/admin/Calendar.jsx
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -42,6 +42,66 @@ import { fetchMyOrganizationExcelSettings, fetchMyOrganizationMembersWithUsernam
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const MONTH_WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
+
+/**
+ * 셀 가로폭에 맞춰 줄바꿈이나 생략(...) 없이 글자 크기를 자동으로 축소해 꽉 채워 표시하는 컴포넌트입니다.
+ * DOM style.fontSize를 직접 조정해 창 크기 조절 시에도 리렌더링 지연 없이 부드럽게 반응합니다.
+ */
+function AutoFitText({ text, maxSize = 12, minSize = 6.5, className = '' }) {
+    const containerRef = useRef(null);
+    const textRef = useRef(null);
+
+    useLayoutEffect(function () {
+        const container = containerRef.current;
+        const textEl = textRef.current;
+        if (!container || !textEl) return undefined;
+
+        const fit = function () {
+            const availableWidth = container.clientWidth;
+            if (!availableWidth || availableWidth <= 0) return;
+
+            textEl.style.fontSize = maxSize + 'px';
+            const contentWidth = textEl.scrollWidth;
+            if (contentWidth <= availableWidth) return;
+
+            let nextSize = Math.max(
+                minSize,
+                Math.floor((maxSize * (availableWidth / contentWidth)) * 10) / 10
+            );
+            textEl.style.fontSize = nextSize + 'px';
+
+            // 폰트 메트릭 미세 오차로 1~2px 넘칠 경우 정확히 맞을 때까지 0.5px씩 미세 보정합니다.
+            let guard = 0;
+            while (textEl.scrollWidth > availableWidth && nextSize > minSize && guard < 8) {
+                nextSize = Math.max(minSize, Math.round((nextSize - 0.5) * 10) / 10);
+                textEl.style.fontSize = nextSize + 'px';
+                guard += 1;
+            }
+        };
+
+        fit();
+
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver(fit);
+            observer.observe(container);
+            return function () { observer.disconnect(); };
+        }
+        window.addEventListener('resize', fit);
+        return function () { window.removeEventListener('resize', fit); };
+    }, [text, maxSize, minSize]);
+
+    return (
+        <span ref={containerRef} className="flex w-full items-center justify-center overflow-hidden">
+            <span
+                ref={textRef}
+                style={{ fontSize: maxSize + 'px' }}
+                className={'inline-block whitespace-nowrap leading-tight ' + className}
+            >
+                {text}
+            </span>
+        </span>
+    );
+}
 
 function getTeamShift(team) {
     const shift = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
@@ -2684,13 +2744,16 @@ export default function Calendar({
                         handleToggleOff(employee, date);
                     }}
                     title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + (hasExtraSupport ? ' · 클릭하여 추가 지원 수정/해제' : ' · 누르면 휴무 지정')}
-                    className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
+                    className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] ' + (
                         hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
                     )}
                 >
-                    <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
-                        {combinedRouteText || targetBase}
-                    </span>
+                    <AutoFitText
+                        text={combinedRouteText || targetBase}
+                        maxSize={12}
+                        minSize={6.5}
+                        className="font-black"
+                    />
                 </button>
             );
         }
@@ -2708,11 +2771,14 @@ export default function Calendar({
                     type="button"
                     onClick={handleOpenExtraSupportModal}
                     title={(targetNames.length > 0 ? targetNames.join(', ') + ' · ' : '') + '추가 지원(' + extraRoutesLabel + ') · 클릭하여 수정/해제'}
-                    className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
+                    className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px]"
                 >
-                    <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
-                        {extraRoutesLabel}
-                    </span>
+                    <AutoFitText
+                        text={extraRoutesLabel}
+                        maxSize={12}
+                        minSize={6.5}
+                        className="font-black"
+                    />
                 </button>
             );
         }
@@ -2736,18 +2802,26 @@ export default function Calendar({
                 title={hasExtraSupport
                     ? ('기본 노선(' + routeLabel + ') + 추가 지원(' + extraRouteNames.join(', ') + ') · 클릭하여 추가 지원 수정/해제')
                     : (primaryRouteDisplay + ' · 누르면 휴무 지정')}
-                className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
+                className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] ' + (
                     hasExtraSupport
                         ? 'bg-emerald-600'
                         : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
             >
-                <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
-                    {isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel}
-                </span>
+                <AutoFitText
+                    text={isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel}
+                    maxSize={12}
+                    minSize={6.5}
+                    className="font-black"
+                />
                 {isDetailed && hasExtraSupport && (
-                    <span className="mt-0.5 hidden max-w-full truncate rounded bg-white/95 px-1 py-0.5 text-[9px] font-black leading-tight text-emerald-800 sm:inline-block">
-                        + {extraRouteNames.join(', ')}
+                    <span className="mt-0.5 flex w-full items-center justify-center rounded bg-white/95 px-1 py-0.5 text-emerald-800">
+                        <AutoFitText
+                            text={'+ ' + extraRouteNames.join(', ')}
+                            maxSize={10}
+                            minSize={6.5}
+                            className="font-black"
+                        />
                     </span>
                 )}
             </button>
@@ -2842,13 +2916,16 @@ export default function Calendar({
                     type="button"
                     onClick={onClickCell}
                     title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + ' · 클릭하여 이 팀 편집으로 이동'}
-                    className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
+                    className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] ' + (
                         hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
                     )}
                 >
-                    <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
-                        {combinedRouteText || targetBase}
-                    </span>
+                    <AutoFitText
+                        text={combinedRouteText || targetBase}
+                        maxSize={12}
+                        minSize={6.5}
+                        className="font-black"
+                    />
                 </button>
             );
         }
@@ -2863,11 +2940,14 @@ export default function Calendar({
                     type="button"
                     onClick={onClickCell}
                     title={(targetNames.length > 0 ? targetNames.join(', ') + ' · ' : '') + '추가 지원(' + extraRoutesLabel + ') · 클릭하여 이 팀 편집으로 이동'}
-                    className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
+                    className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px]"
                 >
-                    <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
-                        {extraRoutesLabel}
-                    </span>
+                    <AutoFitText
+                        text={extraRoutesLabel}
+                        maxSize={12}
+                        minSize={6.5}
+                        className="font-black"
+                    />
                 </button>
             );
         }
@@ -2882,16 +2962,24 @@ export default function Calendar({
                 type="button"
                 onClick={onClickCell}
                 title="클릭하여 이 팀 편집으로 이동"
-                className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
+                className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] ' + (
                     hasExtraSupport ? 'bg-emerald-600' : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
             >
-                <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
-                    {isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel}
-                </span>
+                <AutoFitText
+                    text={isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel}
+                    maxSize={12}
+                    minSize={6.5}
+                    className="font-black"
+                />
                 {isDetailed && hasExtraSupport && (
-                    <span className="mt-0.5 hidden max-w-full truncate rounded bg-white/95 px-1 py-0.5 text-[9px] font-black leading-tight text-emerald-800 sm:inline-block">
-                        + {extraRouteNames.join(', ')}
+                    <span className="mt-0.5 flex w-full items-center justify-center rounded bg-white/95 px-1 py-0.5 text-emerald-800">
+                        <AutoFitText
+                            text={'+ ' + extraRouteNames.join(', ')}
+                            maxSize={10}
+                            minSize={6.5}
+                            className="font-black"
+                        />
                     </span>
                 )}
             </button>
