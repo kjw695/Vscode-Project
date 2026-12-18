@@ -556,7 +556,7 @@ export default function AdminLayoutShell({
                 {/* 데스크톱(lg 이상) 고정 사이드바 */}
                 <aside
                     className={`hidden shrink-0 transition-all duration-200 lg:block ${
-                        isSidebarCollapsed ? 'w-16' : 'w-56'
+                        isSidebarCollapsed ? 'w-16' : 'w-44 xl:w-52'
                     }`}
                 >
                     {renderSidebarContent(isSidebarCollapsed)}

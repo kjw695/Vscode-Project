@@ -523,13 +523,12 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                             <table className="w-full border-collapse text-left text-xs">
                                 <thead>
                                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-extrabold text-slate-600">
-                                        <th className="px-4 py-3">직원명 · 계정</th>
-                                        <th className="w-24 px-4 py-3">직군</th>
-                                        <th className="px-4 py-3">소속 팀</th>
-                                        <th className="px-4 py-3">담당 노선 / 백업 범위</th>
-                                        <th className="w-28 px-4 py-3">근무 패턴</th>
-                                        <th className="w-28 px-4 py-3">배정 상태</th>
-                                        <th className="w-24 px-4 py-3 text-right">설정</th>
+                                        <th className="px-3 py-2.5 xl:px-4">직원명 · 계정</th>
+                                        <th className="w-20 px-3 py-2.5 xl:w-24 xl:px-4">직군</th>
+                                        <th className="px-3 py-2.5 xl:px-4">소속 팀</th>
+                                        <th className="px-3 py-2.5 xl:px-4">담당 노선 / 범위</th>
+                                        <th className="w-24 px-3 py-2.5 xl:w-28 xl:px-4">근무 패턴</th>
+                                        <th className="hidden w-20 px-3 py-2.5 text-right xl:table-cell xl:w-24 xl:px-4">설정</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
@@ -542,9 +541,9 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                                 onClick={() => handleOpenModal(employee)}
                                                 className={`cursor-pointer transition-colors hover:bg-blue-50/40 ${isUnassignedBase && !isInactive ? 'bg-rose-50/20' : 'bg-white'}`}
                                             >
-                                                <td className="px-4 py-3">
+                                                <td className="px-3 py-2.5 xl:px-4">
                                                     <div className="flex flex-wrap items-center gap-1.5">
-                                                        <span className="text-sm font-black text-slate-900">{employee.name}</span>
+                                                        <span className="text-xs font-black text-slate-900 xl:text-sm">{employee.name}</span>
                                                         {employee.accountUsername && (
                                                             <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
                                                                 {employee.accountUsername}
@@ -552,26 +551,29 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                                         )}
                                                         {employee.accountMember && (
                                                             <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-black text-sky-700">
-                                                                {employee.organizationMember === false ? '팀 탈퇴 계정' : '앱 계정'}
+                                                                {employee.organizationMember === false ? '팀 탈퇴' : '앱 계정'}
                                                             </span>
                                                         )}
                                                         {String(employee.id) === String(profile?.id) && (
                                                             <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-black text-green-700">나</span>
                                                         )}
+                                                        {isInactive && (
+                                                            <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-black text-slate-600">비활성</span>
+                                                        )}
                                                     </div>
                                                 </td>
-                                                <td className="px-4 py-3">
-                                                    <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
+                                                <td className="px-3 py-2.5 xl:px-4">
+                                                    <span className={`inline-flex whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-extrabold xl:text-[11px] ${
                                                         type === 'base'
                                                             ? 'bg-blue-50 text-[#1b4994]'
                                                             : type === 'standby'
                                                                 ? 'bg-slate-200/80 text-slate-700'
                                                                 : 'bg-amber-50 text-amber-800'
                                                     }`}>
-                                                        {type === 'base' ? '고정 기사' : type === 'standby' ? '예비 인원' : '백업 기사'}
+                                                        {type === 'base' ? '고정' : type === 'standby' ? '예비' : '백업'}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3">
+                                                <td className="px-3 py-2.5 xl:px-4">
                                                     <div className="font-semibold text-slate-700">{teamName}</div>
                                                     {supportTeamNames.length > 0 && (
                                                         <div className="mt-1 flex flex-wrap gap-1">
@@ -583,29 +585,31 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                                         </div>
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3 text-slate-600">
+                                                <td className="px-3 py-2.5 text-slate-600 xl:px-4">
                                                     {type === 'base' ? (
-                                                        <span className="inline-flex items-center gap-1 font-semibold">
-                                                            <Truck size={13} className="shrink-0 text-slate-400" />
-                                                            {routeNames}
-                                                        </span>
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="inline-flex items-center gap-1 font-semibold">
+                                                                <Truck size={13} className="shrink-0 text-slate-400" />
+                                                                {routeNames}
+                                                            </span>
+                                                            {isUnassignedBase && !isInactive && (
+                                                                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-black text-rose-700">
+                                                                    배정 필요
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     ) : type === 'standby' ? (
-                                                        <span className="text-slate-400">평소 대기 · 비상 투입용</span>
+                                                        <span className="text-slate-400">비상 투입 대기</span>
                                                     ) : (
                                                         <span className="text-amber-800">{employee.target || '전지역 백업'}</span>
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3">
-                                                    <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">
-                                                        {type === 'standby' ? '비상 투입' : (employee.pattern || employee.work_pattern || DEFAULT_PATTERN)}
+                                                <td className="px-3 py-2.5 xl:px-4">
+                                                    <span className="whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 xl:text-[11px]">
+                                                        {type === 'standby' ? '—' : (employee.pattern || employee.work_pattern || DEFAULT_PATTERN)}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3">
-                                                    <span className={'inline-flex rounded-full px-2.5 py-1 text-[11px] font-black ' + (isInactive ? 'bg-slate-100 text-slate-500' : isUnassignedBase ? 'bg-rose-50 text-rose-700' : type === 'standby' ? 'bg-slate-100 text-slate-600' : type === 'sub' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>
-                                                        {isInactive ? (employee.accountMember && employee.organizationMember === false ? '팀 탈퇴' : '비활성') : isUnassignedBase ? '배정 필요' : type === 'standby' ? '예비 대기' : type === 'sub' ? '백업' : '배정 완료'}
-                                                    </span>
-                                                </td>
-                                                <td className="px-4 py-3 text-right">
+                                                <td className="hidden px-3 py-2.5 text-right xl:table-cell xl:px-4">
                                                     <button
                                                         type="button"
                                                         onClick={(e) => {
@@ -614,7 +618,7 @@ export default function EmployeeManager({ onBack, embedded = false, onOpenImport
                                                         }}
                                                         className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[#1b4994] hover:text-[#1b4994]"
                                                     >
-                                                        상세 편집
+                                                        편집
                                                     </button>
                                                 </td>
                                             </tr>

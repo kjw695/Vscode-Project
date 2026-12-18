@@ -141,7 +141,7 @@ export default function RouteManager({ onBack, embedded = false }) {
                 {/* 팀 선택 + 요약 지표 + 검색 통합 데스크톱 툴바 */}
                 <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="w-full sm:w-auto sm:min-w-[300px]">
+                        <div className="w-full sm:w-auto sm:min-w-[200px] sm:max-w-[260px]">
                             <RegionTeamDropdown
                                 teams={teams}
                                 value={selectedTeam}

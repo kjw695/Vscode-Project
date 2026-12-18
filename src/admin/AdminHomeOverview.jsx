@@ -183,9 +183,8 @@ export default function AdminHomeOverview({
                             이번 주 {weekStart} ~ {weekEnd}
                         </span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                        안녕하세요, <span className="font-bold text-slate-800">{profile?.full_name || '관리자'}</span>님.
-                        현재 등록된 {regions.length || 1}개 지역 · {teams.length}개 팀의 근무일정과 배차 상태를 실시간으로 관리합니다.
+                    <p className="mt-1 hidden text-xs text-slate-500 sm:block">
+                        {regions.length || 1}개 지역 · {teams.length}개 팀 운영 중
                     </p>
                 </div>
 
@@ -385,7 +384,7 @@ export default function AdminHomeOverview({
                         </div>
                     ) : (
                         <div className="overflow-x-auto">
-                            <table className="w-full min-w-[540px] border-collapse text-left text-xs sm:text-sm">
+                            <table className="w-full border-collapse text-left text-[11px] sm:text-xs">
                                 <thead>
                                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-extrabold text-slate-500">
                                         <th className="px-5 py-3">지역 · 근무조 · 팀명</th>
