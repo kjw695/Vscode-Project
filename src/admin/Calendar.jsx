@@ -3010,7 +3010,7 @@ export default function Calendar({
                                             : (selectedRegionName + ' 지역 ' + getShiftLabel(selectedShift) + ' 통합 조회 중 (' + multiTeamSections.length + '개 팀)')}
                                     </span>
                                     <span className="text-[11px] font-medium text-slate-600">
-                                        자동 생성 · 수정 · 엑셀 다운로드는 각 팀의 <strong>[이 팀 편집 →]</strong> 버튼을 눌러 진행하세요.
+                                        자동 생성 · 수정 · 엑셀 다운로드는 상단 드롭다운 또는 팀 이름을 눌러 개별 팀으로 전환 후 진행하세요.
                                     </span>
                                 </div>
                             )}
@@ -3161,15 +3161,14 @@ export default function Calendar({
                                                                 className="border-y border-slate-300/80 px-3 py-2 md:px-4"
                                                             >
                                                                 <div className="sticky left-3 inline-flex flex-wrap items-center gap-2 md:left-4">
-                                                                    <span className="text-xs font-black text-[#0d2a5c] md:text-sm">
-                                                                        {sec.teamDisplayName}
-                                                                    </span>
                                                                     <button
                                                                         type="button"
                                                                         onClick={function () { handleTeamChange(sec.team.id); }}
-                                                                        className="rounded-lg bg-[#1b4994] px-2.5 py-1 text-[11px] font-black text-white shadow-sm transition hover:bg-[#0d2a5c]"
+                                                                        title="클릭하여 이 팀만 보기"
+                                                                        className="inline-flex items-center gap-1 text-left text-xs font-black text-[#0d2a5c] transition hover:text-[#1b4994] hover:underline md:text-sm"
                                                                     >
-                                                                        이 팀 편집 →
+                                                                        <span>{sec.teamDisplayName}</span>
+                                                                        <ChevronRight size={14} className="text-slate-400" />
                                                                     </button>
                                                                     <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
                                                                         {sec.visibleEmployees.length}명
