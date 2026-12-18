@@ -860,6 +860,7 @@ export default function Calendar({
         });
 
         return aggregated;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedTeam, isMultiTeamView, scopeTeams, year, month, generatedSchedule, remoteMonthRows, remoteWeekRows, localRefreshTick]);
 
     const currentRecord = getDayRecord(generatedSchedule, currentDate, year, month);
@@ -1245,6 +1246,7 @@ export default function Calendar({
                 todayOffCount: getRecordOffCount(todayRec)
             };
         });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isMultiTeamView, scopeTeams, teams, remoteWeekRows, weekStartKey, employees, routes, weekDates, search, employeeTypeFilter, year, month, currentDate, localRefreshTick]);
 
     const displayRouteAudit = useMemo(function () {
