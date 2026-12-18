@@ -86,6 +86,34 @@ function getEmployeeType(employee) {
     return ['sub', 'substitute', 'backup', '대체', '백업'].includes(type) ? 'sub' : 'base';
 }
 
+// schedulingEngine.js와 동일한 1970-01-04 일요일 기준으로 이번 주(해당 주차) 목표 근무일수를 정확히 계산합니다.
+function getExpectedWorkDaysForWeek(employee, weekSundayDate) {
+    const pattern = String(employee?.pattern || employee?.work_pattern || '주 5일');
+    const match = pattern.match(/[1-6]/);
+    const parsedDays = match ? Number(match[0]) : 5;
+    if (pattern.includes('격주') && weekSundayDate instanceof Date) {
+        const sundayUtc = Date.UTC(weekSundayDate.getFullYear(), weekSundayDate.getMonth(), weekSundayDate.getDate());
+        const anchorUtc = Date.UTC(1970, 0, 4);
+        const weekIndex = Math.floor((sundayUtc - anchorUtc) / (7 * 24 * 60 * 60 * 1000));
+        const targetDays = Math.min(6, Math.max(1, parsedDays));
+        const alternateDays = targetDays + 1;
+        const phaseOffset = Number(employee?.biweeklyWeekOffset) === 1 ? 1 : 0;
+        const isLongWeek = Math.abs((weekIndex + phaseOffset) % 2) === 0;
+        return {
+            expectedDays: isLongWeek ? alternateDays : targetDays,
+            isBiweekly: true,
+            isLongWeek: isLongWeek,
+            patternLabel: pattern
+        };
+    }
+    return {
+        expectedDays: Math.min(6, Math.max(1, parsedDays)),
+        isBiweekly: false,
+        isLongWeek: false,
+        patternLabel: pattern
+    };
+}
+
 function getEmployeeRoute(employee, routes) {
     if (!employee) return '미지정';
     if (employee._isSupportMember) return '겸직 지원';
@@ -2545,13 +2573,13 @@ export default function Calendar({
                         type="button"
                         onClick={function () { handleToggleOff(employee, date); }}
                         title={externalCampName + ' 캠프에 출근 예정 (누르면 수동 변경)'}
-                        className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-1 text-left transition hover:bg-indigo-100 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                        className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-1 text-center transition hover:bg-indigo-100 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                     >
-                        <span className="w-full truncate text-center text-[9px] font-black text-indigo-800 md:text-left md:text-xs">
+                        <span className="w-full truncate text-center text-[10px] font-black text-indigo-800 sm:text-[11px] xl:text-xs">
                             타 캠프
                         </span>
                         {isDetailed && (
-                            <span className="hidden w-full truncate text-[10px] font-semibold text-indigo-600 md:block">
+                            <span className="hidden w-full truncate text-center text-[9px] font-semibold text-indigo-600 sm:block xl:text-[10px]">
                                 {externalCampName} 출근
                             </span>
                         )}
@@ -2572,16 +2600,16 @@ export default function Calendar({
                         type="button"
                         onClick={function () { openUncoveredRouteModal(formatDate(date), employee); }}
                         title="백업 미배정: 클릭하면 빈 노선을 다른 직원에게 배정하거나 휴무를 해제할 수 있습니다."
-                        className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border-2 border-rose-400 bg-rose-50 px-1.5 py-1 text-left ring-1 ring-rose-200 transition hover:bg-rose-100 md:min-h-[44px] md:px-2.5 md:py-1.5"
+                        className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border-2 border-rose-400 bg-rose-50 px-1.5 py-1 text-center ring-1 ring-rose-200 transition hover:bg-rose-100 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                     >
-                        <span className="flex w-full items-center justify-center gap-1 text-[9px] font-black text-rose-700 md:justify-between md:text-xs">
+                        <span className="flex w-full items-center justify-center gap-1 text-[10px] font-black text-rose-700 sm:text-[11px] xl:text-xs">
                             <span>휴무</span>
-                            <span className="hidden rounded bg-rose-600 px-1 py-0.5 text-[9px] font-black leading-none text-white md:inline">
+                            <span className="hidden rounded bg-rose-600 px-1 py-0.5 text-[9px] font-black leading-none text-white sm:inline">
                                 확인
                             </span>
                         </span>
                         {isDetailed && (
-                            <span className="hidden w-full truncate text-[10px] font-bold text-rose-600 md:block">
+                            <span className="hidden w-full truncate text-center text-[9px] font-bold text-rose-600 sm:block xl:text-[10px]">
                                 백업 미배정
                             </span>
                         )}
@@ -2604,13 +2632,13 @@ export default function Calendar({
                             ? '빈 노선 지원 배정 완료 (클릭하여 배정 수정 또는 휴무 해제)'
                             : (isStandbyOff ? '예비 인원 대기 중 (누르면 비상 투입으로 변경)' : '누르면 근무로 변경')
                     }
-                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-left transition hover:bg-slate-200/80 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
+                    className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-center transition hover:bg-slate-200/80 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                 >
-                    <span className="w-full text-center text-[10px] font-black text-slate-600 sm:text-left sm:text-[11px] xl:text-xs">
+                    <span className="w-full text-center text-[10px] font-black text-slate-600 sm:text-[11px] xl:text-xs">
                         {isStandbyOff ? '대기' : '휴무'}
                     </span>
                     {isDetailed && (isCoveredByExtra || isStandbyOff) && (
-                        <span className={'hidden w-full truncate text-[9px] sm:block xl:text-[10px] ' + (
+                        <span className={'hidden w-full truncate text-center text-[9px] sm:block xl:text-[10px] ' + (
                             isCoveredByExtra ? 'font-bold text-emerald-600' : 'font-medium text-slate-400'
                         )}>
                             {isCoveredByExtra ? '노선 지원 완료' : '예비'}
@@ -2652,23 +2680,14 @@ export default function Calendar({
                         }
                         handleToggleOff(employee, date);
                     }}
-                    title={hasExtraSupport
-                        ? (targetBase + ' (' + combinedRouteText + ') · 클릭하여 추가 지원 수정/해제')
-                        : (targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + ' · 누르면 휴무 지정')}
-                    className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
+                    title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + (hasExtraSupport ? ' · 클릭하여 추가 지원 수정/해제' : ' · 누르면 휴무 지정')}
+                    className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
                         hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
                     )}
                 >
-                    <span className="w-full truncate text-center text-[10px] font-black sm:text-left sm:text-[11px] xl:text-xs">
-                        {isDetailed ? targetBase : (combinedRouteText || targetBase)}
+                    <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
+                        {combinedRouteText || targetBase}
                     </span>
-                    {isDetailed && combinedRouteText && (
-                        <span className={'hidden w-full truncate text-[9px] font-medium sm:block xl:text-[10px] ' + (
-                            hasExtraSupport ? 'text-emerald-100' : 'text-orange-100'
-                        )}>
-                            {combinedRouteText}
-                        </span>
-                    )}
                 </button>
             );
         }
@@ -2685,17 +2704,12 @@ export default function Calendar({
                 <button
                     type="button"
                     onClick={handleOpenExtraSupportModal}
-                    title={(isOffDaySupportOnly ? '휴무일 추가 지원: ' : '빈 노선 추가 지원: ') + extraRoutesLabel + ' (클릭하여 추가 지원 수정/해제)'}
-                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
+                    title={(targetNames.length > 0 ? targetNames.join(', ') + ' · ' : '') + '추가 지원(' + extraRoutesLabel + ') · 클릭하여 수정/해제'}
+                    className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                 >
-                    <span className="w-full truncate text-center text-[10px] font-black sm:text-left sm:text-[11px] xl:text-xs">
-                        {isDetailed ? (targetNames.length > 0 ? targetNames.join(', ') : '추가 지원') : extraRoutesLabel}
+                    <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
+                        {extraRoutesLabel}
                     </span>
-                    {isDetailed && (
-                        <span className="hidden w-full truncate text-[9px] font-medium text-emerald-100 sm:block xl:text-[10px]">
-                            {extraRoutesLabel}
-                        </span>
-                    )}
                 </button>
             );
         }
@@ -2719,13 +2733,13 @@ export default function Calendar({
                 title={hasExtraSupport
                     ? ('기본 노선(' + routeLabel + ') + 추가 지원(' + extraRouteNames.join(', ') + ') · 클릭하여 추가 지원 수정/해제')
                     : (primaryRouteDisplay + ' · 누르면 휴무 지정')}
-                className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
+                className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
                     hasExtraSupport
                         ? 'bg-emerald-600'
                         : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
             >
-                <span className="w-full truncate text-center text-[10px] font-black sm:text-left sm:text-[11px] xl:text-xs">
+                <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
                     {isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel}
                 </span>
                 {isDetailed && hasExtraSupport && (
@@ -2768,11 +2782,11 @@ export default function Calendar({
                         type="button"
                         onClick={onClickCell}
                         title={externalCampName + ' 캠프 출근 (클릭하여 이 팀 편집으로 이동)'}
-                        className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-1 text-left transition hover:bg-indigo-100 md:min-h-[42px] md:px-2.5 md:py-1.5"
+                        className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-1 text-center transition hover:bg-indigo-100 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                     >
-                        <span className="w-full truncate text-center text-[9px] font-black text-indigo-800 md:text-left md:text-xs">타 캠프</span>
+                        <span className="w-full truncate text-center text-[10px] font-black text-indigo-800 sm:text-[11px] xl:text-xs">타 캠프</span>
                         {isDetailed && (
-                            <span className="hidden w-full truncate text-[10px] font-semibold text-indigo-600 md:block">{externalCampName} 출근</span>
+                            <span className="hidden w-full truncate text-center text-[9px] font-semibold text-indigo-600 sm:block xl:text-[10px]">{externalCampName} 출근</span>
                         )}
                     </button>
                 );
@@ -2785,13 +2799,13 @@ export default function Calendar({
                         type="button"
                         onClick={onClickCell}
                         title="백업 미배정 · 클릭하여 이 팀 편집으로 이동"
-                        className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border-2 border-rose-400 bg-rose-50 px-1.5 py-1 text-left ring-1 ring-rose-200 transition hover:bg-rose-100 md:min-h-[42px] md:px-2.5 md:py-1.5"
+                        className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border-2 border-rose-400 bg-rose-50 px-1.5 py-1 text-center ring-1 ring-rose-200 transition hover:bg-rose-100 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                     >
-                        <span className="flex w-full items-center justify-center gap-1 text-[9px] font-black text-rose-700 md:justify-between md:text-xs">
+                        <span className="flex w-full items-center justify-center gap-1 text-[10px] font-black text-rose-700 sm:text-[11px] xl:text-xs">
                             <span>휴무</span>
-                            <span className="hidden rounded bg-rose-600 px-1 py-0.5 text-[9px] font-black leading-none text-white md:inline">확인</span>
+                            <span className="hidden rounded bg-rose-600 px-1 py-0.5 text-[9px] font-black leading-none text-white sm:inline">확인</span>
                         </span>
-                        {isDetailed && <span className="hidden w-full truncate text-[10px] font-bold text-rose-600 md:block">백업 미배정</span>}
+                        {isDetailed && <span className="hidden w-full truncate text-center text-[9px] font-bold text-rose-600 sm:block xl:text-[10px]">백업 미배정</span>}
                     </button>
                 );
             }
@@ -2800,11 +2814,11 @@ export default function Calendar({
                     type="button"
                     onClick={onClickCell}
                     title="클릭하여 이 팀 편집으로 이동"
-                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-left transition hover:bg-slate-200/80 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
+                    className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-center transition hover:bg-slate-200/80 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                 >
-                    <span className="w-full text-center text-[10px] font-black text-slate-600 sm:text-left sm:text-[11px] xl:text-xs">휴무</span>
+                    <span className="w-full text-center text-[10px] font-black text-slate-600 sm:text-[11px] xl:text-xs">휴무</span>
                     {isDetailed && isCovered && (
-                        <span className="hidden w-full truncate text-[9px] font-bold text-emerald-600 sm:block xl:text-[10px]">
+                        <span className="hidden w-full truncate text-center text-[9px] font-bold text-emerald-600 sm:block xl:text-[10px]">
                             노선 지원 완료
                         </span>
                     )}
@@ -2824,19 +2838,14 @@ export default function Calendar({
                 <button
                     type="button"
                     onClick={onClickCell}
-                    title="클릭하여 이 팀 편집으로 이동"
-                    className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
+                    title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + ' · 클릭하여 이 팀 편집으로 이동'}
+                    className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
                         hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
                     )}
                 >
-                    <span className="w-full truncate text-center text-[10px] font-black sm:text-left sm:text-[11px] xl:text-xs">
-                        {isDetailed ? targetBase : (combinedRouteText || targetBase)}
+                    <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
+                        {combinedRouteText || targetBase}
                     </span>
-                    {isDetailed && combinedRouteText && (
-                        <span className={'hidden w-full truncate text-[9px] font-medium sm:block xl:text-[10px] ' + (hasExtraSupport ? 'text-emerald-100' : 'text-orange-100')}>
-                            {combinedRouteText}
-                        </span>
-                    )}
                 </button>
             );
         }
@@ -2850,15 +2859,12 @@ export default function Calendar({
                 <button
                     type="button"
                     onClick={onClickCell}
-                    title="클릭하여 이 팀 편집으로 이동"
-                    className="flex min-h-[34px] w-full flex-col items-start justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
+                    title={(targetNames.length > 0 ? targetNames.join(', ') + ' · ' : '') + '추가 지원(' + extraRoutesLabel + ') · 클릭하여 이 팀 편집으로 이동'}
+                    className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                 >
-                    <span className="w-full truncate text-center text-[10px] font-black sm:text-left sm:text-[11px] xl:text-xs">
-                        {isDetailed ? (targetNames.join(', ') || '추가 지원') : extraRoutesLabel}
+                    <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
+                        {extraRoutesLabel}
                     </span>
-                    {isDetailed && (
-                        <span className="hidden w-full truncate text-[9px] font-medium text-emerald-100 sm:block xl:text-[10px]">{extraRoutesLabel}</span>
-                    )}
                 </button>
             );
         }
@@ -2873,11 +2879,11 @@ export default function Calendar({
                 type="button"
                 onClick={onClickCell}
                 title="클릭하여 이 팀 편집으로 이동"
-                className={'flex min-h-[34px] w-full flex-col items-start justify-center rounded-md px-1.5 py-1 text-left text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
+                className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1.5 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] xl:px-2 ' + (
                     hasExtraSupport ? 'bg-emerald-600' : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
             >
-                <span className="w-full truncate text-center text-[10px] font-black sm:text-left sm:text-[11px] xl:text-xs">
+                <span className="w-full truncate text-center text-[10px] font-black sm:text-[11px] xl:text-xs">
                     {isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel}
                 </span>
                 {isDetailed && hasExtraSupport && (
@@ -3459,19 +3465,29 @@ export default function Calendar({
                                                             const isSupportVisitor = Boolean(employee._isSupportMember);
                                                             const isBackupType = !isStandbyType && (isSupportVisitor || getEmployeeType(employee) === 'sub');
                                                             const routeText = getEmployeeRoute(employee, routes);
-                                                            const patternText = String(employee.pattern || employee.work_pattern || '주 5일');
+                                                            const weekTarget = getExpectedWorkDaysForWeek(employee, weekDates[0]);
                                                             const weeklyDays = sec.hasSchedule
                                                                 ? weekDates.reduce(function (cnt, dt) {
                                                                     const cell = getCellStatus(employee, dt, sec.schedule, year, month);
                                                                     return (cell.status === 'work' || cell.status === 'backup') ? cnt + 1 : cnt;
                                                                 }, 0)
                                                                 : null;
+                                                            const ratioBadgeStyle = weeklyDays === null
+                                                                ? 'bg-slate-100 text-slate-500'
+                                                                : weeklyDays > weekTarget.expectedDays
+                                                                    ? 'bg-amber-100 text-amber-800'
+                                                                    : weeklyDays < weekTarget.expectedDays
+                                                                        ? 'bg-blue-50 text-blue-700'
+                                                                        : 'bg-slate-100 text-slate-600';
+                                                            const ratioTooltip = weekTarget.isBiweekly
+                                                                ? (weekTarget.patternLabel + ' · 이번 주 기준 ' + weekTarget.expectedDays + '일(' + (weekTarget.isLongWeek ? '격주 출근주' : '격주 휴무주') + ')')
+                                                                : (weekTarget.patternLabel + ' 기준');
 
                                                             return (
                                                                 <tr key={String(sec.team.id) + '-' + String(employee.id)} className="group hover:bg-slate-50/60">
                                                                     <th
                                                                         scope="row"
-                                                                        title={routeText}
+                                                                        title={routeText + ' · ' + ratioTooltip}
                                                                         className={'sticky left-0 z-20 border-b border-r border-slate-200 px-2 py-1.5 text-left sm:px-3 xl:px-3.5 ' + (
                                                                             isStandbyType ? 'bg-slate-50/90' : isBackupType ? 'bg-amber-50/70' : 'bg-white'
                                                                         )}
@@ -3489,15 +3505,29 @@ export default function Calendar({
                                                                             )}>
                                                                                 {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
                                                                             </span>
-                                                                            <span className="truncate">{patternText.replace(/\s+/g, '')}</span>
+                                                                            {weekTarget.isBiweekly && !isStandbyType && (
+                                                                                <span
+                                                                                    title={ratioTooltip}
+                                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-extrabold ' + (
+                                                                                        weekTarget.isLongWeek ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'
+                                                                                    )}
+                                                                                >
+                                                                                    {weekTarget.isLongWeek ? '격주·출근' : '격주·휴무'}
+                                                                                </span>
+                                                                            )}
                                                                         </div>
-                                                                        <div className="mt-0.5 flex items-baseline justify-between gap-1">
+                                                                        <div className="mt-0.5 flex items-center justify-between gap-1">
                                                                             <span className="truncate text-[11px] font-black text-slate-900 sm:text-xs xl:text-sm">
                                                                                 {employee.name}
                                                                             </span>
-                                                                            {weeklyDays !== null && (
-                                                                                <span className="shrink-0 text-[9px] font-bold text-slate-400 sm:text-[10px]">
-                                                                                    {weeklyDays}일
+                                                                            {!isStandbyType && (
+                                                                                <span
+                                                                                    title={ratioTooltip}
+                                                                                    className={'shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black sm:text-[10px] ' + ratioBadgeStyle}
+                                                                                >
+                                                                                    {weeklyDays !== null
+                                                                                        ? (weeklyDays + '/' + weekTarget.expectedDays + '일')
+                                                                                        : ('주' + weekTarget.expectedDays + '일')}
                                                                                 </span>
                                                                             )}
                                                                         </div>
@@ -3526,14 +3556,24 @@ export default function Calendar({
                                             const isSupportVisitor = Boolean(employee._isSupportMember);
                                             const isBackupType = !isStandbyType && (isSupportVisitor || getEmployeeType(employee) === 'sub');
                                             const routeText = getEmployeeRoute(employee, routes);
+                                            const weekTarget = getExpectedWorkDaysForWeek(employee, weekDates[0]);
                                             const weeklyDays = getEmployeeWeeklyWorkDays(employee);
-                                            const patternText = String(employee.pattern || employee.work_pattern || '주 5일');
+                                            const ratioBadgeStyle = weeklyDays === null
+                                                ? 'bg-slate-100 text-slate-500'
+                                                : weeklyDays > weekTarget.expectedDays
+                                                    ? 'bg-amber-100 text-amber-800'
+                                                    : weeklyDays < weekTarget.expectedDays
+                                                        ? 'bg-blue-50 text-blue-700'
+                                                        : 'bg-slate-100 text-slate-600';
+                                            const ratioTooltip = weekTarget.isBiweekly
+                                                ? (weekTarget.patternLabel + ' · 이번 주 기준 ' + weekTarget.expectedDays + '일(' + (weekTarget.isLongWeek ? '격주 출근주' : '격주 휴무주') + ')')
+                                                : (weekTarget.patternLabel + ' 기준');
 
                                             return (
                                                 <tr key={employee.id} className="group hover:bg-slate-50/60">
                                                     <th
                                                         scope="row"
-                                                        title={routeText}
+                                                        title={routeText + ' · ' + ratioTooltip}
                                                         className={'sticky left-0 z-20 border-b border-r border-slate-200 px-2 py-1.5 text-left sm:px-3 xl:px-3.5 ' + (
                                                             isStandbyType ? 'bg-slate-50/90' : isBackupType ? 'bg-amber-50/70' : 'bg-white'
                                                         )}
@@ -3551,15 +3591,29 @@ export default function Calendar({
                                                             )}>
                                                                 {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
                                                             </span>
-                                                            <span className="truncate">{patternText.replace(/\s+/g, '')}</span>
+                                                            {weekTarget.isBiweekly && !isStandbyType && (
+                                                                <span
+                                                                    title={ratioTooltip}
+                                                                    className={'shrink-0 rounded px-1 py-0.5 text-[9px] font-extrabold ' + (
+                                                                        weekTarget.isLongWeek ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'
+                                                                    )}
+                                                                >
+                                                                    {weekTarget.isLongWeek ? '격주·출근' : '격주·휴무'}
+                                                                </span>
+                                                            )}
                                                         </div>
-                                                        <div className="mt-0.5 flex items-baseline justify-between gap-1">
+                                                        <div className="mt-0.5 flex items-center justify-between gap-1">
                                                             <span className="truncate text-[11px] font-black text-slate-900 sm:text-xs xl:text-sm">
                                                                 {employee.name}
                                                             </span>
-                                                            {weeklyDays !== null && (
-                                                                <span className="shrink-0 text-[9px] font-bold text-slate-400 sm:text-[10px]">
-                                                                    {weeklyDays}일
+                                                            {!isStandbyType && (
+                                                                <span
+                                                                    title={ratioTooltip}
+                                                                    className={'shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black sm:text-[10px] ' + ratioBadgeStyle}
+                                                                >
+                                                                    {weeklyDays !== null
+                                                                        ? (weeklyDays + '/' + weekTarget.expectedDays + '일')
+                                                                        : ('주' + weekTarget.expectedDays + '일')}
                                                                 </span>
                                                             )}
                                                         </div>
