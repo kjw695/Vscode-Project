@@ -67,7 +67,7 @@ export default function BiweeklyPairManager({ onBack, embedded = false }) {
     const [teamFilter, setTeamFilter] = useState('all');
     const [collapsedRegions, setCollapsedRegions] = useState(() => new Set());
     const activeBiweeklyEmployees = useMemo(() => employees.filter((employee) =>
-        employee.active !== false && getBiweeklyDays(employee) !== null
+        employee.active !== false && employee.type !== 'standby' && getBiweeklyDays(employee) !== null
     ), [employees]);
 
     const unpairedEmployees = useMemo(() => {

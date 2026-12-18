@@ -349,6 +349,8 @@ export default function Calendar({
     const [warnings, setWarnings] = useState([]);
     const [savedRecord, setSavedRecord] = useState(null);
     const [remoteWeekRows, setRemoteWeekRows] = useState([]);
+    const [remoteMonthRows, setRemoteMonthRows] = useState([]);
+    const [localRefreshTick, setLocalRefreshTick] = useState(0);
     const [warningsAcknowledged, setWarningsAcknowledged] = useState(false);
     const [routeAssignTarget, setRouteAssignTarget] = useState(null);
     const [routeAuditModal, setRouteAuditModal] = useState(null); // 'uncovered' | 'duplicate' | null
@@ -748,43 +750,117 @@ export default function Calendar({
         });
     }, [year, month]);
 
-    const monthSchedule = useMemo(function () {
-        const combined = {};
-        try {
-            // 달력 가장자리에 표시할 앞·뒤 달의 레거시 월간 저장 자료도 불러옵니다.
-            // 주간 저장 기록은 아래에서 처리하며, 동일 날짜가 있으면 주간 기록이 우선합니다.
-            [-1, 0, 1].forEach(function (offset) {
-                const legacyMonth = new Date(year, month - 1 + offset, 1);
-                const legacyMonthKey = String(legacyMonth.getFullYear()) + '-' + pad2(legacyMonth.getMonth() + 1);
-                const legacyKey = 'my_schedule_' + String(selectedTeam) + '_' + legacyMonthKey;
-                const legacyRaw = localStorage.getItem(legacyKey);
-                if (!legacyRaw) return;
-                const legacyRecord = JSON.parse(legacyRaw);
-                Object.keys(legacyRecord.schedule || {}).forEach(function (dayKey) {
-                    const record = legacyRecord.schedule[dayKey];
-                    if (record && record.date) combined[record.date] = record;
-                });
+    // 월간 달력형 보기 시 표시되는 전체 날짜 범위의 서버 저장 근무표를 함께 불러옵니다.
+    useEffect(function () {
+        if (view !== 'monthly' || !user?.id || !organizationId || calendarDays.length === 0) {
+            return undefined;
+        }
+        let isActive = true;
+        const startKey = formatDate(calendarDays[0].date);
+        const endKey = formatDate(calendarDays[calendarDays.length - 1].date);
+        fetchMyOrganizationWeeklySchedules(startKey, endKey)
+            .then(function (rows) {
+                if (isActive) setRemoteMonthRows(Array.isArray(rows) ? rows : []);
+            })
+            .catch(function () {
+                if (isActive) setRemoteMonthRows([]);
             });
+        return function () { isActive = false; };
+    }, [view, user?.id, organizationId, calendarDays]);
 
-            const scanDate = getSunday(new Date(year, month - 1, 1));
-            const lastDate = new Date(year, month - 1, new Date(year, month, 0).getDate());
-            while (scanDate <= lastDate) {
-                const weeklyKey = 'my_schedule_' + String(selectedTeam) + '_' + formatDate(scanDate);
-                const weeklyRaw = localStorage.getItem(weeklyKey);
-                if (weeklyRaw) {
-                    const weeklyRecord = JSON.parse(weeklyRaw);
-                    Object.assign(combined, weeklyRecord.schedule || {});
+    const monthSchedule = useMemo(function () {
+        const targetTeamIds = isMultiTeamView
+            ? scopeTeams.map(function (t) { return String(t.id); })
+            : (selectedTeam ? [String(selectedTeam)] : []);
+
+        const readTeamMonthSchedule = function (teamIdStr) {
+            const map = {};
+            try {
+                [-1, 0, 1].forEach(function (offset) {
+                    const legacyMonth = new Date(year, month - 1 + offset, 1);
+                    const legacyMonthKey = String(legacyMonth.getFullYear()) + '-' + pad2(legacyMonth.getMonth() + 1);
+                    const legacyKey = 'my_schedule_' + teamIdStr + '_' + legacyMonthKey;
+                    const legacyRaw = localStorage.getItem(legacyKey);
+                    if (!legacyRaw) return;
+                    const legacyRecord = JSON.parse(legacyRaw);
+                    Object.keys(legacyRecord.schedule || {}).forEach(function (dayKey) {
+                        const record = legacyRecord.schedule[dayKey];
+                        if (record && record.date) map[record.date] = record;
+                    });
+                });
+
+                const scanDate = getSunday(new Date(year, month - 1, 1));
+                const lastDate = new Date(year, month - 1, new Date(year, month, 0).getDate());
+                while (scanDate <= lastDate) {
+                    const weeklyKey = 'my_schedule_' + teamIdStr + '_' + formatDate(scanDate);
+                    const weeklyRaw = localStorage.getItem(weeklyKey);
+                    if (weeklyRaw) {
+                        const weeklyRecord = JSON.parse(weeklyRaw);
+                        Object.assign(map, weeklyRecord.schedule || {});
+                    }
+                    scanDate.setDate(scanDate.getDate() + 7);
                 }
-                scanDate.setDate(scanDate.getDate() + 7);
+            } catch (error) {
+                console.error('월간 휴무 분포를 불러오지 못했습니다.', error);
             }
-        } catch (error) {
-            console.error('월간 휴무 분포를 불러오지 못했습니다.', error);
+
+            // 서버에서 불러온 주간 근무표가 있으면 최신본으로 덮어씁니다.
+            (remoteMonthRows || []).concat(remoteWeekRows || []).forEach(function (row) {
+                if (String(row.team_id) !== teamIdStr) return;
+                if (row.schedule && typeof row.schedule === 'object') {
+                    Object.assign(map, row.schedule);
+                }
+            });
+            return map;
+        };
+
+        if (!isMultiTeamView) {
+            const singleCombined = targetTeamIds[0] ? readTeamMonthSchedule(targetTeamIds[0]) : {};
+            Object.assign(singleCombined, generatedSchedule || {});
+            return singleCombined;
         }
 
-        // 현재 보고 있는 주의 미저장 초안도 월간 달력에 바로 반영합니다.
-        Object.assign(combined, generatedSchedule || {});
-        return combined;
-    }, [selectedTeam, year, month, generatedSchedule]);
+        // 전체 / 지역 모드에서는 범위 내 모든 팀의 월간 일정을 날짜별로 합산합니다.
+        const aggregated = {};
+        targetTeamIds.forEach(function (teamIdStr) {
+            const teamMap = readTeamMonthSchedule(teamIdStr);
+            Object.keys(teamMap).forEach(function (dKey) {
+                const rec = teamMap[dKey];
+                if (!rec || !rec.date) return;
+                if (!aggregated[dKey]) {
+                    aggregated[dKey] = {
+                        date: rec.date,
+                        offEmployeeIds: [],
+                        offs: [],
+                        subOffs: [],
+                        subs: [],
+                        status: rec.status || 'ok'
+                    };
+                }
+                const bucket = aggregated[dKey];
+                if (rec.status === 'error') bucket.status = 'error';
+
+                const existingOffIds = new Set(bucket.offEmployeeIds.map(String));
+                (Array.isArray(rec.offEmployeeIds) ? rec.offEmployeeIds : []).forEach(function (idItem) {
+                    const idStr = String(idItem && typeof idItem === 'object' ? (idItem.employeeId || idItem.id || '') : idItem);
+                    if (idStr && !existingOffIds.has(idStr)) {
+                        existingOffIds.add(idStr);
+                        bucket.offEmployeeIds.push(idItem);
+                    }
+                });
+
+                (Array.isArray(rec.subs) ? rec.subs : []).forEach(function (subItem) {
+                    if (!subItem) return;
+                    const dup = bucket.subs.some(function (s) {
+                        return String(s.subId) === String(subItem.subId) && String(s.targetBaseId) === String(subItem.targetBaseId);
+                    });
+                    if (!dup) bucket.subs.push(subItem);
+                });
+            });
+        });
+
+        return aggregated;
+    }, [selectedTeam, isMultiTeamView, scopeTeams, year, month, generatedSchedule, remoteMonthRows, remoteWeekRows, localRefreshTick]);
 
     const currentRecord = getDayRecord(generatedSchedule, currentDate, year, month);
     const selectedDate = new Date(year, month - 1, Math.min(selectedDay, new Date(year, month, 0).getDate()));
@@ -1169,7 +1245,7 @@ export default function Calendar({
                 todayOffCount: getRecordOffCount(todayRec)
             };
         });
-    }, [isMultiTeamView, scopeTeams, teams, remoteWeekRows, weekStartKey, employees, routes, weekDates, search, employeeTypeFilter, year, month, currentDate]);
+    }, [isMultiTeamView, scopeTeams, teams, remoteWeekRows, weekStartKey, employees, routes, weekDates, search, employeeTypeFilter, year, month, currentDate, localRefreshTick]);
 
     const displayRouteAudit = useMemo(function () {
         if (!isMultiTeamView) return weeklyRouteAudit;
@@ -1202,9 +1278,17 @@ export default function Calendar({
         setSelectedDay(today.getDate());
     };
 
-    const selectedOffEmployees = activeTeamEmployees.filter(function (employee) {
-        return isOffRecord(selectedRecord, employee);
-    });
+    const selectedOffEmployees = useMemo(function () {
+        const sourceEmployees = isMultiTeamView
+            ? employees.filter(function (emp) {
+                if (emp.active === false) return false;
+                return scopeTeams.some(function (t) { return String(t.id) === String(emp.team_id); });
+            })
+            : activeTeamEmployees;
+        return sourceEmployees.filter(function (employee) {
+            return isOffRecord(selectedRecord, employee);
+        });
+    }, [isMultiTeamView, employees, scopeTeams, activeTeamEmployees, selectedRecord]);
 
     const selectedAssignments = selectedRecord && Array.isArray(selectedRecord.subs) ? selectedRecord.subs : [];
 
@@ -1242,7 +1326,227 @@ export default function Calendar({
         setScheduleStatus('ready');
     };
 
+    const handleBatchAutoSchedule = async function () {
+        if (scopeTeams.length === 0) {
+            window.alert(getShiftLabel(selectedShift) + '에 등록된 팀이 없습니다. 팀 및 지역 설정에서 팀을 추가해주세요.');
+            return;
+        }
+        const confirmedIds = new Set(
+            multiTeamSections
+                .filter(function (sec) { return sec.status === 'confirmed'; })
+                .map(function (sec) { return String(sec.team.id); })
+        );
+        const targetTeams = scopeTeams.filter(function (t) { return !confirmedIds.has(String(t.id)); });
+        if (targetTeams.length === 0) {
+            window.alert('선택된 범위의 모든 팀이 이미 확정 상태입니다. 재성성하려면 개별 팀에서 [확정 해제]를 먼저 진행해 주세요.');
+            return;
+        }
+        const confirmMsg = '선택된 범위의 ' + targetTeams.length + '개 팀 주간 근무표를 한 번에 자동 생성하고 임시 저장할까요?' +
+            (confirmedIds.size > 0 ? '\n(이미 확정된 ' + confirmedIds.size + '개 팀은 변경하지 않고 건너뜁니다.)' : '');
+        if (!window.confirm(confirmMsg)) return;
+
+        setScheduleStatus('processing');
+        try {
+            // 겸직 지원 인원이 투입되는 팀을 먼저 생성해 실제 지원 날짜를 확정한 뒤, 주 소속 팀이 해당 날짜를 피해 자동 계산되도록 정렬합니다.
+            const orderedTeams = targetTeams.slice().sort(function (a, b) {
+                const supCountA = employees.filter(function (e) {
+                    return e.active !== false && Array.isArray(e.supportTeamIds) && e.supportTeamIds.some(function (id) { return String(id) === String(a.id); });
+                }).length;
+                const supCountB = employees.filter(function (e) {
+                    return e.active !== false && Array.isArray(e.supportTeamIds) && e.supportTeamIds.some(function (id) { return String(id) === String(b.id); });
+                }).length;
+                return supCountB - supCountA;
+            });
+
+            // 이미 저장/확정된 타 팀 출근 일자를 먼저 수집합니다.
+            const accumulatedBusyDatesByEmp = {};
+            const addBusyDate = function (empId, dKey) {
+                const key = String(empId);
+                if (!accumulatedBusyDatesByEmp[key]) accumulatedBusyDatesByEmp[key] = [];
+                if (accumulatedBusyDatesByEmp[key].indexOf(dKey) < 0) {
+                    accumulatedBusyDatesByEmp[key].push(dKey);
+                }
+            };
+
+            multiTeamSections.forEach(function (sec) {
+                if (!confirmedIds.has(String(sec.team.id)) || !sec.hasSchedule) return;
+                weekDates.forEach(function (dt) {
+                    const dKey = formatDate(dt);
+                    const rec = sec.schedule[dKey];
+                    if (!rec) return;
+                    sec.roster.forEach(function (emp) {
+                        if (!isOffRecord(rec, emp) && emp.type !== 'standby') {
+                            addBusyDate(emp.id, dKey);
+                        }
+                    });
+                });
+            });
+
+            let generatedCount = 0;
+            for (let idx = 0; idx < orderedTeams.length; idx += 1) {
+                const teamObj = orderedTeams[idx];
+                const teamIdStr = String(teamObj.id);
+                const roster = employees
+                    .filter(function (emp) {
+                        if (emp.active === false) return false;
+                        const isPrimary = String(emp.team_id) === teamIdStr;
+                        const isSupport = Array.isArray(emp.supportTeamIds) &&
+                            emp.supportTeamIds.some(function (id) { return String(id) === teamIdStr; });
+                        return isPrimary || isSupport;
+                    })
+                    .map(function (emp) {
+                        const isPrimary = String(emp.team_id) === teamIdStr;
+                        if (isPrimary) return emp;
+                        return {
+                            ...emp,
+                            _isSupportMember: true,
+                            _primaryTeamId: emp.team_id,
+                            _originalType: emp.type,
+                            team_id: teamObj.id,
+                            type: 'sub'
+                        };
+                    });
+                if (roster.length === 0) continue;
+
+                const teamEmployeesWithRoutes = roster.map(function (emp) {
+                    const effectiveType = emp._isSupportMember
+                        ? (emp.includeSupportInAutoSchedule ? 'sub' : 'standby')
+                        : emp.type;
+                    return Object.assign({}, emp, {
+                        type: effectiveType,
+                        team_id: teamObj.id,
+                        route: getEmployeeRoute(emp, routes)
+                    });
+                });
+
+                const result = generateWeeklySchedule({
+                    weekStart: formatDate(weekDates[0]),
+                    employees: teamEmployeesWithRoutes,
+                    substitutePermissions: substitutePermissions || [],
+                    fixedDaysOff: fixedDaysOff || [],
+                    substituteWorkHistory: substituteWorkHistory || [],
+                    externalBusyDatesByEmployee: accumulatedBusyDatesByEmp
+                });
+
+                // 겸직 지원자는 대타 배정이 없는 날 자동으로 휴무 처리합니다.
+                const supportMembers = roster.filter(function (emp) { return Boolean(emp._isSupportMember); });
+                const cleanedSchedule = Object.assign({}, result.schedule || {});
+                if (supportMembers.length > 0) {
+                    Object.keys(cleanedSchedule).forEach(function (dKey) {
+                        const rec = cleanedSchedule[dKey];
+                        if (!rec) return;
+                        const assignedSubIds = new Set(
+                            (Array.isArray(rec.subs) ? rec.subs : []).map(function (s) { return String(s.subId); })
+                        );
+                        let nextOffIds = Array.isArray(rec.offEmployeeIds) ? rec.offEmployeeIds.slice() : [];
+                        let nextSubOffs = Array.isArray(rec.subOffs) ? rec.subOffs.slice() : [];
+                        let changed = false;
+                        supportMembers.forEach(function (supEmp) {
+                            const idStr = String(supEmp.id);
+                            const alreadyOff = nextOffIds.some(function (id) { return String(id) === idStr; });
+                            if (!alreadyOff && !assignedSubIds.has(idStr)) {
+                                nextOffIds.push(supEmp.id);
+                                if (supEmp.name && nextSubOffs.indexOf(supEmp.name) < 0) nextSubOffs.push(supEmp.name);
+                                changed = true;
+                            }
+                        });
+                        if (changed) {
+                            cleanedSchedule[dKey] = { ...rec, offEmployeeIds: nextOffIds, subOffs: nextSubOffs };
+                        }
+                    });
+                }
+
+                // 생성된 출근일을 누적해 다음 팀(예: 청주1) 자동 생성 시 충돌하지 않게 합니다.
+                weekDates.forEach(function (dt) {
+                    const dKey = formatDate(dt);
+                    const rec = cleanedSchedule[dKey];
+                    if (!rec) return;
+                    roster.forEach(function (emp) {
+                        if (!isOffRecord(rec, emp) && emp.type !== 'standby') {
+                            addBusyDate(emp.id, dKey);
+                        }
+                    });
+                });
+
+                const employeeDetails = {};
+                roster.forEach(function (emp) {
+                    employeeDetails[String(emp.id)] = {
+                        name: emp.name || '',
+                        type: emp.type || 'base',
+                        route: getEmployeeRoute(emp, routes),
+                        pattern: emp.pattern || emp.work_pattern || '주 5일'
+                    };
+                });
+
+                const teamLabel = getTeamDisplayName(teamObj);
+                const draftRecord = {
+                    teamId: teamObj.id,
+                    teamLabel: teamLabel,
+                    year: year,
+                    month: month,
+                    weekStart: weekStartKey,
+                    weekEnd: formatDate(weekDates[6]),
+                    status: 'saved',
+                    updatedAt: new Date().toISOString(),
+                    schedule: cleanedSchedule,
+                    employeeDetails: employeeDetails,
+                    warnings: result.warnings || []
+                };
+
+                try {
+                    localStorage.setItem('my_schedule_' + teamIdStr + '_' + weekStartKey, JSON.stringify(draftRecord));
+                } catch (err) {
+                    console.warn('로컬 근무표 임시 저장 실패:', err);
+                }
+
+                if (user?.id && organizationId) {
+                    try {
+                        await saveMyOrganizationWeeklySchedule({
+                            teamId: teamObj.id,
+                            teamLabel: teamLabel,
+                            weekStart: weekStartKey,
+                            weekEnd: formatDate(weekDates[6]),
+                            status: 'draft',
+                            schedule: cleanedSchedule,
+                            employeeDetails: employeeDetails,
+                            warnings: result.warnings || []
+                        });
+                    } catch (err) {
+                        console.warn('서버 근무표 일괄 임시 저장 실패:', err);
+                    }
+                }
+                generatedCount += 1;
+            }
+
+            if (user?.id && organizationId) {
+                try {
+                    const refreshed = await fetchMyOrganizationWeeklySchedules(
+                        formatDate(weekDates[0]),
+                        formatDate(weekDates[6])
+                    );
+                    setRemoteWeekRows(Array.isArray(refreshed) ? refreshed : []);
+                } catch (err) {
+                    console.warn('갱신된 공유 근무표 조회 실패:', err);
+                }
+            }
+            setLocalRefreshTick(function (prev) { return prev + 1; });
+            window.alert(
+                '총 ' + generatedCount + '개 팀의 주간 근무표가 자동 생성 및 임시 저장되었습니다.' +
+                (confirmedIds.size > 0 ? '\n(확정된 ' + confirmedIds.size + '개 팀은 유지되었습니다.)' : '')
+            );
+        } catch (error) {
+            console.error('일괄 자동 생성 중 오류가 발생했습니다.', error);
+            window.alert('일괄 자동 생성 중 오류가 발생했습니다. 직원 및 노선 설정을 확인해 주세요.');
+        } finally {
+            setScheduleStatus('ready');
+        }
+    };
+
     const handleStartAutoSchedule = function () {
+        if (isMultiTeamView) {
+            handleBatchAutoSchedule();
+            return;
+        }
         setWarningsAcknowledged(false);
         if (!selectedTeam) {
             window.alert(getShiftLabel(selectedShift) + '에 등록된 팀이 없습니다. 팀 및 지역 설정에서 팀을 추가해주세요.');
@@ -1895,6 +2199,10 @@ export default function Calendar({
     };
 
     const handleDownloadScheduleImage = async function () {
+        if (isMultiTeamView) {
+            window.alert('근무표 이미지 저장은 개별 팀을 선택한 뒤 이용해 주세요.\n(상단 드롭다운 또는 팀 이름을 클릭해 이동할 수 있습니다.)');
+            return;
+        }
         if (!isScheduleGenerated) { window.alert('먼저 자동 생성으로 주간 근무표를 만들어주세요.'); return; }
         try {
             const rows = filteredEmployees;
@@ -2094,6 +2402,10 @@ export default function Calendar({
     };
 
     const handleDownloadWeeklyExcel = async function () {
+        if (isMultiTeamView) {
+            window.alert('엑셀 다운로드는 개별 팀(캠프) 단위로 지원됩니다.\n상단 드롭다운 또는 팀 이름을 눌러 개별 팀을 선택한 뒤 다운로드해 주세요.');
+            return;
+        }
         if (!isScheduleGenerated) {
             window.alert('먼저 자동 생성으로 주간 근무표를 만들어주세요.');
             return;
@@ -2712,12 +3024,12 @@ export default function Calendar({
                             <button
                                 type="button"
                                 onClick={handleStartAutoSchedule}
-                                disabled={isMultiTeamView || scheduleStatus === 'processing' || activeTeamEmployees.length === 0}
-                                title={isMultiTeamView ? '개별 팀을 선택한 뒤 자동 생성할 수 있습니다.' : undefined}
+                                disabled={scheduleStatus === 'processing' || (isMultiTeamView ? scopeTeams.length === 0 : activeTeamEmployees.length === 0)}
+                                title={isMultiTeamView ? '선택된 범위의 모든 팀 주간 근무표를 한 번에 자동 생성합니다.' : undefined}
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#1b4994] bg-blue-50/70 px-3 py-2 text-xs font-bold text-[#1b4994] transition hover:bg-blue-100/80 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 sm:text-sm"
                             >
                                 {scheduleStatus === 'processing' ? <RotateCcw size={15} className="animate-spin" /> : <Play size={15} />}
-                                자동 생성
+                                {isMultiTeamView ? '일괄 자동 생성' : '자동 생성'}
                             </button>
 
                             <button
@@ -3010,7 +3322,7 @@ export default function Calendar({
                                             : (selectedRegionName + ' 지역 ' + getShiftLabel(selectedShift) + ' 통합 조회 중 (' + multiTeamSections.length + '개 팀)')}
                                     </span>
                                     <span className="text-[11px] font-medium text-slate-600">
-                                        자동 생성 · 수정 · 엑셀 다운로드는 상단 드롭다운 또는 팀 이름을 눌러 개별 팀으로 전환 후 진행하세요.
+                                        상단 <strong>[일괄 자동 생성]</strong>으로 한 번에 생성할 수 있으며, 세부 수정·엑셀 다운로드는 팀 이름을 눌러 이동하세요.
                                     </span>
                                 </div>
                             )}

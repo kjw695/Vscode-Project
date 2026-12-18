@@ -93,6 +93,9 @@ export default function AdminHomeOverview({
         const subEmployees = activeEmployees.filter(
             (emp) => emp.type === 'sub' || emp.employee_type === 'substitute'
         );
+        const standbyEmployees = activeEmployees.filter(
+            (emp) => emp.type === 'standby'
+        );
 
         const assignedRouteIdsByEmp = new Set(
             routes
@@ -109,13 +112,14 @@ export default function AdminHomeOverview({
         ).length;
 
         const unpairedBiweeklyCount = activeEmployees.filter(
-            (emp) => String(emp.pattern || emp.work_pattern || '').includes('격주') && !emp.biweeklyPairId
+            (emp) => emp.type !== 'standby' && String(emp.pattern || emp.work_pattern || '').includes('격주') && !emp.biweeklyPairId
         ).length;
 
         return {
             totalActive: activeEmployees.length,
             baseCount: baseEmployees.length,
             subCount: subEmployees.length,
+            standbyCount: standbyEmployees.length,
             totalRoutes: routes.length,
             unassignedRoutesCount,
             unassignedBaseEmployeesCount,
@@ -266,7 +270,10 @@ export default function AdminHomeOverview({
                             <span className="ml-1 text-sm font-semibold text-slate-400">명</span>
                         </p>
                         <p className="mt-1 text-xs text-slate-500">
-                            고정 기사 <strong className="text-slate-700">{metrics.baseCount}명</strong> · 백업 기사 <strong className="text-amber-700">{metrics.subCount}명</strong>
+                            고정 <strong className="text-slate-700">{metrics.baseCount}명</strong> · 백업 <strong className="text-amber-700">{metrics.subCount}명</strong>
+                            {metrics.standbyCount > 0 && (
+                                <> · 예비 <strong className="text-slate-600">{metrics.standbyCount}명</strong></>
+                            )}
                         </p>
                     </div>
                 </button>
