@@ -3155,40 +3155,38 @@ export default function Calendar({
 
                                                 return (
                                                     <React.Fragment key={String(sec.team.id)}>
-                                                        <tr className="bg-slate-100/90">
+                                                        <tr className="bg-slate-100/95">
                                                             <td
                                                                 colSpan={8}
                                                                 className="border-y border-slate-300/80 px-3 py-2 md:px-4"
                                                             >
-                                                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                                                    <div className="flex flex-wrap items-center gap-2">
-                                                                        <span className="text-xs font-black text-[#0d2a5c] md:text-sm">
-                                                                            {sec.teamDisplayName}
-                                                                        </span>
-                                                                        <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                                                                            {sec.visibleEmployees.length}명
-                                                                        </span>
-                                                                        <span className={'rounded-full px-2 py-0.5 text-[10px] font-extrabold ' + teamStatusStyle}>
-                                                                            {teamStatusLabel}
-                                                                        </span>
-                                                                        {sec.uncoveredEntries.length > 0 && (
-                                                                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-black text-rose-700">
-                                                                                미배정 {sec.uncoveredEntries.length}개
-                                                                            </span>
-                                                                        )}
-                                                                        {sec.duplicateEntries.length > 0 && (
-                                                                            <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
-                                                                                중복 {sec.duplicateEntries.length}건
-                                                                            </span>
-                                                                        )}
-                                                                    </div>
+                                                                <div className="sticky left-3 inline-flex flex-wrap items-center gap-2 md:left-4">
+                                                                    <span className="text-xs font-black text-[#0d2a5c] md:text-sm">
+                                                                        {sec.teamDisplayName}
+                                                                    </span>
                                                                     <button
                                                                         type="button"
                                                                         onClick={function () { handleTeamChange(sec.team.id); }}
-                                                                        className="rounded-lg border border-[#1b4994] bg-white px-2.5 py-1 text-[11px] font-black text-[#1b4994] shadow-sm transition hover:bg-[#1b4994] hover:text-white"
+                                                                        className="rounded-lg bg-[#1b4994] px-2.5 py-1 text-[11px] font-black text-white shadow-sm transition hover:bg-[#0d2a5c]"
                                                                     >
                                                                         이 팀 편집 →
                                                                     </button>
+                                                                    <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                                                        {sec.visibleEmployees.length}명
+                                                                    </span>
+                                                                    <span className={'rounded-full px-2 py-0.5 text-[10px] font-extrabold ' + teamStatusStyle}>
+                                                                        {teamStatusLabel}
+                                                                    </span>
+                                                                    {sec.uncoveredEntries.length > 0 && (
+                                                                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-black text-rose-700">
+                                                                            미배정 {sec.uncoveredEntries.length}개
+                                                                        </span>
+                                                                    )}
+                                                                    {sec.duplicateEntries.length > 0 && (
+                                                                        <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                                                            중복 {sec.duplicateEntries.length}건
+                                                                        </span>
+                                                                    )}
                                                                 </div>
                                                             </td>
                                                         </tr>
