@@ -20,6 +20,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useAdminData } from './contexts/DataContext';
 import { createMyOrganizationAdminBackup, fetchMyVendorInfo } from '../services/teamService';
+import AutoScheduleSettingsCard from './AutoScheduleSettingsCard';
 
 const DEFAULT_REGION = '기본 지역';
 const getTeamRegion = (team) => team?.region || DEFAULT_REGION;
@@ -790,6 +791,11 @@ useEffect(() => {
                         </button>
                     </div>
                 </section>
+
+                <AutoScheduleSettingsCard
+                    teams={teams}
+                    isSharedMode={scope === 'shared' && Boolean(currentUser?.id)}
+                />
             </main>
 
 

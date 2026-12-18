@@ -375,4 +375,30 @@ describe('prepareCopiedWeeklySchedule', () => {
             expect(String(day.subs[0].subId)).toBe('2');
         });
     });
+
+    test('produces zero warnings when backup work-day capacity matches fixed-driver off-day demand', () => {
+        // 고정 5명(주 5일 → 주간 휴무 총 10일) + 백업 2명(주 5일 → 주간 출근 총 10일) 딱 맞는 조건 검증
+        const employees = [
+            createEmployee(1, '고정1', 'base', '주 5일', '601A'),
+            createEmployee(2, '고정2', 'base', '주 5일', '602A'),
+            createEmployee(3, '고정3', 'base', '주 5일', '603A'),
+            createEmployee(4, '고정4', 'base', '주 5일', '604A'),
+            createEmployee(5, '고정5', 'base', '주 5일', '605A'),
+            createEmployee(11, '백업1', 'sub', '주 5일', '전지역 백업'),
+            createEmployee(12, '백업2', 'sub', '주 5일', '전지역 백업')
+        ];
+
+        const result = generateWeeklySchedule({
+            weekStart: '2026-12-20',
+            employees,
+            substitutePermissions: [],
+            fixedDaysOff: [],
+            substituteWorkHistory: []
+        });
+
+        expect(result.warnings).toEqual([]);
+        expect(Object.keys(result.schedule)).toHaveLength(7);
+        const totalSubsAssigned = Object.values(result.schedule).reduce((sum, day) => sum + day.subs.length, 0);
+        expect(totalSubsAssigned).toBe(10);
+    });
 });
