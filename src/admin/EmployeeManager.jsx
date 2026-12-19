@@ -73,6 +73,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
 
     const [employeeTypeFilter, setEmployeeTypeFilter] = useState('all');
     const [teamFilter, setTeamFilter] = useState('all');
+    const [shiftFilter, setShiftFilter] = useState('all');
     const [assignmentFilter, setAssignmentFilter] = useState('all');
     const [search, setSearch] = useState('');
     // 테이블 컬럼 정렬 상태 (기본: 소속 팀 오름차순)
@@ -132,12 +133,15 @@ export default function EmployeeManager({ onBack, embedded = false }) {
             .map((supId) => teams.find((team) => String(team.id) === String(supId)))
             .filter(Boolean)
             .map((team) => team.name || getTeamLabel(team));
+        const team = teams.find((t) => String(t.id) === String(employee.team_id));
+        const shiftKey = team ? (getTeamShift(team) === '야간' ? 'night' : 'day') : '';
         return {
             employee,
             type,
             assignedRoutes,
             supportTeamNames,
-            teamName: getTeamLabel(teams.find((team) => String(team.id) === String(employee.team_id))),
+            teamName: getTeamLabel(team),
+            shiftKey,
             isInactive: employee.active === false
         };
     }), [employees, routes, teams]);
@@ -146,7 +150,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         const typeOrder = { base: 0, sub: 1, standby: 2 };
         const dir = sortDir === 'asc' ? 1 : -1;
         return employeeRows
-            .filter(({ employee, type, assignedRoutes, supportTeamNames, isInactive, teamName }) => {
+            .filter(({ employee, type, assignedRoutes, supportTeamNames, isInactive, teamName, shiftKey }) => {
                 const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
                 const matchesSearch = !keyword || [employee.name, employee.accountUsername, teamName, ...supportTeamNames, ...assignedRoutes.map((route) => route.name)]
                     .filter(Boolean)
@@ -154,9 +158,11 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                 const matchesTeam = teamFilter === 'all' ||
                     String(teamFilter) === String(employee.team_id) ||
                     (Array.isArray(employee.supportTeamIds) && employee.supportTeamIds.some((id) => String(id) === String(teamFilter)));
+                const matchesShift = shiftFilter === 'all' || shiftKey === shiftFilter;
                 return matchesSearch &&
                     (employeeTypeFilter === 'all' || employeeTypeFilter === type) &&
                     matchesTeam &&
+                    matchesShift &&
                     (assignmentFilter === 'all' ||
                         (assignmentFilter === 'unassigned' && isUnassignedBase) ||
                         (assignmentFilter === 'assigned' && type === 'base' && assignedRoutes.length > 0) ||
@@ -187,7 +193,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                 if (teamCmp !== 0) return teamCmp;
                 return String(a.employee.name || '').localeCompare(String(b.employee.name || ''), 'ko', { numeric: true });
             });
-    }, [employeeRows, search, employeeTypeFilter, teamFilter, assignmentFilter, sortField, sortDir]);
+    }, [employeeRows, search, employeeTypeFilter, teamFilter, shiftFilter, assignmentFilter, sortField, sortDir]);
     const unassignedBaseCount = employeeRows.filter(({ type, assignedRoutes, isInactive }) => type === 'base' && !isInactive && assignedRoutes.length === 0).length;
     const editingNewEmployee = Boolean(selectedEmployee && !selectedEmployee.id);
     const unpairedBiweeklyCount = employees.filter((employee) =>
@@ -551,6 +557,16 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                 buttonClassName="px-2.5 py-2"
                             />
                         </div>
+                        <select
+                            value={shiftFilter}
+                            onChange={(event) => setShiftFilter(event.target.value)}
+                            aria-label="근무조 필터"
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]"
+                        >
+                            <option value="all">전체 근무조</option>
+                            <option value="day">주간</option>
+                            <option value="night">야간</option>
+                        </select>
                         <select value={employeeTypeFilter} onChange={(event) => setEmployeeTypeFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]">
                             <option value="all">전체 직군</option><option value="base">고정</option><option value="sub">백업</option><option value="standby">예비</option>
                         </select>

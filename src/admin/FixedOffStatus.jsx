@@ -6,6 +6,13 @@ import { showToast } from '../utils/toast';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
+function getTeamShiftKey(employee, teams) {
+    const team = teams.find((item) => String(item.id) === String(employee.team_id));
+    if (!team) return '';
+    const shift = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
+    return shift === 'night' || shift === '야간' ? 'night' : 'day';
+}
+
 function getTeamName(employee, teams) {
     const team = teams.find((item) => String(item.id) === String(employee.team_id));
     const shift = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
@@ -50,6 +57,7 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
     const { employees = [], setEmployees, teams = [], routes = [] } = useAdminData();
     const [search, setSearch] = useState('');
     const [teamFilter, setTeamFilter] = useState('all');
+    const [shiftFilter, setShiftFilter] = useState('all');
     const [selectedWeekday, setSelectedWeekday] = useState(null);
 
     // 고정 휴무 직접 설정/편집 모달 상태
@@ -185,10 +193,11 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
             const matchesSearch = !keyword ||
                 [employee.name, teamName, routesText].some((value) => String(value).toLowerCase().includes(keyword));
             const matchesTeam = teamFilter === 'all' || String(employee.team_id) === String(teamFilter);
+            const matchesShift = shiftFilter === 'all' || getTeamShiftKey(employee, teams) === shiftFilter;
             const matchesWeekday = selectedWeekday === null || hasFixedOffOnDay(employee, selectedWeekday);
-            return matchesSearch && matchesTeam && matchesWeekday;
+            return matchesSearch && matchesTeam && matchesShift && matchesWeekday;
         }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko'));
-    }, [fixedEmployees, search, teamFilter, selectedWeekday, teams, routes]);
+    }, [fixedEmployees, search, teamFilter, shiftFilter, selectedWeekday, teams, routes]);
 
     return (
         <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
@@ -280,6 +289,16 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                                     buttonClassName="border-0 bg-transparent px-1 py-1 shadow-none focus:ring-0"
                                 />
                             </div>
+                            <select
+                                value={shiftFilter}
+                                onChange={(event) => setShiftFilter(event.target.value)}
+                                aria-label="근무조 필터"
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]"
+                            >
+                                <option value="all">전체 근무조</option>
+                                <option value="day">주간</option>
+                                <option value="night">야간</option>
+                            </select>
                         </div>
                     </div>
                 </section>

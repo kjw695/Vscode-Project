@@ -15,7 +15,7 @@ function getTeamShift(team) {
 }
 
 export default function ExcelScheduleSettings({ onBack, embedded = false, onOpenImportModal = null }) {
-    const { user } = useAuth();
+    const { user, profile } = useAuth();
     const { teams = [], setTeams, scope } = useAdminData();
     const [isLoading, setIsLoading] = useState(true);
     const [isSavingBusinessNumber, setIsSavingBusinessNumber] = useState(false);
@@ -150,32 +150,6 @@ export default function ExcelScheduleSettings({ onBack, embedded = false, onOpen
             </header>
 
             <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-3xl p-3 pb-8 sm:p-5'}`}>
-                {vendor && (
-                    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <p className="text-xs font-bold text-slate-500">등록된 업체명</p>
-                                <p className="mt-0.5 text-base font-black text-slate-900">{vendor.name}</p>
-                            </div>
-                            {vendor.invite_code && (
-                                <div className="flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2">
-                                    <div>
-                                        <p className="text-[10px] font-bold text-blue-800">직원 합류 초대 코드</p>
-                                        <code className="text-sm font-black tracking-widest text-[#0d2a5c]">{vendor.invite_code}</code>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={handleCopyInviteCode}
-                                        className="inline-flex items-center gap-1 rounded-lg bg-[#1b4994] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#0d2a5c]"
-                                    >
-                                        {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
-                                        {copiedInvite ? '복사됨' : '복사'}
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    </section>
-                )}
                 {loadError && (
                     <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
                         {loadError}
@@ -183,51 +157,97 @@ export default function ExcelScheduleSettings({ onBack, embedded = false, onOpen
                 )}
 
                 {!isOwner ? (
-                    <section className="rounded-2xl border border-slate-200 bg-white p-5 text-center">
-                        <Building2 className="mx-auto text-slate-400" size={28} />
-                        <h2 className="mt-2 font-black">회사 소유자 권한이 필요합니다.</h2>
-                        <p className="mt-1 text-xs leading-5 text-slate-500">회사 공통 사업자등록번호는 회사 소유자 계정에서만 설정할 수 있습니다.</p>
-                        <button onClick={onBack} className="mt-4 rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-bold text-white">관리자 화면으로 돌아가기</button>
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <div className="grid grid-cols-1 gap-3 border-b border-slate-100 pb-4 sm:grid-cols-2">
+                            <div>
+                                <p className="text-xs font-bold text-slate-500">업체명</p>
+                                <p className="mt-1 text-base font-black text-slate-900">{vendor?.name || '회사명 미등록'}</p>
+                            </div>
+                            <div>
+                                <p className="text-xs font-bold text-slate-500">관리자</p>
+                                <p className="mt-1 text-base font-black text-slate-900">{profile?.full_name || user?.email || '관리자'}</p>
+                            </div>
+                        </div>
+                        <div className="pt-5 text-center">
+                            <Building2 className="mx-auto text-slate-400" size={28} />
+                            <h2 className="mt-2 font-black">회사 소유자 권한이 필요합니다.</h2>
+                            <p className="mt-1 text-xs leading-5 text-slate-500">회사 공통 사업자등록번호는 회사 소유자 계정에서만 설정할 수 있습니다.</p>
+                            {!embedded && (
+                                <button onClick={onBack} className="mt-4 rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-bold text-white">관리자 화면으로 돌아가기</button>
+                            )}
+                        </div>
                     </section>
                 ) : (
                     <>
                         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-                        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                            <h2 className="flex items-center gap-2 font-black">
-                                <Building2 size={18} className="text-indigo-600" />
-                                회사 정보
+                        {/* 회사 · 관리자 · 초대 코드 · 사업자등록번호 통합 카드 */}
+                        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                            <h2 className="flex items-center gap-2 font-black text-slate-900">
+                                <Building2 size={18} className="text-[#1b4994]" />
+                                회사 · 관리자 정보
                             </h2>
-                            <label className="mt-4 block text-xs font-bold text-slate-600">사업자등록번호</label>
-                            <div className="mt-1 flex gap-2">
-                                <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    maxLength={10}
-                                    value={businessNumber}
-                                    onChange={(event) => setBusinessNumber(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
-                                    placeholder="숫자 10자리"
-                                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-semibold tracking-wider outline-none focus:border-indigo-500"
-                                />
-                                <button
-                                    type="button"
-                                    onClick={handleSaveBusinessNumber}
-                                    disabled={isSavingBusinessNumber || businessNumber.length !== 10}
-                                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-black text-white disabled:cursor-not-allowed disabled:bg-slate-300 sm:px-4"
-                                >
-                                    <Check size={16} /> {isSavingBusinessNumber ? '저장 중' : '저장'}
-                                </button>
+
+                            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
+                                    <p className="text-[11px] font-bold text-slate-500">등록된 업체명</p>
+                                    <p className="mt-0.5 truncate text-sm font-black text-slate-900">{vendor?.name || '회사명 미등록'}</p>
+                                </div>
+                                <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
+                                    <p className="text-[11px] font-bold text-slate-500">관리자</p>
+                                    <p className="mt-0.5 truncate text-sm font-black text-slate-900">{profile?.full_name || user?.email || '관리자'}</p>
+                                </div>
                             </div>
-                            <p className="mt-2 text-xs leading-5 text-slate-500">한 번 저장하면 엑셀 근무표의 모든 행에 자동으로 입력됩니다.</p>
+
+                            {vendor?.invite_code && (
+                                <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2.5">
+                                    <div className="min-w-0">
+                                        <p className="text-[11px] font-bold text-blue-800">직원 합류 초대 코드</p>
+                                        <code className="text-sm font-black tracking-widest text-[#0d2a5c]">{vendor.invite_code}</code>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleCopyInviteCode}
+                                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1b4994] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#0d2a5c]"
+                                    >
+                                        {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
+                                        {copiedInvite ? '복사됨' : '복사'}
+                                    </button>
+                                </div>
+                            )}
+
+                            <div className="mt-4 border-t border-slate-100 pt-4">
+                                <label className="block text-xs font-bold text-slate-600">사업자등록번호</label>
+                                <div className="mt-1.5 flex gap-2">
+                                    <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={10}
+                                        value={businessNumber}
+                                        onChange={(event) => setBusinessNumber(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
+                                        placeholder="숫자 10자리"
+                                        className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold tracking-wider outline-none focus:border-[#1b4994] focus:bg-white"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={handleSaveBusinessNumber}
+                                        disabled={isSavingBusinessNumber || businessNumber.length !== 10}
+                                        className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#1b4994] px-3.5 py-2.5 text-xs font-black text-white hover:bg-[#0d2a5c] disabled:cursor-not-allowed disabled:bg-slate-300 sm:px-4"
+                                    >
+                                        <Check size={16} /> {isSavingBusinessNumber ? '저장 중' : '저장'}
+                                    </button>
+                                </div>
+                                <p className="mt-2 text-xs leading-5 text-slate-500">한 번 저장하면 엑셀 근무표의 모든 행에 자동으로 입력됩니다.</p>
+                            </div>
                         </section>
 
-                        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                            <h2 className="font-black">팀별 캠프명</h2>
-                            <p className="mt-1 text-xs leading-5 text-slate-500">기본값은 팀의 지역명입니다. 업로드 양식에 사용할 캠프명으로 변경할 수 있습니다.</p>
+                        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                            <h2 className="font-black text-slate-900">팀별 캠프명</h2>
+                            <p className="mt-1 text-xs leading-5 text-slate-500">엑셀 다운로드·업로드 양식의 ‘캠프명’ 열에 들어갈 값입니다. 영문 코드(예: CJU1)나 한글명 등 실제 제출 양식에 맞춰 입력하세요.</p>
                             <label className="mt-4 block text-xs font-bold text-slate-600">팀 선택</label>
                             <select
                                 value={selectedTeamId}
                                 onChange={(event) => setSelectedTeamId(event.target.value)}
-                                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-semibold outline-none focus:border-indigo-500"
+                                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold outline-none focus:border-[#1b4994] focus:bg-white"
                             >
                                 {teams.map((team) => (
                                     <option key={team.id} value={team.id}>
@@ -241,10 +261,10 @@ export default function ExcelScheduleSettings({ onBack, embedded = false, onOpen
                                     <input
                                         value={selectedTeam.excelCampName ?? selectedTeam.campName ?? selectedTeam.region ?? selectedTeam.name ?? ''}
                                         onChange={(event) => updateCampName(event.target.value)}
-                                        placeholder="예: 청주1"
-                                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-semibold outline-none focus:border-indigo-500"
+                                        placeholder="예: 청주1 또는 CJU1"
+                                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold outline-none focus:border-[#1b4994] focus:bg-white"
                                     />
-                                    <p className="mt-1 text-[11px] text-emerald-700">팀 정보에 자동 저장됩니다.</p>
+                                    <p className="mt-1 text-[11px] text-emerald-700">입력한 값 그대로 팀 정보에 자동 저장됩니다.</p>
                                 </div>
                             )}
                             {teams.length === 0 && <p className="mt-3 text-xs text-amber-700">먼저 팀 및 지역 설정에서 팀을 등록해주세요.</p>}
