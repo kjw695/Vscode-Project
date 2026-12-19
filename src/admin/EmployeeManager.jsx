@@ -95,6 +95,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
     const [editRouteIds, setEditRouteIds] = useState([]);
     const [isRouteListOpen, setIsRouteListOpen] = useState(false);
     const [routeListFilter, setRouteListFilter] = useState('all');
+    const [routeSearch, setRouteSearch] = useState('');
     const [isBiweeklyPairManagerOpen, setIsBiweeklyPairManagerOpen] = useState(false);
     const [excelRotations, setExcelRotations] = useState([]);
 
@@ -298,6 +299,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         setEditRouteIds(assignedRouteIds);
         setIsRouteListOpen(false);
         setRouteListFilter('all');
+        setRouteSearch('');
     };
 
     const toggleBiweeklyPattern = () => {
@@ -347,6 +349,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         setEditRouteIds([]);
         setIsRouteListOpen(false);
         setRouteListFilter('all');
+        setRouteSearch('');
     };
 
     const handleSaveEmployee = (event) => {
@@ -890,8 +893,8 @@ export default function EmployeeManager({ onBack, embedded = false }) {
             )}
 
             {selectedEmployee && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/50 p-3 sm:p-4">
-                    <div className="flex max-h-[calc(100dvh-24px)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl lg:max-w-4xl">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
+                    <div className="flex h-[min(700px,calc(100dvh-24px))] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl lg:h-[min(600px,calc(100dvh-32px))] lg:max-w-4xl">
                         {/* 모달 헤더 */}
                         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6">
                             <h2 className="flex items-center gap-2 text-base font-black text-slate-900 sm:text-lg">
@@ -909,11 +912,11 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                         </div>
 
                         <form onSubmit={handleSaveEmployee} className="flex min-h-0 flex-1 flex-col">
-                            {/* 본문: 모바일 세로 압축형 / PC(lg 이상) 좌우 2단형 */}
-                            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-                                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-0">
+                            {/* 본문: 모바일 단일 스크롤(세로 압축형) / PC 좌우 독립 스크롤(2단 고정형) */}
+                            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:overflow-hidden">
+                                <div className="grid grid-cols-1 gap-4 lg:h-full lg:grid-cols-12 lg:gap-0">
                                     {/* 좌측 영역: 기본 정보 · 소속 팀 · 회전 · 겸직 · 담당 노선 */}
-                                    <div className="space-y-3.5 lg:col-span-6 lg:pr-6">
+                                    <div className="space-y-3.5 lg:col-span-6 lg:min-h-0 lg:overflow-y-auto lg:pr-6">
                                         {/* 반응형 입력 그리드: 모바일(1행: 이름·아이디·차량 / 2행: 소속팀·구분), PC(1행: 이름·아이디 / 2행: 차량·구분 / 3행: 소속팀) */}
                                         <div className="grid grid-cols-12 gap-2.5 sm:gap-3">
                                             <div className="order-1 col-span-4 min-w-0 lg:col-span-6">
@@ -999,8 +1002,8 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                         </div>
 
                                         {/* 엑셀 업로드 회전 + 타 캠프 겸직·지원 나란히 배치 */}
-                                        <div className="grid grid-cols-12 gap-2.5">
-                                            <section className="col-span-7 rounded-xl border border-slate-200 bg-slate-50/60 p-3 lg:col-span-6">
+                                        <div className="grid grid-cols-12 items-stretch gap-2.5">
+                                            <section className={`${teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 ? 'col-span-7 lg:col-span-6' : 'col-span-12'} rounded-xl border border-slate-200 bg-slate-50/60 p-3`}>
                                                 <div className="flex items-center justify-between gap-1">
                                                     <h3 className="text-xs font-black text-slate-800">엑셀 업로드 회전</h3>
                                                     <span className="text-[10px] font-bold text-slate-400">
@@ -1150,12 +1153,27 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                 </button>
                                                 {isRouteListOpen && (
                                                     <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                                                        <div className="flex items-center gap-1.5 border-b border-slate-100 bg-white px-2.5 py-1.5">
+                                                            <Search size={13} className="shrink-0 text-slate-400" />
+                                                            <input
+                                                                type="text"
+                                                                value={routeSearch}
+                                                                onChange={(e) => setRouteSearch(e.target.value)}
+                                                                placeholder="노선명 검색"
+                                                                className="w-full bg-transparent text-xs outline-none placeholder:text-slate-400"
+                                                            />
+                                                        </div>
                                                         <div className="grid grid-cols-3 border-b border-slate-100 bg-slate-50 p-1">
                                                             {[['all', '전체'], ['assigned', '배정됨'], ['unassigned', '미배정']].map(([value, label]) => <button key={value} type="button" onClick={() => setRouteListFilter(value)} className={'rounded-lg px-2 py-1.5 text-xs font-bold ' + (routeListFilter === value ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500')}>{label}</button>)}
                                                         </div>
-                                                        <div className="max-h-40 overflow-y-auto p-1.5">
+                                                        <div className="max-h-36 overflow-y-auto p-1.5">
                                                             <button type="button" onClick={() => setEditRouteIds([])} className="mb-1 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold text-slate-500 hover:bg-slate-50">선택 모두 해제</button>
-                                                            {teamRoutes.filter((route) => routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '')).map((route) => {
+                                                            {teamRoutes.filter((route) => {
+                                                                const matchesTab = routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '');
+                                                                const kw = routeSearch.trim().toLowerCase();
+                                                                const matchesKw = !kw || String(route.name || '').toLowerCase().includes(kw);
+                                                                return matchesTab && matchesKw;
+                                                            }).map((route) => {
                                                                 const selected = editRouteIds.includes(String(route.id));
                                                                 const assignedEmployee = employees.find((employee) => String(employee.id) === String(route.assigned_emp_id));
                                                                 return (
@@ -1173,7 +1191,12 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                                     </button>
                                                                 );
                                                             })}
-                                                            {teamRoutes.filter((route) => routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '')).length === 0 && (
+                                                            {teamRoutes.filter((route) => {
+                                                                const matchesTab = routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '');
+                                                                const kw = routeSearch.trim().toLowerCase();
+                                                                const matchesKw = !kw || String(route.name || '').toLowerCase().includes(kw);
+                                                                return matchesTab && matchesKw;
+                                                            }).length === 0 && (
                                                                 <p className="px-3 py-4 text-center text-xs text-slate-500">조건에 맞는 노선이 없습니다.</p>
                                                             )}
                                                         </div>
@@ -1184,8 +1207,8 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                         )}
                                     </div>
 
-                                    {/* 우측 영역: 주간 근무 패턴 + 고정 휴무 설정 */}
-                                    <div className="space-y-4 lg:col-span-6 lg:border-l lg:border-slate-100 lg:pl-6">
+                                    {/* 우측 영역: 주간 근무 패턴 + 고정 휴무 설정 (PC에서 독립 스크롤) */}
+                                    <div className="space-y-4 lg:col-span-6 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-slate-100 lg:pl-6">
                                         {/* 주간 근무 패턴 + 격주 토글 스위치 */}
                                         <div className="rounded-xl border border-slate-200 bg-white p-3.5 lg:border-0 lg:p-0">
                                             <div className="mb-2.5 flex items-center justify-between gap-2">
