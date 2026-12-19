@@ -915,8 +915,8 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                             {/* 본문: 모바일 단일 스크롤(세로 압축형) / PC 좌우 독립 스크롤(2단 고정형) */}
                             <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:overflow-hidden">
                                 <div className="grid grid-cols-1 gap-4 lg:h-full lg:grid-cols-12 lg:gap-0">
-                                    {/* 좌측 영역: 기본 정보 · 소속 팀 · 회전 · 겸직 · 담당 노선 */}
-                                    <div className="space-y-3.5 lg:col-span-6 lg:min-h-0 lg:overflow-y-auto lg:pr-6">
+                                    {/* 좌측 영역: 기본 정보 · 소속 팀 · 회전 · 겸직 · 담당 노선 (스크롤바 유무와 무관하게 폭 고정) */}
+                                    <div className="min-w-0 space-y-3.5 lg:col-span-6 lg:min-h-0 lg:overflow-y-auto lg:pr-5 [scrollbar-gutter:stable]">
                                         {/* 반응형 입력 그리드: 모바일(1행: 이름·아이디·차량 / 2행: 소속팀·구분), PC(1행: 이름·아이디 / 2행: 차량·구분 / 3행: 소속팀) */}
                                         <div className="grid grid-cols-12 gap-2.5 sm:gap-3">
                                             <div className="order-1 col-span-4 min-w-0 lg:col-span-6">
@@ -1001,22 +1001,22 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                             </div>
                                         </div>
 
-                                        {/* 엑셀 업로드 회전 + 타 캠프 겸직·지원 나란히 배치 */}
+                                        {/* 엑셀 업로드 회전 + 타 캠프 겸직·지원 나란히 배치 (50:50 균등 폭, 줄바꿈·오버플로우 방지) */}
                                         <div className="grid grid-cols-12 items-stretch gap-2.5">
-                                            <section className={`${teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 ? 'col-span-7 lg:col-span-6' : 'col-span-12'} rounded-xl border border-slate-200 bg-slate-50/60 p-3`}>
+                                            <section className={`${teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 ? 'col-span-6' : 'col-span-12'} min-w-0 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 sm:p-3`}>
                                                 <div className="flex items-center justify-between gap-1">
-                                                    <h3 className="text-xs font-black text-slate-800">엑셀 업로드 회전</h3>
-                                                    <span className="text-[10px] font-bold text-slate-400">
+                                                    <h3 className="truncate text-[11px] font-black text-slate-800 sm:text-xs">엑셀 업로드 회전</h3>
+                                                    <span className="shrink-0 text-[10px] font-bold text-slate-400">
                                                         {getTeamShift(teams.find((team) => String(team.id) === String(editTeamId)))}
                                                     </span>
                                                 </div>
-                                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                                <div className="mt-2 flex flex-wrap gap-1">
                                                     {getExcelRotationOptions(teams.find((team) => String(team.id) === String(editTeamId))).map((rotation) => {
                                                         const checked = excelRotations.includes(rotation);
                                                         return (
                                                             <label
                                                                 key={rotation}
-                                                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                                                                className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
                                                                     checked
                                                                         ? 'border-indigo-400 bg-indigo-50/80 text-indigo-700'
                                                                         : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300'
@@ -1041,9 +1041,9 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                             </section>
 
                                             {teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 && (
-                                                <section className="col-span-5 flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-3 lg:col-span-6">
-                                                    <div className="flex items-start justify-between gap-2">
-                                                        <span className="text-xs font-black text-slate-800">타 캠프 겸직 · 지원</span>
+                                                <section className="col-span-6 flex min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 sm:p-3">
+                                                    <div className="flex items-center justify-between gap-1.5">
+                                                        <span className="truncate text-[11px] font-black text-slate-800 sm:text-xs">타 캠프 겸직</span>
                                                         <button
                                                             type="button"
                                                             role="switch"
@@ -1068,7 +1068,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                             />
                                                         </button>
                                                     </div>
-                                                    <p className="mt-2 text-[11px] font-semibold text-slate-500">
+                                                    <p className="mt-2 truncate text-[11px] font-semibold text-slate-500">
                                                         {hasSupportTeams
                                                             ? `${editSupportTeamIds.length}개 캠프 선택됨`
                                                             : '꺼짐 (필요 시 켜기)'}
@@ -1079,7 +1079,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
 
                                         {/* 겸직 토글 ON 시 펼쳐지는 캠프 선택 영역 */}
                                         {hasSupportTeams && teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 && (
-                                            <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
+                                            <section className="min-w-0 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
                                                 <p className="text-[11px] leading-4 text-slate-600">
                                                     청주·천안 등 추가 지원하는 캠프를 체크하세요. 타 캠프 출근일과 주간 총 근무일수가 자동 연동됩니다.
                                                 </p>
@@ -1092,7 +1092,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                             return (
                                                                 <label
                                                                     key={team.id}
-                                                                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                                                                    className={`inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                                                                         checked
                                                                             ? 'border-indigo-400 bg-white text-indigo-800 shadow-xs'
                                                                             : 'border-slate-200 bg-white/80 text-slate-600 hover:border-slate-300'
@@ -1106,9 +1106,9 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                                                 ? prev.filter((id) => id !== teamIdStr)
                                                                                 : [...prev, teamIdStr]
                                                                         )}
-                                                                        className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                                                                        className="h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-indigo-600"
                                                                     />
-                                                                    <span>{getTeamLabel(team)}</span>
+                                                                    <span className="truncate">{getTeamLabel(team)}</span>
                                                                 </label>
                                                             );
                                                         })}
@@ -1207,12 +1207,12 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                         )}
                                     </div>
 
-                                    {/* 우측 영역: 주간 근무 패턴 + 고정 휴무 설정 (PC에서 독립 스크롤) */}
-                                    <div className="space-y-4 lg:col-span-6 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-slate-100 lg:pl-6">
+                                    {/* 우측 영역: 주간 근무 패턴 + 고정 휴무 설정 (PC에서 독립 스크롤, 폭 고정) */}
+                                    <div className="min-w-0 space-y-4 lg:col-span-6 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-slate-100 lg:pl-6 [scrollbar-gutter:stable]">
                                         {/* 주간 근무 패턴 + 격주 토글 스위치 */}
                                         <div className="rounded-xl border border-slate-200 bg-white p-3.5 lg:border-0 lg:p-0">
-                                            <div className="mb-2.5 flex items-center justify-between gap-2">
-                                                <div className="flex items-center gap-2">
+                                            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 whitespace-nowrap">
                                                     <label className="text-xs font-black text-slate-800 sm:text-sm">주간 근무 패턴</label>
                                                     <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-black text-indigo-700">
                                                         {isBiweekly ? '격주 ' : '주 '}{workDays}일
@@ -1223,9 +1223,9 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                     role="switch"
                                                     aria-checked={isBiweekly}
                                                     onClick={toggleBiweeklyPattern}
-                                                    className="inline-flex items-center gap-2 text-xs font-bold text-slate-600"
+                                                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-bold text-slate-600"
                                                 >
-                                                    <span>격주 패턴 적용</span>
+                                                    <span>격주 패턴</span>
                                                     <span className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${isBiweekly ? 'bg-indigo-600' : 'bg-slate-300'}`}>
                                                         <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${isBiweekly ? 'translate-x-4' : 'translate-x-0.5'}`} />
                                                     </span>
