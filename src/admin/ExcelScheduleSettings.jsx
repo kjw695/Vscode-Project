@@ -7,6 +7,7 @@ import {
     fetchMyOrganizationExcelSettings,
     saveMyOrganizationExcelSettings
 } from '../services/organizationExcelSettingsService';
+import AutoScheduleSettingsCard from './AutoScheduleSettingsCard';
 
 function getTeamShift(team) {
     const shift = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
@@ -15,7 +16,7 @@ function getTeamShift(team) {
 
 export default function ExcelScheduleSettings({ onBack, embedded = false }) {
     const { user } = useAuth();
-    const { teams = [], setTeams } = useAdminData();
+    const { teams = [], setTeams, scope } = useAdminData();
     const [isLoading, setIsLoading] = useState(true);
     const [isSavingBusinessNumber, setIsSavingBusinessNumber] = useState(false);
     const [isOwner, setIsOwner] = useState(false);
@@ -246,6 +247,11 @@ export default function ExcelScheduleSettings({ onBack, embedded = false }) {
                         )}
                     </>
                 )}
+
+                <AutoScheduleSettingsCard
+                    teams={teams}
+                    isSharedMode={scope === 'shared' && Boolean(user?.id)}
+                />
             </main>
         </div>
     );
