@@ -76,8 +76,8 @@ export default function EmployeeManager({ onBack, embedded = false }) {
     const [shiftFilter, setShiftFilter] = useState('all');
     const [assignmentFilter, setAssignmentFilter] = useState('all');
     const [search, setSearch] = useState('');
-    // 테이블 컬럼 정렬 상태 (기본: 소속 팀 오름차순)
-    const [sortField, setSortField] = useState('team');
+    // 테이블 컬럼 정렬 상태 (기본: 팀별 그룹 내 고정(노선순) -> 백업(이름순) -> 예비(맨밑))
+    const [sortField, setSortField] = useState('default');
     const [sortDir, setSortDir] = useState('asc');
     const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
     const [selectedEmployee, setSelectedEmployee] = useState(null);
@@ -149,6 +149,25 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         const keyword = search.trim().toLowerCase();
         const typeOrder = { base: 0, sub: 1, standby: 2 };
         const dir = sortDir === 'asc' ? 1 : -1;
+
+        // 팀 내부 기본 정렬: 고정(담당 노선순, 미배정은 고정 맨뒤) -> 백업(이름순) -> 예비(맨밑, 이름순)
+        const compareWithinTeamDefault = (a, b) => {
+            const typeCmp = (typeOrder[a.type] ?? 9) - (typeOrder[b.type] ?? 9);
+            if (typeCmp !== 0) return typeCmp;
+            if (a.type === 'base') {
+                const aHasRoute = a.assignedRoutes.length > 0;
+                const bHasRoute = b.assignedRoutes.length > 0;
+                if (aHasRoute !== bHasRoute) return aHasRoute ? -1 : 1;
+                if (aHasRoute && bHasRoute) {
+                    const aRoute = a.assignedRoutes.map((r) => r.name).sort((x, y) => x.localeCompare(y, 'ko', { numeric: true }))[0] || '';
+                    const bRoute = b.assignedRoutes.map((r) => r.name).sort((x, y) => x.localeCompare(y, 'ko', { numeric: true }))[0] || '';
+                    const routeCmp = aRoute.localeCompare(bRoute, 'ko', { numeric: true });
+                    if (routeCmp !== 0) return routeCmp;
+                }
+            }
+            return String(a.employee.name || '').localeCompare(String(b.employee.name || ''), 'ko', { numeric: true });
+        };
+
         return employeeRows
             .filter(({ employee, type, assignedRoutes, supportTeamNames, isInactive, teamName, shiftKey }) => {
                 const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
@@ -171,6 +190,15 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                         (assignmentFilter === 'inactive' && isInactive));
             })
             .sort((a, b) => {
+                if (sortField === 'default') {
+                    const aUnassignedTeam = a.teamName === '미배정' ? 1 : 0;
+                    const bUnassignedTeam = b.teamName === '미배정' ? 1 : 0;
+                    if (aUnassignedTeam !== bUnassignedTeam) return aUnassignedTeam - bUnassignedTeam;
+                    const teamCmp = String(a.teamName || '').localeCompare(String(b.teamName || ''), 'ko', { numeric: true });
+                    if (teamCmp !== 0) return teamCmp;
+                    return compareWithinTeamDefault(a, b);
+                }
+
                 let cmp = 0;
                 if (sortField === 'team') {
                     cmp = String(a.teamName || '').localeCompare(String(b.teamName || ''), 'ko', { numeric: true });
@@ -188,12 +216,27 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                     cmp = aPat.localeCompare(bPat, 'ko', { numeric: true });
                 }
                 if (cmp !== 0) return cmp * dir;
-                // 동률 시 소속 팀 -> 이름 순 보조 정렬
                 const teamCmp = String(a.teamName || '').localeCompare(String(b.teamName || ''), 'ko', { numeric: true });
                 if (teamCmp !== 0) return teamCmp;
-                return String(a.employee.name || '').localeCompare(String(b.employee.name || ''), 'ko', { numeric: true });
+                return compareWithinTeamDefault(a, b);
             });
     }, [employeeRows, search, employeeTypeFilter, teamFilter, shiftFilter, assignmentFilter, sortField, sortDir]);
+
+    // 팀·지역별 그룹 구분선 표시 여부 및 팀별 요약 통계
+    const showTeamDividers = sortField === 'default' || sortField === 'team';
+    const teamGroupCounts = useMemo(() => {
+        const map = new Map();
+        filteredEmployeeRows.forEach((row) => {
+            const key = row.teamName || '미배정';
+            const prev = map.get(key) || { total: 0, base: 0, sub: 0, standby: 0 };
+            prev.total += 1;
+            if (row.type === 'base') prev.base += 1;
+            else if (row.type === 'sub') prev.sub += 1;
+            else prev.standby += 1;
+            map.set(key, prev);
+        });
+        return map;
+    }, [filteredEmployeeRows]);
     const unassignedBaseCount = employeeRows.filter(({ type, assignedRoutes, isInactive }) => type === 'base' && !isInactive && assignedRoutes.length === 0).length;
     const editingNewEmployee = Boolean(selectedEmployee && !selectedEmployee.id);
     const unpairedBiweeklyCount = employees.filter((employee) =>
@@ -573,7 +616,18 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                         <select value={assignmentFilter} onChange={(event) => setAssignmentFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]">
                             <option value="all">전체 상태</option><option value="unassigned">배정 필요</option><option value="assigned">배정 완료</option><option value="backup">백업</option><option value="standby">예비 인원</option><option value="inactive">비활성</option>
                         </select>
-                        <span className="ml-auto text-xs font-bold text-slate-500">검색 결과 {filteredEmployeeRows.length}명</span>
+                        <div className="ml-auto flex items-center gap-2">
+                            {sortField !== 'default' && (
+                                <button
+                                    type="button"
+                                    onClick={() => { setSortField('default'); setSortDir('asc'); }}
+                                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:border-[#1b4994] hover:text-[#1b4994]"
+                                >
+                                    기본 정렬(노선순)
+                                </button>
+                            )}
+                            <span className="text-xs font-bold text-slate-500">검색 결과 {filteredEmployeeRows.length}명</span>
+                        </div>
                     </div>
                 </section>
 
@@ -618,15 +672,39 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {filteredEmployeeRows.map(({ employee, type, assignedRoutes, supportTeamNames, teamName, isInactive }) => {
+                                    {filteredEmployeeRows.map((row, rowIndex) => {
+                                        const { employee, type, assignedRoutes, supportTeamNames, teamName, isInactive } = row;
+                                        const prevRow = rowIndex > 0 ? filteredEmployeeRows[rowIndex - 1] : null;
+                                        const isNewTeamGroup = showTeamDividers && (!prevRow || prevRow.teamName !== teamName);
+                                        const isNewRoleBoundary = showTeamDividers && !isNewTeamGroup && prevRow && prevRow.type !== type;
+                                        const groupStat = teamGroupCounts.get(teamName || '미배정');
                                         const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
                                         const routeNames = assignedRoutes.length > 0 ? assignedRoutes.map((route) => route.name).join(', ') : '미배정';
                                         return (
-                                            <tr
-                                                key={employee.id}
-                                                onClick={() => handleOpenModal(employee)}
-                                                className={`cursor-pointer transition-colors hover:bg-blue-50/40 ${isUnassignedBase && !isInactive ? 'bg-rose-50/20' : 'bg-white'}`}
-                                            >
+                                            <React.Fragment key={employee.id}>
+                                                {isNewTeamGroup && (
+                                                    <tr className={`${rowIndex > 0 ? 'border-t-2 border-slate-300' : ''} bg-slate-100/80`}>
+                                                        <td colSpan={6} className="px-3 py-2 xl:px-4">
+                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#0d2a5c]">
+                                                                    <span className="h-2 w-2 rounded-full bg-[#1b4994]" />
+                                                                    {teamName}
+                                                                </span>
+                                                                {groupStat && (
+                                                                    <span className="text-[11px] font-bold text-slate-500">
+                                                                        총 {groupStat.total}명 (고정 {groupStat.base} · 백업 {groupStat.sub}{groupStat.standby > 0 ? ` · 예비 ${groupStat.standby}` : ''})
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                )}
+                                                <tr
+                                                    onClick={() => handleOpenModal(employee)}
+                                                    className={`cursor-pointer transition-colors hover:bg-blue-50/40 ${
+                                                        isNewRoleBoundary ? 'border-t-2 border-slate-200' : ''
+                                                    } ${isUnassignedBase && !isInactive ? 'bg-rose-50/20' : 'bg-white'}`}
+                                                >
                                                 <td className="px-3 py-2.5 xl:px-4">
                                                     <div className="font-semibold text-slate-700">{teamName}</div>
                                                     {supportTeamNames.length > 0 && (
@@ -707,7 +785,8 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                         편집
                                                     </button>
                                                 </td>
-                                            </tr>
+                                                </tr>
+                                            </React.Fragment>
                                         );
                                     })}
                                 </tbody>
@@ -716,14 +795,32 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                     </section>
                 )}
 
-                {/* 모바일(md 미만): 컴팩트 카드 목록 */}
+                {/* 모바일(md 미만): 컴팩트 카드 목록 (팀별 구분 헤더 포함) */}
                 <div className="flex flex-col gap-2.5 md:hidden">
-                    {filteredEmployeeRows.map(({ employee, type, assignedRoutes, teamName, isInactive }) => {
+                    {filteredEmployeeRows.map((row, rowIndex) => {
+                        const { employee, type, assignedRoutes, teamName, isInactive } = row;
+                        const prevRow = rowIndex > 0 ? filteredEmployeeRows[rowIndex - 1] : null;
+                        const isNewTeamGroup = showTeamDividers && (!prevRow || prevRow.teamName !== teamName);
+                        const groupStat = teamGroupCounts.get(teamName || '미배정');
                         const isUnassignedBase = type === 'base' && assignedRoutes.length === 0;
                         const routeNames = assignedRoutes.length > 0 ? assignedRoutes.map((route) => route.name).join(', ') : '미배정';
                         return (
-                            <button key={employee.id} type="button" onClick={() => handleOpenModal(employee)}
-                                className={'flex w-full items-center justify-between gap-3 rounded-xl border bg-white p-3 text-left shadow-sm transition-colors hover:border-indigo-300 ' + (isUnassignedBase && !isInactive ? 'border-rose-200' : 'border-gray-200')}>
+                            <React.Fragment key={employee.id}>
+                                {isNewTeamGroup && (
+                                    <div className={`${rowIndex > 0 ? 'mt-2 pt-2 border-t-2 border-slate-200' : ''} flex items-center justify-between gap-2 rounded-lg bg-slate-100/90 px-3 py-1.5`}>
+                                        <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#0d2a5c]">
+                                            <span className="h-2 w-2 rounded-full bg-[#1b4994]" />
+                                            {teamName}
+                                        </span>
+                                        {groupStat && (
+                                            <span className="text-[10px] font-bold text-slate-500">
+                                                고정 {groupStat.base} · 백업 {groupStat.sub}{groupStat.standby > 0 ? ` · 예비 ${groupStat.standby}` : ''}
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                                <button type="button" onClick={() => handleOpenModal(employee)}
+                                    className={'flex w-full items-center justify-between gap-3 rounded-xl border bg-white p-3 text-left shadow-sm transition-colors hover:border-indigo-300 ' + (isUnassignedBase && !isInactive ? 'border-rose-200' : 'border-gray-200')}>
                                 <span className="flex min-w-0 items-start gap-2">
                                     <span className={'mt-0.5 rounded-lg p-2 ' + (type === 'base' ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600')}>
                                         <Users size={17} />
@@ -748,7 +845,8 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                     <span className={'rounded-lg px-2 py-1 text-[10px] font-black ' + (isInactive ? 'bg-slate-100 text-slate-500' : isUnassignedBase ? 'bg-rose-50 text-rose-700' : type === 'sub' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700')}>{isInactive ? (employee.accountMember && employee.organizationMember === false ? '팀 탈퇴' : '비활성') : isUnassignedBase ? '배정 필요' : type === 'sub' ? '백업' : '배정 완료'}</span>
                                     <span className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">{employee.pattern || employee.work_pattern || DEFAULT_PATTERN}</span>
                                 </span>
-                            </button>
+                                </button>
+                            </React.Fragment>
                         );
                     })}
                 </div>
@@ -792,397 +890,491 @@ export default function EmployeeManager({ onBack, embedded = false }) {
             )}
 
             {selectedEmployee && (
-                <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-black/50 px-3 pt-[max(12px,env(safe-area-inset-top))] pb-3">
-                    <div className="flex h-[calc(100dvh-32px)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
-                        <div className="flex items-center justify-between gap-3 border-b p-4">
-                            <h2 className="flex items-center gap-2 font-black">
-                                {editingNewEmployee ? <Plus size={18} /> : <Users size={18} />}
+                <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/50 p-3 sm:p-4">
+                    <div className="flex max-h-[calc(100dvh-24px)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl lg:max-w-4xl">
+                        {/* 모달 헤더 */}
+                        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6">
+                            <h2 className="flex items-center gap-2 text-base font-black text-slate-900 sm:text-lg">
+                                {editingNewEmployee ? <Plus size={18} className="text-[#1b4994]" /> : <Users size={18} className="text-[#1b4994]" />}
                                 {editingNewEmployee ? '새 직원 추가' : selectedEmployee.name + ' 설정'}
                             </h2>
-                            <button onClick={() => setSelectedEmployee(null)} className="rounded-lg p-1 text-gray-400"><X size={22} /></button>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedEmployee(null)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                aria-label="직원 설정 닫기"
+                            >
+                                <X size={20} />
+                            </button>
                         </div>
 
-                        <form onSubmit={handleSaveEmployee} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-                            {/* 1행: 이름(컴팩트) · 아이디 · 직군 구분 */}
-                            <div className="grid grid-cols-12 gap-2 sm:gap-2.5">
-                                <div className="col-span-4 min-w-0 sm:col-span-3">
-                                    <label className="mb-1 block text-xs font-black text-gray-600">이름</label>
-                                    <input
-                                        name="name"
-                                        required
-                                        maxLength={12}
-                                        defaultValue={selectedEmployee.name || ''}
-                                        placeholder="홍길동"
-                                        className="w-full rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-2.5 text-sm font-semibold outline-none focus:border-indigo-500"
-                                    />
-                                </div>
-                                <div className="col-span-5 min-w-0 sm:col-span-6">
-                                    <label className="mb-1 block text-xs font-black text-gray-600">아이디 (선택)</label>
-                                    <input
-                                        name="accountUsername"
-                                        defaultValue={selectedEmployee.accountUsername || ''}
-                                        placeholder="예: hks9058"
-                                        className="w-full rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-2.5 text-sm font-semibold outline-none focus:border-indigo-500"
-                                    />
-                                </div>
-                                <div className="col-span-3 min-w-0">
-                                    <label className="mb-1 block text-xs font-black text-gray-600">구분</label>
-                                    <select name="type" value={editType} onChange={(event) => setEditType(event.target.value)} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-2 py-2.5 text-sm font-semibold outline-none focus:border-indigo-500">
-                                        <option value="base">고정</option>
-                                        <option value="sub">백업</option>
-                                        <option value="standby">예비</option>
-                                    </select>
-                                </div>
-                            </div>
+                        <form onSubmit={handleSaveEmployee} className="flex min-h-0 flex-1 flex-col">
+                            {/* 본문: 모바일 세로 압축형 / PC(lg 이상) 좌우 2단형 */}
+                            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+                                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-0">
+                                    {/* 좌측 영역: 기본 정보 · 소속 팀 · 회전 · 겸직 · 담당 노선 */}
+                                    <div className="space-y-3.5 lg:col-span-6 lg:pr-6">
+                                        {/* 반응형 입력 그리드: 모바일(1행: 이름·아이디·차량 / 2행: 소속팀·구분), PC(1행: 이름·아이디 / 2행: 차량·구분 / 3행: 소속팀) */}
+                                        <div className="grid grid-cols-12 gap-2.5 sm:gap-3">
+                                            <div className="order-1 col-span-4 min-w-0 lg:col-span-6">
+                                                <label className="mb-1 block text-xs font-bold text-slate-700">이름</label>
+                                                <input
+                                                    name="name"
+                                                    required
+                                                    maxLength={12}
+                                                    defaultValue={selectedEmployee.name || ''}
+                                                    placeholder="홍길동"
+                                                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                                                />
+                                            </div>
+                                            <div className="order-2 col-span-4 min-w-0 lg:col-span-6">
+                                                <label className="mb-1 block text-xs font-bold text-slate-700">아이디 (선택)</label>
+                                                <input
+                                                    name="accountUsername"
+                                                    defaultValue={selectedEmployee.accountUsername || ''}
+                                                    placeholder="예: hks9058"
+                                                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                                                />
+                                            </div>
+                                            <div className="order-3 col-span-4 min-w-0 lg:col-span-6">
+                                                <label className="mb-1 block text-xs font-bold text-slate-700">차량번호</label>
+                                                <input
+                                                    name="vehicle_number"
+                                                    defaultValue={selectedEmployee.vehicle_number || selectedEmployee.vehicleNumber || ''}
+                                                    placeholder="예: 12가 3456"
+                                                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                                                />
+                                            </div>
+                                            <div className="order-5 col-span-4 min-w-0 lg:order-4 lg:col-span-6">
+                                                <label className="mb-1 block text-xs font-bold text-slate-700">구분</label>
+                                                <select
+                                                    name="type"
+                                                    value={editType}
+                                                    onChange={(event) => setEditType(event.target.value)}
+                                                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                                                >
+                                                    <option value="base">고정</option>
+                                                    <option value="sub">백업</option>
+                                                    <option value="standby">예비</option>
+                                                </select>
+                                            </div>
+                                            <div className="order-4 col-span-8 min-w-0 lg:order-5 lg:col-span-12">
+                                                <div className="mb-1 flex items-center justify-between gap-2">
+                                                    <label className="block text-xs font-bold text-slate-700">소속 팀</label>
+                                                    {editTeamId !== '' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditTeamId('');
+                                                                setEditRouteIds([]);
+                                                                setIsRouteListOpen(false);
+                                                                setRouteListFilter('all');
+                                                            }}
+                                                            className="shrink-0 rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-black text-rose-600 hover:bg-rose-100"
+                                                        >
+                                                            배정 취소
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                <RegionTeamDropdown
+                                                    name="team_id"
+                                                    teams={teams}
+                                                    value={editTeamId}
+                                                    includeAll={false}
+                                                    size="comfortable"
+                                                    buttonClassName="rounded-xl border-slate-200 bg-slate-50/70 focus:border-indigo-500"
+                                                    onChange={(value) => {
+                                                        setEditTeamId(value);
+                                                        const nextRotations = getExcelRotationOptions(teams.find((team) => String(team.id) === String(value)));
+                                                        setExcelRotations((previous) => previous.filter((rotation) => nextRotations.includes(rotation)));
+                                                        setEditRouteIds([]);
+                                                        setIsRouteListOpen(false);
+                                                        setRouteListFilter('all');
+                                                    }}
+                                                />
+                                                {editTeamId === '' && (
+                                                    <p className="mt-1 text-[10px] font-bold text-amber-700">미배정 (저장 시 팀·노선 배정이 해제됩니다)</p>
+                                                )}
+                                            </div>
+                                        </div>
 
-                            {/* 2행: 소속 팀 (전체 너비로 긴 팀명 줄임 방지) */}
-                            <div>
-                                <div className="mb-1 flex items-center justify-between gap-2">
-                                    <label className="block text-xs font-black text-gray-600">소속 팀</label>
-                                    {editTeamId !== '' && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setEditTeamId('');
-                                                setEditRouteIds([]);
-                                                setIsRouteListOpen(false);
-                                                setRouteListFilter('all');
-                                            }}
-                                            className="shrink-0 rounded bg-rose-50 px-2 py-0.5 text-[10px] font-black text-rose-700 hover:bg-rose-100"
-                                        >
-                                            배정 취소
-                                        </button>
-                                    )}
-                                </div>
-                                <RegionTeamDropdown
-                                    name="team_id"
-                                    teams={teams}
-                                    value={editTeamId}
-                                    includeAll={false}
-                                    size="comfortable"
-                                    buttonClassName="rounded-xl bg-gray-50 focus:border-indigo-500"
-                                    onChange={(value) => {
-                                        setEditTeamId(value);
-                                        const nextRotations = getExcelRotationOptions(teams.find((team) => String(team.id) === String(value)));
-                                        setExcelRotations((previous) => previous.filter((rotation) => nextRotations.includes(rotation)));
-                                        setEditRouteIds([]);
-                                        setIsRouteListOpen(false);
-                                        setRouteListFilter('all');
-                                    }}
-                                />
-                                {editTeamId === '' && (
-                                    <p className="mt-1 text-[10px] font-bold text-amber-700">미배정 (저장 시 팀·노선 배정이 해제됩니다)</p>
-                                )}
-                            </div>
-
-                            {/* 3행: 겸직 · 지원 가능 팀 (체크박스 선택 시에만 펼쳐짐) */}
-                            {teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 && (
-                                <section className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                                    <label className="flex cursor-pointer items-center justify-between gap-2">
-                                        <span className="flex items-center gap-2">
-                                            <input
-                                                type="checkbox"
-                                                checked={hasSupportTeams}
-                                                onChange={(event) => {
-                                                    const checked = event.target.checked;
-                                                    setHasSupportTeams(checked);
-                                                    if (!checked) {
-                                                        setEditSupportTeamIds([]);
-                                                        setEditIncludeSupportInAutoSchedule(false);
-                                                    }
-                                                }}
-                                                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                                            />
-                                            <span className="text-xs font-black text-slate-800">타 캠프 겸직 · 지원 설정</span>
-                                        </span>
-                                        {hasSupportTeams && (
-                                            <span className="text-[10px] font-bold text-indigo-700">{editSupportTeamIds.length}개 선택</span>
-                                        )}
-                                    </label>
-                                    {hasSupportTeams && (
-                                        <div className="mt-2.5 border-t border-slate-200/80 pt-2.5">
-                                            <p className="text-[11px] leading-4 text-slate-500">
-                                                청주·천안 등 여러 캠프를 함께 지원하는 직원은 추가 캠프를 체크하세요. 타 캠프 출근일과 주간 총 근무일수가 자동으로 연동됩니다.
-                                            </p>
-                                            <div className="mt-2 flex flex-wrap gap-1.5">
-                                                {teams
-                                                    .filter((team) => String(team.id) !== String(editTeamId))
-                                                    .map((team) => {
-                                                        const teamIdStr = String(team.id);
-                                                        const checked = editSupportTeamIds.includes(teamIdStr);
+                                        {/* 엑셀 업로드 회전 + 타 캠프 겸직·지원 나란히 배치 */}
+                                        <div className="grid grid-cols-12 gap-2.5">
+                                            <section className="col-span-7 rounded-xl border border-slate-200 bg-slate-50/60 p-3 lg:col-span-6">
+                                                <div className="flex items-center justify-between gap-1">
+                                                    <h3 className="text-xs font-black text-slate-800">엑셀 업로드 회전</h3>
+                                                    <span className="text-[10px] font-bold text-slate-400">
+                                                        {getTeamShift(teams.find((team) => String(team.id) === String(editTeamId)))}
+                                                    </span>
+                                                </div>
+                                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                                    {getExcelRotationOptions(teams.find((team) => String(team.id) === String(editTeamId))).map((rotation) => {
+                                                        const checked = excelRotations.includes(rotation);
                                                         return (
                                                             <label
-                                                                key={team.id}
+                                                                key={rotation}
                                                                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                                                                     checked
-                                                                        ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
-                                                                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                                                                        ? 'border-indigo-400 bg-indigo-50/80 text-indigo-700'
+                                                                        : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300'
                                                                 }`}
                                                             >
                                                                 <input
                                                                     type="checkbox"
                                                                     checked={checked}
-                                                                    onChange={() => setEditSupportTeamIds((prev) =>
-                                                                        checked
-                                                                            ? prev.filter((id) => id !== teamIdStr)
-                                                                            : [...prev, teamIdStr]
-                                                                    )}
+                                                                    onChange={() => setExcelRotations((previous) => {
+                                                                        const next = new Set(previous);
+                                                                        if (next.has(rotation)) next.delete(rotation);
+                                                                        else next.add(rotation);
+                                                                        return getExcelRotationOptions(teams.find((team) => String(team.id) === String(editTeamId))).filter((item) => next.has(item));
+                                                                    })}
                                                                     className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
                                                                 />
-                                                                <span>{getTeamLabel(team)}</span>
+                                                                {rotation}
                                                             </label>
                                                         );
                                                     })}
-                                            </div>
-                                            {editSupportTeamIds.length > 0 && (
-                                                <label className="mt-2.5 flex cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={editIncludeSupportInAutoSchedule}
-                                                        onChange={(e) => setEditIncludeSupportInAutoSchedule(e.target.checked)}
-                                                        className="h-4 w-4 rounded border-slate-300 text-[#1b4994]"
-                                                    />
-                                                    <span>겸직 팀 자동 근무표 생성 시 백업 후보에 자동 포함</span>
-                                                </label>
+                                                </div>
+                                            </section>
+
+                                            {teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 && (
+                                                <section className="col-span-5 flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-3 lg:col-span-6">
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <span className="text-xs font-black text-slate-800">타 캠프 겸직 · 지원</span>
+                                                        <button
+                                                            type="button"
+                                                            role="switch"
+                                                            aria-checked={hasSupportTeams}
+                                                            aria-label="타 캠프 겸직 · 지원 설정"
+                                                            onClick={() => {
+                                                                const next = !hasSupportTeams;
+                                                                setHasSupportTeams(next);
+                                                                if (!next) {
+                                                                    setEditSupportTeamIds([]);
+                                                                    setEditIncludeSupportInAutoSchedule(false);
+                                                                }
+                                                            }}
+                                                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                                                                hasSupportTeams ? 'bg-indigo-600' : 'bg-slate-300'
+                                                            }`}
+                                                        >
+                                                            <span
+                                                                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                                                                    hasSupportTeams ? 'translate-x-4' : 'translate-x-0.5'
+                                                                }`}
+                                                            />
+                                                        </button>
+                                                    </div>
+                                                    <p className="mt-2 text-[11px] font-semibold text-slate-500">
+                                                        {hasSupportTeams
+                                                            ? `${editSupportTeamIds.length}개 캠프 선택됨`
+                                                            : '꺼짐 (필요 시 켜기)'}
+                                                    </p>
+                                                </section>
                                             )}
                                         </div>
-                                    )}
-                                </section>
-                            )}
 
-                            <div>
-                                <label className="mb-1 block text-xs font-black text-gray-600">차량번호</label>
-                                <input name="vehicle_number" defaultValue={selectedEmployee.vehicle_number || selectedEmployee.vehicleNumber || ''} placeholder="예: 12가 3456" className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold outline-none focus:border-indigo-500" />
-                            </div>
-
-                            <section className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
-                                <div className="flex items-center justify-between gap-2">
-                                    <h3 className="text-xs font-black text-slate-800">엑셀 업로드 회전</h3>
-                                    <span className="text-[10px] font-bold text-slate-500">{getTeamShift(teams.find((team) => String(team.id) === String(editTeamId)))}</span>
-                                </div>
-                                <p className="mt-1 text-[11px] leading-4 text-slate-500">이 직원에게 적용할 회전을 선택하세요. 선택한 회전이 엑셀의 ‘회전’ 항목에 들어갑니다.</p>
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                    {getExcelRotationOptions(teams.find((team) => String(team.id) === String(editTeamId))).map((rotation) => {
-                                        const checked = excelRotations.includes(rotation);
-                                        return (
-                                            <label key={rotation} className={'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ' + (checked ? 'border-indigo-300 bg-white text-indigo-700' : 'border-slate-200 bg-white text-slate-500')}>
-                                                <input
-                                                    type="checkbox"
-                                                    checked={checked}
-                                                    onChange={() => setExcelRotations((previous) => {
-                                                        const next = new Set(previous);
-                                                        if (next.has(rotation)) next.delete(rotation);
-                                                        else next.add(rotation);
-                                                        return getExcelRotationOptions(teams.find((team) => String(team.id) === String(editTeamId))).filter((item) => next.has(item));
-                                                    })}
-                                                    className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
-                                                />
-                                                {rotation}
-                                            </label>
-                                        );
-                                    })}
-                                </div>
-                            </section>
-
-                            {editType === 'base' && (
-                                <div>
-                                    <div className="mb-2 flex items-center justify-between gap-2">
-                                        <label className="block text-xs font-black text-gray-600">담당 노선 배정</label>
-                                        <span className="rounded-full bg-indigo-50 px-2 py-1 text-[10px] font-black text-indigo-700">{selectedTeamRoutes.length}개 선택</span>
-                                    </div>
-                                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
-                                        {selectedTeamRoutes.length > 0 ? (
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {selectedTeamRoutes.map((route) => (
-                                                    <span key={route.id} className="inline-flex max-w-full items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-xs font-bold text-indigo-800">
-                                                        <Truck size={12} className="shrink-0 text-indigo-500" />
-                                                        <span className="break-all">{route.name}</span>
-                                                        <button type="button" onClick={() => setEditRouteIds((previous) => previous.filter((id) => String(id) !== String(route.id)))} className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700" aria-label={route.name + ' 선택 해제'}><X size={13} /></button>
-                                                    </span>
-                                                ))}
-                                            </div>
-                                        ) : (
-                                            <p className="py-1 text-xs text-slate-500">선택된 노선이 없습니다.</p>
-                                        )}
-                                        <button type="button" onClick={() => setIsRouteListOpen((value) => !value)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2.5 text-sm font-bold text-indigo-700 hover:bg-indigo-50">
-                                            <Plus size={16} /> 노선 {isRouteListOpen ? '목록 닫기' : '선택 / 추가'}
-                                            <ChevronDown size={17} className={'transition-transform ' + (isRouteListOpen ? 'rotate-180' : '')} />
-                                        </button>
-                                    </div>
-                                    {isRouteListOpen && (
-                                        <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white">
-                                            <div className="grid grid-cols-3 border-b border-slate-100 bg-slate-50 p-1">
-                                                {[['all', '전체'], ['assigned', '배정됨'], ['unassigned', '미배정']].map(([value, label]) => <button key={value} type="button" onClick={() => setRouteListFilter(value)} className={'rounded-lg px-2 py-2 text-xs font-bold ' + (routeListFilter === value ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500')}>{label}</button>)}
-                                            </div>
-                                            <div className="max-h-48 overflow-y-auto p-2">
-                                                <button type="button" onClick={() => setEditRouteIds([])} className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50">선택 모두 해제</button>
-                                                {teamRoutes.filter((route) => routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '')).map((route) => {
-                                                    const selected = editRouteIds.includes(String(route.id));
-                                                    const assignedEmployee = employees.find((employee) => String(employee.id) === String(route.assigned_emp_id));
-                                                    return (
-                                                        <button key={route.id} type="button" onClick={() => setEditRouteIds((previous) => selected ? previous.filter((id) => String(id) !== String(route.id)) : [...previous, String(route.id)])}
-                                                            className={'mb-1 flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-bold ' + (selected ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50')}>
-                                                            <span className="flex min-w-0 items-center gap-2">
-                                                                <span className={'flex h-5 w-5 shrink-0 items-center justify-center rounded border ' + (selected ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white')}>
-                                                                    {selected && <CheckCircle2 size={14} />}
-                                                                </span>
-                                                                <span className="truncate">{route.name}</span>
-                                                            </span>
-                                                            <span className={'shrink-0 text-[10px] ' + (!assignedEmployee ? 'text-emerald-600' : String(route.assigned_emp_id) === String(selectedEmployee?.id) ? 'text-indigo-600' : 'text-slate-400')}>
-                                                                {!assignedEmployee ? '미배정' : String(route.assigned_emp_id) === String(selectedEmployee?.id) ? '현재 담당' : '담당: ' + assignedEmployee.name}
-                                                            </span>
-                                                        </button>
-                                                    );
-                                                })}
-                                                {teamRoutes.filter((route) => routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '')).length === 0 && (
-                                                    <p className="px-3 py-5 text-center text-xs text-slate-500">조건에 맞는 노선이 없습니다.</p>
-                                                )}
-                                            </div>
-                                        </div>
-                                    )}
-                                    {teamRoutes.length === 0 && <p className="mt-2 text-xs text-amber-700">선택한 팀에 등록된 노선이 없습니다.</p>}
-                                    <p className="mt-2 text-[11px] leading-4 text-slate-500">같은 팀의 노선을 여러 개 선택할 수 있습니다. 다른 직원이 담당 중인 노선을 선택하면 저장할 때 확인합니다.</p>
-                                </div>
-                            )}
-
-                            <div>
-                                <label className="mb-2 block text-xs font-black text-gray-600">주간 근무 패턴</label>
-                                <div className="flex gap-1 rounded-xl bg-gray-100 p-1">
-                                    {[1, 2, 3, 4, 5, 6].map((day) => (
-                                        <button type="button" key={day} onClick={() => setWorkDays(day)} className={'h-10 flex-1 rounded-lg text-sm font-black ' + (workDays === day ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-500')}>
-                                            {day}일
-                                        </button>
-                                    ))}
-                                </div>
-                                <button type="button" onClick={toggleBiweeklyPattern} className={'mt-2 w-full rounded-xl border px-3 py-2.5 text-sm font-bold ' + (isBiweekly ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-gray-200 bg-white text-gray-500')}>
-                                    {isBiweekly ? '✓ 격주 패턴 적용' : '격주 패턴 적용'}
-                                </button>
-                                <p className="mt-2 text-xs text-gray-500">적용 패턴: <strong>{isBiweekly ? '격주 ' : '주 '}{workDays}일</strong></p>
-                                {isBiweekly && workDays === 6 && (
-                                    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-800">
-                                        격주 6일은 한 주 6일 근무, 다른 주는 7일 근무 기준(휴무 0일)이 됩니다. 7일 연속 근무는 허용되지 않으므로 고정 휴무를 지정하거나 근무 패턴을 조정하세요. 자동 근무표 생성 시에도 경고가 표시됩니다.
-                                    </div>
-                                )}
-                            </div>
-
-                            <section className="rounded-xl border border-slate-200 bg-white p-3">
-                                <label className="flex cursor-pointer items-center gap-2.5">
-                                    <input
-                                        type="checkbox"
-                                        checked={hasFixedOffDays}
-                                        onChange={(event) => setHasFixedOffDays(event.target.checked)}
-                                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                                    />
-                                    <span className="text-sm font-black text-slate-700">고정 휴무가 있어요</span>
-                                </label>
-                                {hasFixedOffDays && (
-                                    <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
-                                        <p className="text-xs leading-5 text-slate-500">
-                                            {isBiweekly
-                                                ? '격주 두 주의 쉬는 요일을 각각 선택하세요. 선택한 요일은 자동 근무표에서도 해당 주에 고정 휴무로 적용됩니다.'
-                                                : '매주 쉬는 요일을 선택하세요. 선택한 요일은 자동 근무표에서도 휴무로 고정됩니다.'}
-                                        </p>
-                                        {isBiweekly ? (
-                                            <>
-                                                {[
-                                                    { key: 'shortWeek', title: workDays + '일 근무 주', days: fixedOffWeekdaysShortWeek, setter: setFixedOffWeekdaysShortWeek },
-                                                    { key: 'longWeek', title: (workDays + 1) + '일 근무 주', days: fixedOffWeekdaysLongWeek, setter: setFixedOffWeekdaysLongWeek }
-                                                ].map((week) => (
-                                                    <div key={week.key} className="rounded-lg border border-slate-200 bg-white p-2.5">
-                                                        <div className="mb-2 flex items-center justify-between gap-2">
-                                                            <span className="text-xs font-black text-slate-700">{week.title}</span>
-                                                            <span className="text-[10px] font-bold text-indigo-600">{week.days.length ? WEEKDAYS.filter((_, dayIndex) => week.days.includes(dayIndex)).join(' · ') + ' 휴무' : '고정 요일 없음'}</span>
-                                                        </div>
-                                                        <div className="grid grid-cols-7 gap-1">
-                                                            {WEEKDAYS.map((day, weekdayIndex) => {
-                                                                const isSelected = week.days.includes(weekdayIndex);
-                                                                return (
-                                                                    <button
-                                                                        key={day}
-                                                                        type="button"
-                                                                        aria-pressed={isSelected}
-                                                                        onClick={() => {
-                                                                            if (isSelected) {
-                                                                                week.setter((previous) => previous.filter((value) => value !== weekdayIndex));
-                                                                                return;
-                                                                            }
-
-                                                                            const weekWorkDays = week.key === 'shortWeek' ? workDays : workDays + 1;
-                                                                            const maxFixedOffDays = Math.max(0, 7 - weekWorkDays);
-                                                                            if (week.days.length >= maxFixedOffDays) {
-                                                                                window.alert(
-                                                                                    maxFixedOffDays === 0
-                                                                                        ? week.title + '는 7일 근무 주라 휴무가 0일입니다. 고정 휴무를 선택할 수 없습니다.'
-                                                                                        : week.title + '는 고정 휴무를 최대 ' + maxFixedOffDays + '일까지만 선택할 수 있습니다.'
-                                                                                );
-                                                                                return;
-                                                                            }
-
-                                                                            week.setter((previous) => [...previous, weekdayIndex].sort((a, b) => a - b));
-                                                                        }}
-                                                                        className={'min-w-0 rounded-lg border px-1 py-2.5 text-sm font-black transition-colors ' + (
-                                                                            isSelected
-                                                                                ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm'
-                                                                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300'
+                                        {/* 겸직 토글 ON 시 펼쳐지는 캠프 선택 영역 */}
+                                        {hasSupportTeams && teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 && (
+                                            <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
+                                                <p className="text-[11px] leading-4 text-slate-600">
+                                                    청주·천안 등 추가 지원하는 캠프를 체크하세요. 타 캠프 출근일과 주간 총 근무일수가 자동 연동됩니다.
+                                                </p>
+                                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                                    {teams
+                                                        .filter((team) => String(team.id) !== String(editTeamId))
+                                                        .map((team) => {
+                                                            const teamIdStr = String(team.id);
+                                                            const checked = editSupportTeamIds.includes(teamIdStr);
+                                                            return (
+                                                                <label
+                                                                    key={team.id}
+                                                                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                                                                        checked
+                                                                            ? 'border-indigo-400 bg-white text-indigo-800 shadow-xs'
+                                                                            : 'border-slate-200 bg-white/80 text-slate-600 hover:border-slate-300'
+                                                                    }`}
+                                                                >
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={checked}
+                                                                        onChange={() => setEditSupportTeamIds((prev) =>
+                                                                            checked
+                                                                                ? prev.filter((id) => id !== teamIdStr)
+                                                                                : [...prev, teamIdStr]
                                                                         )}
-                                                                    >
-                                                                        {day}
+                                                                        className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                                                                    />
+                                                                    <span>{getTeamLabel(team)}</span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                </div>
+                                                {editSupportTeamIds.length > 0 && (
+                                                    <label className="mt-2.5 flex cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={editIncludeSupportInAutoSchedule}
+                                                            onChange={(e) => setEditIncludeSupportInAutoSchedule(e.target.checked)}
+                                                            className="h-4 w-4 rounded border-slate-300 text-[#1b4994]"
+                                                        />
+                                                        <span>겸직 팀 자동 근무표 생성 시 백업 후보에 자동 포함</span>
+                                                    </label>
+                                                )}
+                                            </section>
+                                        )}
+
+                                        {/* 고정 직군 담당 노선 배정 */}
+                                        {editType === 'base' && (
+                                            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3">
+                                                <div className="mb-2 flex items-center justify-between gap-2">
+                                                    <label className="block text-xs font-black text-slate-800">담당 노선 배정</label>
+                                                    <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-black text-indigo-700">{selectedTeamRoutes.length}개 선택</span>
+                                                </div>
+                                                {selectedTeamRoutes.length > 0 ? (
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {selectedTeamRoutes.map((route) => (
+                                                            <span key={route.id} className="inline-flex max-w-full items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-xs font-bold text-indigo-800">
+                                                                <Truck size={12} className="shrink-0 text-indigo-500" />
+                                                                <span className="break-all">{route.name}</span>
+                                                                <button type="button" onClick={() => setEditRouteIds((previous) => previous.filter((id) => String(id) !== String(route.id)))} className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700" aria-label={route.name + ' 선택 해제'}><X size={13} /></button>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <p className="text-xs text-slate-500">선택된 노선이 없습니다.</p>
+                                                )}
+                                                <button type="button" onClick={() => setIsRouteListOpen((value) => !value)} className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50">
+                                                    <Plus size={14} /> 노선 {isRouteListOpen ? '목록 닫기' : '선택 / 추가'}
+                                                    <ChevronDown size={15} className={'transition-transform ' + (isRouteListOpen ? 'rotate-180' : '')} />
+                                                </button>
+                                                {isRouteListOpen && (
+                                                    <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                                                        <div className="grid grid-cols-3 border-b border-slate-100 bg-slate-50 p-1">
+                                                            {[['all', '전체'], ['assigned', '배정됨'], ['unassigned', '미배정']].map(([value, label]) => <button key={value} type="button" onClick={() => setRouteListFilter(value)} className={'rounded-lg px-2 py-1.5 text-xs font-bold ' + (routeListFilter === value ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500')}>{label}</button>)}
+                                                        </div>
+                                                        <div className="max-h-40 overflow-y-auto p-1.5">
+                                                            <button type="button" onClick={() => setEditRouteIds([])} className="mb-1 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold text-slate-500 hover:bg-slate-50">선택 모두 해제</button>
+                                                            {teamRoutes.filter((route) => routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '')).map((route) => {
+                                                                const selected = editRouteIds.includes(String(route.id));
+                                                                const assignedEmployee = employees.find((employee) => String(employee.id) === String(route.assigned_emp_id));
+                                                                return (
+                                                                    <button key={route.id} type="button" onClick={() => setEditRouteIds((previous) => selected ? previous.filter((id) => String(id) !== String(route.id)) : [...previous, String(route.id)])}
+                                                                        className={'mb-1 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold ' + (selected ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50')}>
+                                                                        <span className="flex min-w-0 items-center gap-2">
+                                                                            <span className={'flex h-4 w-4 shrink-0 items-center justify-center rounded border ' + (selected ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white')}>
+                                                                                {selected && <CheckCircle2 size={12} />}
+                                                                            </span>
+                                                                            <span className="truncate">{route.name}</span>
+                                                                        </span>
+                                                                        <span className={'shrink-0 text-[10px] ' + (!assignedEmployee ? 'text-emerald-600' : String(route.assigned_emp_id) === String(selectedEmployee?.id) ? 'text-indigo-600' : 'text-slate-400')}>
+                                                                            {!assignedEmployee ? '미배정' : String(route.assigned_emp_id) === String(selectedEmployee?.id) ? '현재 담당' : '담당: ' + assignedEmployee.name}
+                                                                        </span>
                                                                     </button>
                                                                 );
                                                             })}
+                                                            {teamRoutes.filter((route) => routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '')).length === 0 && (
+                                                                <p className="px-3 py-4 text-center text-xs text-slate-500">조건에 맞는 노선이 없습니다.</p>
+                                                            )}
                                                         </div>
                                                     </div>
-                                                ))}
-                                            </>
-                                        ) : (
-                                            <>
-                                                <div className="grid grid-cols-7 gap-1">
-                                                    {WEEKDAYS.map((day, weekdayIndex) => {
-                                                        const isSelected = fixedOffWeekdays.includes(weekdayIndex);
-                                                        return (
-                                                            <button
-                                                                key={day}
-                                                                type="button"
-                                                                aria-pressed={isSelected}
-                                                                onClick={() => {
-                                                                    if (isSelected) {
-                                                                        setFixedOffWeekdays((previous) => previous.filter((value) => value !== weekdayIndex));
-                                                                        return;
-                                                                    }
-
-                                                                    const maxFixedOffDays = Math.max(0, 7 - workDays);
-                                                                    if (fixedOffWeekdays.length >= maxFixedOffDays) {
-                                                                        window.alert('주 ' + workDays + '일 근무 패턴에서는 고정 휴무를 최대 ' + maxFixedOffDays + '일까지만 선택할 수 있습니다.');
-                                                                        return;
-                                                                    }
-
-                                                                    setFixedOffWeekdays((previous) => [...previous, weekdayIndex].sort((a, b) => a - b));
-                                                                }}
-                                                                className={'min-w-0 rounded-lg border px-1 py-2.5 text-sm font-black transition-colors ' + (
-                                                                    isSelected
-                                                                        ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm'
-                                                                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300'
-                                                                )}
-                                                            >
-                                                                {day}
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-                                                <p className="text-xs font-bold text-indigo-700">
-                                                    {fixedOffWeekdays.length > 0
-                                                        ? WEEKDAYS.filter((_, dayIndex) => fixedOffWeekdays.includes(dayIndex)).join(' · ') + '요일 고정 휴무'
-                                                        : '쉬는 요일을 선택해주세요.'}
-                                                </p>
-                                            </>
+                                                )}
+                                                {teamRoutes.length === 0 && <p className="mt-1.5 text-[11px] text-amber-700">선택한 팀에 등록된 노선이 없습니다.</p>}
+                                            </div>
                                         )}
                                     </div>
-                                )}
-                            </section>
 
-                            <button type="submit" className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3.5 font-black text-white hover:bg-indigo-700">
-                                <CheckCircle2 size={19} /> {editingNewEmployee ? '직원 등록' : '변경 사항 저장'}
-                            </button>
+                                    {/* 우측 영역: 주간 근무 패턴 + 고정 휴무 설정 */}
+                                    <div className="space-y-4 lg:col-span-6 lg:border-l lg:border-slate-100 lg:pl-6">
+                                        {/* 주간 근무 패턴 + 격주 토글 스위치 */}
+                                        <div className="rounded-xl border border-slate-200 bg-white p-3.5 lg:border-0 lg:p-0">
+                                            <div className="mb-2.5 flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2">
+                                                    <label className="text-xs font-black text-slate-800 sm:text-sm">주간 근무 패턴</label>
+                                                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-black text-indigo-700">
+                                                        {isBiweekly ? '격주 ' : '주 '}{workDays}일
+                                                    </span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    role="switch"
+                                                    aria-checked={isBiweekly}
+                                                    onClick={toggleBiweeklyPattern}
+                                                    className="inline-flex items-center gap-2 text-xs font-bold text-slate-600"
+                                                >
+                                                    <span>격주 패턴 적용</span>
+                                                    <span className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${isBiweekly ? 'bg-indigo-600' : 'bg-slate-300'}`}>
+                                                        <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${isBiweekly ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                                                    </span>
+                                                </button>
+                                            </div>
+
+                                            <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+                                                {[1, 2, 3, 4, 5, 6].map((day) => (
+                                                    <button
+                                                        type="button"
+                                                        key={day}
+                                                        onClick={() => setWorkDays(day)}
+                                                        className={`h-10 flex-1 rounded-lg text-sm font-black transition ${
+                                                            workDays === day
+                                                                ? 'bg-indigo-600 text-white shadow-sm lg:bg-white lg:text-indigo-700'
+                                                                : 'text-slate-600 hover:text-slate-900'
+                                                        }`}
+                                                    >
+                                                        {day}일
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <p className="mt-2 text-xs text-slate-500">
+                                                적용 패턴: <strong className="text-slate-800">{isBiweekly ? '격주 ' : '주 '}{workDays}일</strong>
+                                            </p>
+                                            {isBiweekly && workDays === 6 && (
+                                                <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                                                    격주 6일은 한 주 6일 근무, 다른 주는 7일 근무 기준(휴무 0일)이 됩니다. 7일 연속 근무는 허용되지 않으므로 고정 휴무를 지정하거나 패턴을 조정하세요.
+                                                </div>
+                                            )}
+
+                                            {/* 모바일에서 하나의 카드로 이어지는 고정 휴무 구분선 */}
+                                            <div className="mt-4 border-t border-slate-100 pt-3.5 lg:mt-4 lg:rounded-xl lg:border lg:border-slate-200 lg:p-4">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-sm font-black text-slate-800">고정 휴무가 있어요</span>
+                                                    <button
+                                                        type="button"
+                                                        role="switch"
+                                                        aria-checked={hasFixedOffDays}
+                                                        aria-label="고정 휴무 사용"
+                                                        onClick={() => setHasFixedOffDays((prev) => !prev)}
+                                                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                                                            hasFixedOffDays ? 'bg-indigo-600' : 'bg-slate-300'
+                                                        }`}
+                                                    >
+                                                        <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${hasFixedOffDays ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                                                    </button>
+                                                </div>
+
+                                                {hasFixedOffDays && (
+                                                    <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                                                        <p className="text-xs leading-5 text-slate-500">
+                                                            {isBiweekly
+                                                                ? '격주 두 주의 쉬는 요일을 각각 선택하세요. 자동 근무표에서도 해당 주에 고정 휴무로 적용됩니다.'
+                                                                : '매주 쉬는 요일을 선택하세요. 선택한 요일은 자동 근무표에서도 휴무로 고정됩니다.'}
+                                                        </p>
+                                                        {isBiweekly ? (
+                                                            <>
+                                                                {[
+                                                                    { key: 'shortWeek', title: workDays + '일 근무 주', days: fixedOffWeekdaysShortWeek, setter: setFixedOffWeekdaysShortWeek },
+                                                                    { key: 'longWeek', title: (workDays + 1) + '일 근무 주', days: fixedOffWeekdaysLongWeek, setter: setFixedOffWeekdaysLongWeek }
+                                                                ].map((week) => (
+                                                                    <div key={week.key} className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5">
+                                                                        <div className="mb-2 flex items-center justify-between gap-2">
+                                                                            <span className="text-xs font-black text-slate-700">{week.title}</span>
+                                                                            <span className="text-[10px] font-bold text-indigo-600">
+                                                                                {week.days.length ? WEEKDAYS.filter((_, dayIndex) => week.days.includes(dayIndex)).join(' · ') + ' 휴무' : '고정 요일 없음'}
+                                                                            </span>
+                                                                        </div>
+                                                                        <div className="grid grid-cols-7 gap-1">
+                                                                            {WEEKDAYS.map((day, weekdayIndex) => {
+                                                                                const isSelected = week.days.includes(weekdayIndex);
+                                                                                return (
+                                                                                    <button
+                                                                                        key={day}
+                                                                                        type="button"
+                                                                                        aria-pressed={isSelected}
+                                                                                        onClick={() => {
+                                                                                            if (isSelected) {
+                                                                                                week.setter((previous) => previous.filter((value) => value !== weekdayIndex));
+                                                                                                return;
+                                                                                            }
+                                                                                            const weekWorkDays = week.key === 'shortWeek' ? workDays : workDays + 1;
+                                                                                            const maxFixedOffDays = Math.max(0, 7 - weekWorkDays);
+                                                                                            if (week.days.length >= maxFixedOffDays) {
+                                                                                                window.alert(
+                                                                                                    maxFixedOffDays === 0
+                                                                                                        ? week.title + '는 7일 근무 주라 휴무가 0일입니다. 고정 휴무를 선택할 수 없습니다.'
+                                                                                                        : week.title + '는 고정 휴무를 최대 ' + maxFixedOffDays + '일까지만 선택할 수 있습니다.'
+                                                                                                );
+                                                                                                return;
+                                                                                            }
+                                                                                            week.setter((previous) => [...previous, weekdayIndex].sort((a, b) => a - b));
+                                                                                        }}
+                                                                                        className={'min-w-0 rounded-lg border px-1 py-2 text-sm font-black transition-colors ' + (
+                                                                                            isSelected
+                                                                                                ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                                                                                                : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'
+                                                                                        )}
+                                                                                    >
+                                                                                        {day}
+                                                                                    </button>
+                                                                                );
+                                                                            })}
+                                                                        </div>
+                                                                    </div>
+                                                                ))}
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <div className="grid grid-cols-7 gap-1.5">
+                                                                    {WEEKDAYS.map((day, weekdayIndex) => {
+                                                                        const isSelected = fixedOffWeekdays.includes(weekdayIndex);
+                                                                        return (
+                                                                            <button
+                                                                                key={day}
+                                                                                type="button"
+                                                                                aria-pressed={isSelected}
+                                                                                onClick={() => {
+                                                                                    if (isSelected) {
+                                                                                        setFixedOffWeekdays((previous) => previous.filter((value) => value !== weekdayIndex));
+                                                                                        return;
+                                                                                    }
+                                                                                    const maxFixedOffDays = Math.max(0, 7 - workDays);
+                                                                                    if (fixedOffWeekdays.length >= maxFixedOffDays) {
+                                                                                        window.alert('주 ' + workDays + '일 근무 패턴에서는 고정 휴무를 최대 ' + maxFixedOffDays + '일까지만 선택할 수 있습니다.');
+                                                                                        return;
+                                                                                    }
+                                                                                    setFixedOffWeekdays((previous) => [...previous, weekdayIndex].sort((a, b) => a - b));
+                                                                                }}
+                                                                                className={'min-w-0 rounded-xl border px-1 py-2.5 text-sm font-black transition-colors ' + (
+                                                                                    isSelected
+                                                                                        ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                                                                                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300'
+                                                                                )}
+                                                                            >
+                                                                                {day}
+                                                                            </button>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                                <p className="text-xs font-bold text-indigo-700">
+                                                                    {fixedOffWeekdays.length > 0
+                                                                        ? WEEKDAYS.filter((_, dayIndex) => fixedOffWeekdays.includes(dayIndex)).join(' · ') + '요일 고정 휴무'
+                                                                        : '쉬는 요일을 선택해주세요.'}
+                                                                </p>
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* 하단 고정 푸터: 취소 + 저장 */}
+                            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-4 py-3 sm:px-6">
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedEmployee(null)}
+                                    className="flex-1 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50 lg:flex-none"
+                                >
+                                    취소
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-black text-white shadow-sm hover:bg-indigo-700 lg:flex-none"
+                                >
+                                    <CheckCircle2 size={16} /> {editingNewEmployee ? '직원 등록' : '저장'}
+                                </button>
+                            </div>
                         </form>
                     </div>
                 </div>
