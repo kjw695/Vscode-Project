@@ -1,6 +1,6 @@
 // src/admin/RouteManager.jsx
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Truck, Plus, Trash2, X, CheckCircle2, ChevronDown, ChevronUp, UserRound, Search } from 'lucide-react';
+import { ArrowLeft, Truck, Plus, Trash2, X, CheckCircle2, UserRound, Search } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
 import RegionTeamDropdown from './RegionTeamDropdown';
 
@@ -15,7 +15,9 @@ export default function RouteManager({ onBack, embedded = false }) {
     const [selectedTeam, setSelectedTeam] = useState(teams[0]?.id ?? '');
     const [selectedShift, setSelectedShift] = useState(() => getTeamShift(teams[0]));
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-    const [expandedRouteId, setExpandedRouteId] = useState(null);
+    // 직원 배치 모달 대상 노선 ID 및 모달 내부 검색어
+    const [assignModalRouteId, setAssignModalRouteId] = useState(null);
+    const [assignSearch, setAssignSearch] = useState('');
     const [notice, setNotice] = useState('');
     const [search, setSearch] = useState('');
 
@@ -24,7 +26,7 @@ export default function RouteManager({ onBack, embedded = false }) {
     useEffect(() => {
         if (shiftTeams.some((team) => String(team.id) === String(selectedTeam))) return;
         setSelectedTeam(shiftTeams[0]?.id ?? '');
-        setExpandedRouteId(null);
+        setAssignModalRouteId(null);
         setSearch('');
     }, [shiftTeams, selectedTeam]);
 
@@ -32,7 +34,7 @@ export default function RouteManager({ onBack, embedded = false }) {
         setSelectedShift(nextShift);
         const nextTeams = teams.filter((team) => getTeamShift(team) === nextShift);
         setSelectedTeam(nextTeams[0]?.id ?? '');
-        setExpandedRouteId(null);
+        setAssignModalRouteId(null);
         setSearch('');
     };
 
@@ -61,6 +63,37 @@ export default function RouteManager({ onBack, embedded = false }) {
     }, [filteredRoutes, employees, search]);
     const assignedRouteCount = filteredRoutes.filter((route) => route.assigned_emp_id != null && route.assigned_emp_id !== '').length;
 
+    const assignModalRoute = useMemo(
+        () => routes.find((route) => String(route.id) === String(assignModalRouteId)) || null,
+        [routes, assignModalRouteId]
+    );
+
+    // 배치 모달 내 직원 목록: 현재 담당 -> 미배정 고정 직원 -> 타 노선 담당 순 정렬 + 검색 필터
+    const modalCandidates = useMemo(() => {
+        if (!assignModalRoute) return [];
+        const keyword = assignSearch.trim().toLowerCase();
+        return teamEmployees
+            .map((employee) => {
+                const empRoutes = routes.filter((r) => String(r.assigned_emp_id) === String(employee.id));
+                const isCurrent = String(assignModalRoute.assigned_emp_id) === String(employee.id);
+                const otherRoutes = empRoutes.filter((r) => String(r.id) !== String(assignModalRoute.id));
+                return { employee, empRoutes, otherRoutes, isCurrent };
+            })
+            .filter(({ employee, empRoutes }) => {
+                if (!keyword) return true;
+                return [employee.name, employee.accountUsername, ...empRoutes.map((r) => r.name)]
+                    .filter(Boolean)
+                    .some((v) => String(v).toLowerCase().includes(keyword));
+            })
+            .sort((a, b) => {
+                if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+                const aFree = a.otherRoutes.length === 0 ? 0 : 1;
+                const bFree = b.otherRoutes.length === 0 ? 0 : 1;
+                if (aFree !== bFree) return aFree - bFree;
+                return String(a.employee.name || '').localeCompare(String(b.employee.name || ''), 'ko');
+            });
+    }, [assignModalRoute, assignSearch, teamEmployees, routes]);
+
     const handleAssign = (routeId, employeeId) => {
         const targetRoute = routes.find((route) => String(route.id) === String(routeId));
         if (!targetRoute) return;
@@ -80,6 +113,8 @@ export default function RouteManager({ onBack, embedded = false }) {
         setNotice(finalEmpId === null
             ? targetRoute.name + ' 노선의 배정을 해제했습니다.'
             : targetRoute.name + ' → ' + (targetEmployee?.name || '직원') + ' 배정 완료');
+        setAssignModalRouteId(null);
+        setAssignSearch('');
     };
 
     const handleAddRoute = (event) => {
@@ -122,7 +157,7 @@ export default function RouteManager({ onBack, embedded = false }) {
                             <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">노선 배치</h1>
                             <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-black text-[#1b4994]">{filteredRoutes.length}개</span>
                         </div>
-                        <p className="text-xs text-slate-500">전체 배치 현황을 보고 노선 카드를 눌러 담당자를 바로 변경하세요</p>
+                        <p className="text-xs text-slate-500">전체 배치 현황을 보고 [배치] 버튼으로 담당자를 검색해 바로 지정하세요</p>
                     </div>
                 </div>
                 <button onClick={() => { if (!selectedTeam) { setNotice(getShiftLabel(selectedShift) + '에 등록된 팀이 없습니다. 팀 및 지역 설정에서 팀을 추가해주세요.'); return; } setIsAddModalOpen(true); }} disabled={!selectedTeam} className={'inline-flex shrink-0 items-center gap-1 rounded-lg px-3.5 py-2 text-xs font-black text-white shadow-sm ' + (selectedTeam ? 'bg-[#1b4994] hover:bg-[#0d2a5c]' : 'cursor-not-allowed bg-slate-300')}>
@@ -145,7 +180,7 @@ export default function RouteManager({ onBack, embedded = false }) {
                             <RegionTeamDropdown
                                 teams={teams}
                                 value={selectedTeam}
-                                onChange={(teamId) => { setSelectedTeam(teamId); setExpandedRouteId(null); setSearch(''); }}
+                                onChange={(teamId) => { setSelectedTeam(teamId); setAssignModalRouteId(null); setSearch(''); }}
                                 includeAll={false}
                                 includeShift
                                 shiftValue={selectedShift}
@@ -187,53 +222,43 @@ export default function RouteManager({ onBack, embedded = false }) {
                 {selectedTeam && <div className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                 {visibleRoutes.map((route) => {
                     const assignedEmployee = employees.find((employee) => String(employee.id) === String(route.assigned_emp_id));
-                    const expanded = String(expandedRouteId) === String(route.id);
                     return (
-                        <section key={route.id} className={'overflow-hidden rounded-xl border bg-white shadow-sm transition-colors ' + (expanded ? 'col-span-full border-indigo-300 ring-1 ring-indigo-100' : assignedEmployee ? 'border-slate-200 hover:border-indigo-200' : 'border-amber-200 hover:border-amber-300')}>
-                            <div role="button" tabIndex={0}
-                                onClick={() => setExpandedRouteId(expanded ? null : route.id)}
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter' || event.key === ' ') {
-                                        event.preventDefault();
-                                        setExpandedRouteId(expanded ? null : route.id);
-                                    }
-                                }}
-                                className="flex w-full cursor-pointer items-start justify-between gap-2 p-2.5 text-left hover:bg-slate-50 sm:p-3">
-                                <span className="flex min-w-0 items-start gap-2">
-                                    <span className={'rounded-lg p-1.5 ' + (assignedEmployee ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600')}><Truck size={16} /></span>
-                                    <span className="min-w-0">
-                                        <span className="block truncate text-sm font-black">{route.name}</span>
+                        <section key={route.id} className={'flex flex-col justify-between overflow-hidden rounded-xl border bg-white p-3 shadow-sm transition-colors ' + (assignedEmployee ? 'border-slate-200 hover:border-indigo-200' : 'border-amber-200 hover:border-amber-300')}>
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="flex min-w-0 items-start gap-2">
+                                    <span className={'shrink-0 rounded-lg p-1.5 ' + (assignedEmployee ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600')}><Truck size={16} /></span>
+                                    <div className="min-w-0">
+                                        <span className="block truncate text-sm font-black text-slate-900">{route.name}</span>
                                         <span className="mt-0.5 block truncate text-[11px] text-slate-500">{route.description || '구역 설명 없음'}</span>
-                                        <span className={'mt-1.5 inline-flex max-w-full truncate rounded-full px-2 py-1 text-[10px] font-bold ' + (assignedEmployee ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>
-                                            {assignedEmployee ? assignedEmployee.name : '배정 필요'}
-                                        </span>
-                                    </span>
-                                </span>
-                                <span className="flex shrink-0 items-center gap-1 text-slate-400">
-                                    {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                                    <span onClick={(event) => event.stopPropagation()} className="rounded-lg p-1 hover:bg-red-50 hover:text-red-500">
-                                        <button type="button" onClick={() => handleDeleteRoute(route.id)} aria-label={route.name + ' 삭제'}><Trash2 size={16} /></button>
-                                    </span>
-                                </span>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => handleDeleteRoute(route.id)}
+                                    aria-label={route.name + ' 삭제'}
+                                    className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                                >
+                                    <Trash2 size={15} />
+                                </button>
                             </div>
 
-                            {expanded && (
-                                <div className="border-t border-gray-100 bg-slate-50 p-3">
-                                    <p className="mb-2 flex items-center gap-1 text-xs font-black text-slate-600"><UserRound size={14} /> 고정 직원 선택 (누르면 바로 배정)</p>
-                                    <div className="flex flex-wrap gap-2">
-                                        <button onClick={() => handleAssign(route.id, '')} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-slate-500">
-                                            미배정
-                                        </button>
-                                        {teamEmployees.map((employee) => (
-                                            <button key={employee.id} onClick={() => handleAssign(route.id, employee.id)}
-                                                className={'rounded-lg border px-3 py-2 text-xs font-bold ' + (String(route.assigned_emp_id) === String(employee.id) ? 'border-indigo-300 bg-indigo-100 text-indigo-800' : 'border-gray-200 bg-white text-slate-700 hover:border-indigo-300')}>
-                                                {employee.name}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    {teamEmployees.length === 0 && <p className="mt-2 text-xs text-amber-700">이 팀에 등록된 고정 직원이 없습니다. 직원 관리에서 먼저 추가하세요.</p>}
-                                </div>
-                            )}
+                            <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                                <span className={'inline-flex min-w-0 items-center gap-1 truncate rounded-full px-2.5 py-1 text-[11px] font-bold ' + (assignedEmployee ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>
+                                    <UserRound size={12} className="shrink-0" />
+                                    <span className="truncate">{assignedEmployee ? assignedEmployee.name : '미배정'}</span>
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => { setAssignModalRouteId(route.id); setAssignSearch(''); }}
+                                    className={'shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-black transition ' + (
+                                        assignedEmployee
+                                            ? 'border border-slate-200 bg-white text-slate-700 hover:border-[#1b4994] hover:text-[#1b4994]'
+                                            : 'bg-[#1b4994] text-white hover:bg-[#0d2a5c]'
+                                    )}
+                                >
+                                    {assignedEmployee ? '변경' : '배치'}
+                                </button>
+                            </div>
                         </section>
                     );
                 })}
@@ -245,6 +270,109 @@ export default function RouteManager({ onBack, embedded = false }) {
                     </div>
                 )}
             </main>
+
+            {/* 검색 가능한 직원 배치 모달 */}
+            {assignModalRoute && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+                    <div className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
+                            <div className="min-w-0">
+                                <h2 className="flex items-center gap-1.5 text-base font-black text-slate-900">
+                                    <Truck size={17} className="shrink-0 text-[#1b4994]" />
+                                    <span className="truncate">{assignModalRoute.name} 담당 직원 배치</span>
+                                </h2>
+                                {assignModalRoute.description && (
+                                    <p className="mt-0.5 truncate text-xs text-slate-500">{assignModalRoute.description}</p>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => { setAssignModalRouteId(null); setAssignSearch(''); }}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                aria-label="배치 모달 닫기"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+
+                        <div className="flex min-h-0 flex-1 flex-col p-4">
+                            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 focus-within:border-[#1b4994] focus-within:bg-white">
+                                <Search size={15} className="shrink-0 text-slate-400" />
+                                <input
+                                    value={assignSearch}
+                                    onChange={(e) => setAssignSearch(e.target.value)}
+                                    placeholder="직원 이름 · 아이디 · 담당 노선 검색"
+                                    autoFocus
+                                    className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+                                />
+                            </label>
+
+                            {assignModalRoute.assigned_emp_id != null && assignModalRoute.assigned_emp_id !== '' && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleAssign(assignModalRoute.id, '')}
+                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-100"
+                                >
+                                    <X size={14} /> 현재 배정 해제 (미배정으로 변경)
+                                </button>
+                            )}
+
+                            <div className="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+                                {modalCandidates.map(({ employee, otherRoutes, isCurrent }) => (
+                                    <button
+                                        key={employee.id}
+                                        type="button"
+                                        onClick={() => handleAssign(assignModalRoute.id, employee.id)}
+                                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                                            isCurrent
+                                                ? 'border-[#1b4994] bg-blue-50/70'
+                                                : 'border-slate-200 bg-white hover:border-[#1b4994] hover:bg-blue-50/30'
+                                        }`}
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="truncate text-sm font-black text-slate-900">{employee.name}</span>
+                                                {employee.accountUsername && (
+                                                    <code className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                                                        {employee.accountUsername}
+                                                    </code>
+                                                )}
+                                                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                                    {employee.pattern || employee.work_pattern || '주 5일'}
+                                                </span>
+                                            </div>
+                                            <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                                {isCurrent
+                                                    ? '현재 이 노선 담당 중'
+                                                    : otherRoutes.length > 0
+                                                        ? `담당 중: ${otherRoutes.map((r) => r.name).join(', ')}`
+                                                        : '배정된 노선 없음 (바로 투입 가능)'}
+                                            </p>
+                                        </div>
+                                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                            isCurrent
+                                                ? 'bg-[#1b4994] text-white'
+                                                : otherRoutes.length === 0
+                                                    ? 'bg-emerald-50 text-emerald-700'
+                                                    : 'bg-slate-100 text-slate-500'
+                                        }`}>
+                                            {isCurrent ? '현재 담당' : otherRoutes.length === 0 ? '미배정' : '추가 배정'}
+                                        </span>
+                                    </button>
+                                ))}
+                                {teamEmployees.length === 0 && (
+                                    <p className="py-8 text-center text-xs text-amber-700">
+                                        이 팀에 등록된 고정 직원이 없습니다. 직원 관리에서 먼저 추가하세요.
+                                    </p>
+                                )}
+                                {teamEmployees.length > 0 && modalCandidates.length === 0 && (
+                                    <p className="py-8 text-center text-xs text-slate-400">검색 결과가 없습니다.</p>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {isAddModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">

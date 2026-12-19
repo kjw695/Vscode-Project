@@ -152,7 +152,11 @@ describe('택배메이트 관리자 홈페이지(Shiftee 스타일 레이아웃)
         // 5. 직원 관리 화면 전환 확인
         fireEvent.click(within(nav).getByText('직원 관리'));
         expect(await screen.findByText('격주 짝 관리')).toBeInTheDocument();
-        expect(screen.getByText('엑셀 일괄 등록')).toBeInTheDocument();
+        expect(screen.getByText('직원 등록')).toBeInTheDocument();
+
+        // 6. 회사 설정으로 이동된 엑셀 · CSV 일괄 등록 버튼 확인
+        fireEvent.click(within(nav).getByText('회사 설정'));
+        expect(await screen.findByText('엑셀 · CSV 일괄 등록')).toBeInTheDocument();
     });
 
     test('로그인 모달에서 이메일 인증코드·소셜·비밀번호 탭을 제공하고 엑셀·CSV 업로드 마법사로 팀과 직원을 일괄 등록한다', async () => {

@@ -770,12 +770,12 @@ useEffect(() => {
                     <h2 className="mb-4 font-black text-slate-800">관리자 정보</h2>
                     <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                            <label className="mb-1 block text-xs font-bold text-slate-500">팀 이름 (계정 정보)</label>
-                            <input type="text" value={profile?.team_name || '팀 이름 없음'} disabled className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-3 text-sm text-slate-500 outline-none" />
+                            <label className="mb-1 block text-xs font-bold text-slate-500">회사명 (업체 정보)</label>
+                            <input type="text" value={vendorInfo?.name || profile?.team_name || '회사명 미등록'} disabled className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-3 text-sm text-slate-700 font-semibold outline-none" />
                         </div>
                         <div>
                             <label className="mb-1 block text-xs font-bold text-slate-500">관리자</label>
-                            <input type="text" value={profile?.full_name || '관리자'} disabled className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-3 text-sm text-slate-500 outline-none" />
+                            <input type="text" value={profile?.full_name || '관리자'} disabled className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-3 text-sm text-slate-700 font-semibold outline-none" />
                         </div>
                     </div>
                     <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">

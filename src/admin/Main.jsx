@@ -399,7 +399,6 @@ function AdminDashboard({ onBack }) {
             {currentView === 'employee' && (
                 <EmployeeManager
                     embedded
-                    onOpenImportModal={handleOpenImportModal}
                     onBack={() => setCurrentView('home')}
                 />
             )}
@@ -421,7 +420,11 @@ function AdminDashboard({ onBack }) {
             )}
 
             {currentView === 'excelSettings' && (
-                <ExcelScheduleSettings embedded onBack={() => setCurrentView('home')} />
+                <ExcelScheduleSettings
+                    embedded
+                    onOpenImportModal={handleOpenImportModal}
+                    onBack={() => setCurrentView('home')}
+                />
             )}
 
             {currentView === 'adminBackup' && (

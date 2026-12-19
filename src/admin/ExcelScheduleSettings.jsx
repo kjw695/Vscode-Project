@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Building2, Check, Copy, FileSpreadsheet } from 'lucide-react';
+import { ArrowLeft, Building2, Check, Copy, FileSpreadsheet, Upload } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useAdminData } from './contexts/DataContext';
 import { fetchMyVendorInfo } from '../services/teamService';
@@ -14,7 +14,7 @@ function getTeamShift(team) {
     return shift === 'night' || shift === '야간' ? '야간' : '주간';
 }
 
-export default function ExcelScheduleSettings({ onBack, embedded = false }) {
+export default function ExcelScheduleSettings({ onBack, embedded = false, onOpenImportModal = null }) {
     const { user } = useAuth();
     const { teams = [], setTeams, scope } = useAdminData();
     const [isLoading, setIsLoading] = useState(true);
@@ -123,19 +123,30 @@ export default function ExcelScheduleSettings({ onBack, embedded = false }) {
 
     return (
         <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
-            <header className={`${embedded ? 'w-full rounded-xl border' : 'sticky top-0 z-20 border-b'} flex items-center gap-2 border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5`}>
-                {!embedded && (
-                    <button onClick={onBack} className="rounded-full p-2 text-slate-600 hover:bg-slate-100" aria-label="관리자 화면으로 돌아가기">
-                        <ArrowLeft size={22} />
+            <header className={`${embedded ? 'w-full rounded-xl border' : 'sticky top-0 z-20 border-b'} flex flex-wrap items-center justify-between gap-3 border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5`}>
+                <div className="flex min-w-0 items-center gap-2">
+                    {!embedded && (
+                        <button onClick={onBack} className="rounded-full p-2 text-slate-600 hover:bg-slate-100" aria-label="관리자 화면으로 돌아가기">
+                            <ArrowLeft size={22} />
+                        </button>
+                    )}
+                    <div className="min-w-0">
+                        <h1 className="flex items-center gap-2 text-lg font-black text-slate-900 sm:text-xl">
+                            <FileSpreadsheet size={20} className="text-[#1b4994]" />
+                            회사 설정 · 엑셀 업로드 양식
+                        </h1>
+                        <p className="mt-0.5 text-xs text-slate-500">회사 기본 정보, 직원 초대 코드, 사업자등록번호, 엑셀 일괄 등록 및 자동 근무표를 관리합니다.</p>
+                    </div>
+                </div>
+                {onOpenImportModal && (
+                    <button
+                        type="button"
+                        onClick={onOpenImportModal}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0d2a5c]"
+                    >
+                        <Upload size={14} /> 엑셀 · CSV 일괄 등록
                     </button>
                 )}
-                <div className="min-w-0">
-                    <h1 className="flex items-center gap-2 text-lg font-black text-slate-900 sm:text-xl">
-                        <FileSpreadsheet size={20} className="text-[#1b4994]" />
-                        회사 설정 · 엑셀 업로드 양식
-                    </h1>
-                    <p className="mt-0.5 text-xs text-slate-500">회사 기본 정보, 직원 초대 코드, 사업자등록번호 및 팀별 엑셀 캠프명을 관리합니다.</p>
-                </div>
             </header>
 
             <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-3xl p-3 pb-8 sm:p-5'}`}>

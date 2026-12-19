@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Search, CalendarDays, Users, Filter, X } from 'lucide-react';
+import { ArrowLeft, Search, CalendarDays, Users, Filter, X, Plus, Pencil, Trash2, Check } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
 import RegionTeamDropdown from './RegionTeamDropdown';
+import { showToast } from '../utils/toast';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -46,10 +47,18 @@ function hasFixedOffOnDay(employee, dayIndex) {
 }
 
 export default function FixedOffStatus({ onBack, embedded = false }) {
-    const { employees = [], teams = [], routes = [] } = useAdminData();
+    const { employees = [], setEmployees, teams = [], routes = [] } = useAdminData();
     const [search, setSearch] = useState('');
     const [teamFilter, setTeamFilter] = useState('all');
     const [selectedWeekday, setSelectedWeekday] = useState(null);
+
+    // 고정 휴무 직접 설정/편집 모달 상태
+    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+    const [modalSearch, setModalSearch] = useState('');
+    const [editingEmployeeId, setEditingEmployeeId] = useState(null);
+    const [draftCommonDays, setDraftCommonDays] = useState([]);
+    const [draftShortDays, setDraftShortDays] = useState([]);
+    const [draftLongDays, setDraftLongDays] = useState([]);
 
     const activeEmployees = useMemo(
         () => employees.filter((employee) => employee.active !== false),
@@ -62,6 +71,105 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
             getFixedDays(employee, 'common').length > 0
         )
     ), [activeEmployees]);
+
+    const editingEmployee = useMemo(
+        () => activeEmployees.find((emp) => String(emp.id) === String(editingEmployeeId)) || null,
+        [activeEmployees, editingEmployeeId]
+    );
+
+    const modalCandidateEmployees = useMemo(() => {
+        const keyword = modalSearch.trim().toLowerCase();
+        return activeEmployees
+            .filter((employee) => {
+                if (teamFilter !== 'all' && String(employee.team_id) !== String(teamFilter)) return false;
+                if (!keyword) return true;
+                const teamName = getTeamName(employee, teams);
+                const routesText = getRoutes(employee, routes);
+                return [employee.name, employee.accountUsername, teamName, routesText]
+                    .filter(Boolean)
+                    .some((value) => String(value).toLowerCase().includes(keyword));
+            })
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko'));
+    }, [activeEmployees, modalSearch, teamFilter, teams, routes]);
+
+    const openEditModalForEmployee = (employee) => {
+        if (!employee) {
+            setEditingEmployeeId(null);
+            setModalSearch('');
+            setDraftCommonDays([]);
+            setDraftShortDays([]);
+            setDraftLongDays([]);
+            setIsEditModalOpen(true);
+            return;
+        }
+        setEditingEmployeeId(employee.id);
+        setDraftCommonDays(getFixedDays(employee, 'common'));
+        setDraftShortDays(getFixedDays(employee, 'short'));
+        setDraftLongDays(getFixedDays(employee, 'long'));
+        setIsEditModalOpen(true);
+    };
+
+    const toggleDayInList = (setter, dayIndex) => {
+        setter((prev) => (prev.includes(dayIndex)
+            ? prev.filter((d) => d !== dayIndex)
+            : [...prev, dayIndex].sort((a, b) => a - b)));
+    };
+
+    const handleClearFixedOff = (employee, closeModal = false) => {
+        if (!employee) return;
+        if (!window.confirm(`${employee.name || '직원'}님의 고정 휴무 설정을 해제할까요?`)) return;
+        setEmployees((prev) => prev.map((emp) => (
+            String(emp.id) === String(employee.id)
+                ? {
+                    ...emp,
+                    hasFixedOffDays: false,
+                    fixedOffWeekdays: [],
+                    fixedOffWeekdaysByWeek: null
+                }
+                : emp
+        )));
+        showToast(`${employee.name || '직원'}님의 고정 휴무가 해제되었습니다.`);
+        if (closeModal) {
+            setIsEditModalOpen(false);
+            setEditingEmployeeId(null);
+        }
+    };
+
+    const handleSaveFixedOff = () => {
+        if (!editingEmployee) return;
+        const isBiweekly = getPattern(editingEmployee).includes('격주');
+        const hasAny = isBiweekly
+            ? (draftShortDays.length > 0 || draftLongDays.length > 0)
+            : draftCommonDays.length > 0;
+
+        setEmployees((prev) => prev.map((emp) => {
+            if (String(emp.id) !== String(editingEmployee.id)) return emp;
+            if (!hasAny) {
+                return {
+                    ...emp,
+                    hasFixedOffDays: false,
+                    fixedOffWeekdays: [],
+                    fixedOffWeekdaysByWeek: null
+                };
+            }
+            return {
+                ...emp,
+                hasFixedOffDays: true,
+                fixedOffWeekdays: isBiweekly ? [] : [...draftCommonDays].sort((a, b) => a - b),
+                fixedOffWeekdaysByWeek: isBiweekly
+                    ? {
+                        shortWeek: [...draftShortDays].sort((a, b) => a - b),
+                        longWeek: [...draftLongDays].sort((a, b) => a - b)
+                    }
+                    : null
+            };
+        }));
+        showToast(hasAny
+            ? `${editingEmployee.name || '직원'}님의 고정 휴무를 저장했습니다.`
+            : `${editingEmployee.name || '직원'}님의 고정 휴무가 해제되었습니다.`);
+        setIsEditModalOpen(false);
+        setEditingEmployeeId(null);
+    };
 
     const counts = useMemo(() => WEEKDAYS.map((day, index) => ({
         day,
@@ -92,9 +200,15 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                 )}
                 <div className="min-w-0 flex-1">
                     <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">고정 휴무 현황</h1>
-                    <p className="text-xs text-gray-500">요일 카드를 클릭하면 해당 요일에 고정 휴무가 설정된 직원만 필터링합니다.</p>
+                    <p className="text-xs text-gray-500">요일 카드로 필터링하고, 여기서 바로 직원의 고정 휴무를 설정하거나 해제할 수 있습니다.</p>
                 </div>
-                <CalendarDays className="shrink-0 text-[#1b4994]" size={22} />
+                <button
+                    type="button"
+                    onClick={() => openEditModalForEmployee(null)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0d2a5c]"
+                >
+                    <Plus size={15} /> 고정 휴무 설정
+                </button>
             </header>
 
             <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-5xl p-3 pb-14 sm:gap-5 sm:p-4 sm:pb-14'}`}>
@@ -176,7 +290,7 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                         <p className="mt-3 text-sm font-bold text-slate-700">
                             {selectedWeekday === null ? '표시할 고정 휴무 직원이 없습니다.' : WEEKDAYS[selectedWeekday] + '요일에 고정 휴무가 설정된 직원이 없습니다.'}
                         </p>
-                        <p className="mt-1 text-xs text-slate-500">직원관리에서 고정 휴무를 설정하면 여기에 표시됩니다.</p>
+                        <p className="mt-1 text-xs text-slate-500">우측 상단의 [고정 휴무 설정] 버튼으로 바로 등록할 수 있습니다.</p>
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -187,13 +301,30 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                             const longDays = getFixedDays(employee, 'long');
                             return (
                                 <article key={employee.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                                    <div className="flex items-start justify-between gap-3">
+                                    <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0">
                                             <h3 className="truncate font-black text-slate-800">{employee.name || '이름 미등록'}</h3>
                                             <p className="mt-1 truncate text-xs text-slate-500">{getTeamName(employee, teams)} · {getRoutes(employee, routes)}</p>
                                             <p className="mt-1 text-[11px] font-bold text-[#1b4994]">{getPattern(employee)}</p>
                                         </div>
-                                        <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-500">고정 휴무</span>
+                                        <div className="flex shrink-0 items-center gap-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => openEditModalForEmployee(employee)}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-[#1b4994] hover:text-[#1b4994]"
+                                                title="고정 휴무 수정"
+                                            >
+                                                <Pencil size={12} /> 편집
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleClearFixedOff(employee)}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                                                title="고정 휴무 해제"
+                                            >
+                                                <Trash2 size={12} /> 해제
+                                            </button>
+                                        </div>
                                     </div>
                                     {isBiweekly ? (
                                         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -217,6 +348,204 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                     </div>
                 )}
             </main>
+
+            {/* 고정 휴무 직접 설정 · 수정 모달 */}
+            {isEditModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+                    <div className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
+                            <h2 className="text-base font-black text-slate-900">
+                                {editingEmployee ? `${editingEmployee.name} 고정 휴무 설정` : '고정 휴무 설정할 직원 선택'}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => { setIsEditModalOpen(false); setEditingEmployeeId(null); }}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                aria-label="모달 닫기"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+
+                        {!editingEmployee ? (
+                            <div className="flex min-h-0 flex-1 flex-col p-4">
+                                <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 focus-within:border-[#1b4994] focus-within:bg-white">
+                                    <Search size={15} className="shrink-0 text-slate-400" />
+                                    <input
+                                        value={modalSearch}
+                                        onChange={(e) => setModalSearch(e.target.value)}
+                                        placeholder="직원명 · 아이디 · 팀 · 노선 검색"
+                                        autoFocus
+                                        className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+                                    />
+                                </label>
+                                <div className="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+                                    {modalCandidateEmployees.map((emp) => {
+                                        const isSet = Boolean(emp.hasFixedOffDays && (
+                                            getFixedDays(emp, 'common').length > 0 ||
+                                            getFixedDays(emp, 'short').length > 0 ||
+                                            getFixedDays(emp, 'long').length > 0
+                                        ));
+                                        return (
+                                            <button
+                                                key={emp.id}
+                                                type="button"
+                                                onClick={() => openEditModalForEmployee(emp)}
+                                                className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition hover:border-[#1b4994] hover:bg-blue-50/40"
+                                            >
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="truncate text-sm font-black text-slate-800">{emp.name || '이름 미등록'}</span>
+                                                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                                            {getPattern(emp)}
+                                                        </span>
+                                                    </div>
+                                                    <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                                        {getTeamName(emp, teams)} · {getRoutes(emp, routes)}
+                                                    </p>
+                                                </div>
+                                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                                    isSet ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                                                }`}>
+                                                    {isSet ? '설정됨' : '미설정'}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                    {modalCandidateEmployees.length === 0 && (
+                                        <p className="py-8 text-center text-xs text-slate-400">검색 결과가 없습니다.</p>
+                                    )}
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="space-y-4 overflow-y-auto p-4">
+                                <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2.5">
+                                    <div className="min-w-0">
+                                        <p className="truncate text-sm font-black text-slate-800">{editingEmployee.name}</p>
+                                        <p className="truncate text-xs text-slate-500">
+                                            {getTeamName(editingEmployee, teams)} · {getPattern(editingEmployee)}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditingEmployeeId(null)}
+                                        className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                                    >
+                                        다른 직원
+                                    </button>
+                                </div>
+
+                                {getPattern(editingEmployee).includes('격주') ? (
+                                    <div className="space-y-3">
+                                        <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                                            <p className="mb-2 text-xs font-black text-indigo-800">
+                                                {getPattern(editingEmployee).replace('격주 ', '')}일 근무 주 고정 휴무 요일
+                                            </p>
+                                            <div className="grid grid-cols-7 gap-1">
+                                                {WEEKDAYS.map((day, idx) => {
+                                                    const selected = draftShortDays.includes(idx);
+                                                    return (
+                                                        <button
+                                                            key={`short-${day}`}
+                                                            type="button"
+                                                            onClick={() => toggleDayInList(setDraftShortDays, idx)}
+                                                            className={`rounded-lg py-2 text-xs font-black transition ${
+                                                                selected
+                                                                    ? 'bg-indigo-600 text-white shadow-sm'
+                                                                    : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-300'
+                                                            }`}
+                                                        >
+                                                            {day}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                        <div className="rounded-xl border border-violet-100 bg-violet-50/50 p-3">
+                                            <p className="mb-2 text-xs font-black text-violet-800">
+                                                {Number((getPattern(editingEmployee).match(/[1-6]/) || [5])[0]) + 1}일 근무 주 고정 휴무 요일
+                                            </p>
+                                            <div className="grid grid-cols-7 gap-1">
+                                                {WEEKDAYS.map((day, idx) => {
+                                                    const selected = draftLongDays.includes(idx);
+                                                    return (
+                                                        <button
+                                                            key={`long-${day}`}
+                                                            type="button"
+                                                            onClick={() => toggleDayInList(setDraftLongDays, idx)}
+                                                            className={`rounded-lg py-2 text-xs font-black transition ${
+                                                                selected
+                                                                    ? 'bg-violet-600 text-white shadow-sm'
+                                                                    : 'border border-slate-200 bg-white text-slate-600 hover:border-violet-300'
+                                                            }`}
+                                                        >
+                                                            {day}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <p className="mb-2 text-xs font-black text-slate-700">매주 고정 휴무 요일 선택</p>
+                                        <div className="grid grid-cols-7 gap-1.5">
+                                            {WEEKDAYS.map((day, idx) => {
+                                                const selected = draftCommonDays.includes(idx);
+                                                return (
+                                                    <button
+                                                        key={`common-${day}`}
+                                                        type="button"
+                                                        onClick={() => toggleDayInList(setDraftCommonDays, idx)}
+                                                        className={`rounded-xl py-2.5 text-sm font-black transition ${
+                                                            selected
+                                                                ? 'bg-[#1b4994] text-white shadow-sm'
+                                                                : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-[#1b4994]'
+                                                        }`}
+                                                    >
+                                                        {day}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        <p className="mt-2 text-[11px] text-slate-400">
+                                            모든 요일 선택을 해제하고 저장하면 고정 휴무가 해제됩니다.
+                                        </p>
+                                    </div>
+                                )}
+
+                                <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                                    {editingEmployee.hasFixedOffDays ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleClearFixedOff(editingEmployee, true)}
+                                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-100"
+                                        >
+                                            <Trash2 size={13} /> 고정 휴무 해제
+                                        </button>
+                                    ) : <span />}
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => { setIsEditModalOpen(false); setEditingEmployeeId(null); }}
+                                            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                                        >
+                                            취소
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleSaveFixedOff}
+                                            className="inline-flex items-center gap-1 rounded-xl bg-[#1b4994] px-4 py-2 text-xs font-black text-white hover:bg-[#0d2a5c]"
+                                        >
+                                            <Check size={14} /> 저장
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
