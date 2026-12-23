@@ -38,7 +38,6 @@ import RegionTeamDropdown from './RegionTeamDropdown';
 import ExtraDayOffRequestsPanel from './ExtraDayOffRequestsPanel';
 import UncoveredRouteAssignModal from './UncoveredRouteAssignModal';
 import RoutePhotoPreviewModal from './RoutePhotoPreviewModal';
-import MonthlySummaryReportView from './MonthlySummaryReportView';
 import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes } from './utils/weeklyScheduleExcel';
 import { fetchMyOrganizationExcelSettings, fetchMyOrganizationMembersWithUsername } from '../services/organizationExcelSettingsService';
 
@@ -448,7 +447,6 @@ export default function Calendar({
     const [routeAssignTarget, setRouteAssignTarget] = useState(null);
     const [routeAuditModal, setRouteAuditModal] = useState(null); // 'uncovered' | 'duplicate' | null
     const [previewPhotoRoute, setPreviewPhotoRoute] = useState(null);
-    const [monthlyCompareMode, setMonthlyCompareMode] = useState('A'); // 'A': 집계+달력 함께 / 'B': 집계 리포트 전용
     const [isScheduleSectionCollapsed, setIsScheduleSectionCollapsed] = useState(function () {
         try {
             const saved = localStorage.getItem('admin_schedule_section_collapsed');
@@ -2296,24 +2294,59 @@ export default function Calendar({
     };
 
     const handleDownloadScheduleImage = async function () {
-        if (isMultiTeamView) {
-            window.alert('근무표 이미지 저장은 개별 팀을 선택한 뒤 이용해 주세요.\n(상단 드롭다운 또는 팀 이름을 클릭해 이동할 수 있습니다.)');
+        // 전체 팀 / 지역 전체 보기와 개별 팀 보기 모두 동일한 섹션 배열로 통합 렌더링합니다.
+        const exportSections = isMultiTeamView
+            ? multiTeamSections.filter(function (sec) { return sec.hasSchedule && sec.visibleEmployees.length > 0; })
+            : (isScheduleGenerated && filteredEmployees.length > 0
+                ? [{
+                    team: selectedTeamRecord,
+                    teamDisplayName: getTeamDisplayName(selectedTeamRecord),
+                    visibleEmployees: filteredEmployees,
+                    schedule: generatedSchedule,
+                    teamRoutes: teamRoutes,
+                    externalLabelMap: externalBusyInfo.teamLabelByEmployeeDate
+                }]
+                : []);
+
+        if (exportSections.length === 0) {
+            window.alert('먼저 자동 생성으로 주간 근무표를 만들어주세요.');
             return;
         }
-        if (!isScheduleGenerated) { window.alert('먼저 자동 생성으로 주간 근무표를 만들어주세요.'); return; }
         try {
-            const rows = filteredEmployees;
+            const renderItems = [];
+            exportSections.forEach(function (sec) {
+                if (isMultiTeamView) {
+                    renderItems.push({ kind: 'teamHeader', title: sec.teamDisplayName, count: sec.visibleEmployees.length });
+                }
+                sec.visibleEmployees.forEach(function (emp) {
+                    renderItems.push({
+                        kind: 'employee',
+                        employee: emp,
+                        schedule: sec.schedule,
+                        secRoutes: sec.teamRoutes || routes.filter(function (r) { return String(r.team_id) === String(sec.team?.id); }),
+                        externalLabelMap: sec.externalLabelMap || {}
+                    });
+                });
+            });
+
+            const allExportEmployees = renderItems.filter(function (it) { return it.kind === 'employee'; });
             const ratio = 2;
             const padding = 28;
-            const nameWidth = Math.max(112, Math.min(190, rows.reduce(function (max, employee) { return Math.max(max, String(employee.name || '').length * 17 + 30); }, 0)));
+            const nameWidth = Math.max(112, Math.min(190, allExportEmployees.reduce(function (max, it) {
+                return Math.max(max, String(it.employee.name || '').length * 17 + 30);
+            }, 0)));
             const routeWidth = 148;
             const dayWidth = 104;
             const titleHeight = 98;
             const headerHeight = 58;
             const rowHeight = 54;
+            const teamHeaderHeight = 36;
             const legendHeight = 62;
+            const bodyHeight = renderItems.reduce(function (sum, it) {
+                return sum + (it.kind === 'teamHeader' ? teamHeaderHeight : rowHeight);
+            }, 0);
             const width = padding * 2 + nameWidth + routeWidth + dayWidth * weekDates.length;
-            const height = padding * 2 + titleHeight + headerHeight + rowHeight * rows.length + legendHeight;
+            const height = padding * 2 + titleHeight + headerHeight + bodyHeight + legendHeight;
             const canvas = document.createElement('canvas');
             canvas.width = width * ratio;
             canvas.height = height * ratio;
@@ -2329,10 +2362,14 @@ export default function Calendar({
                 if (fill) { ctx.fillStyle = fill; ctx.fill(); }
                 if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
             };
-            const teamTitle = getTeamDisplayName(selectedTeamRecord);
-            roundRect(padding, padding, width - padding * 2, titleHeight + headerHeight + rowHeight * rows.length + legendHeight - 6, 18, '#ffffff', '#e2e8f0');
+            const scopeTitle = isAllScope
+                ? ('전체 팀 (' + getShiftLabel(selectedShift) + ')')
+                : isRegionScope
+                    ? (selectedRegionName + ' 전체 (' + getShiftLabel(selectedShift) + ')')
+                    : getTeamDisplayName(selectedTeamRecord);
+            roundRect(padding, padding, width - padding * 2, titleHeight + headerHeight + bodyHeight + legendHeight - 6, 18, '#ffffff', '#e2e8f0');
             ctx.textAlign = 'center'; ctx.fillStyle = '#172033'; ctx.font = 'bold 25px sans-serif';
-            ctx.fillText(teamTitle + ' 근무표', width / 2, padding + 34);
+            ctx.fillText(scopeTitle + ' 근무표', width / 2, padding + 34);
             ctx.fillStyle = '#64748b'; ctx.font = '15px sans-serif';
             ctx.fillText(formatDate(weekDates[0]) + ' ~ ' + formatDate(weekDates[6]), width / 2, padding + 61);
             ctx.fillStyle = '#94a3b8'; ctx.font = '12px sans-serif';
@@ -2352,8 +2389,29 @@ export default function Calendar({
                 ctx.fillStyle = '#64748b'; ctx.font = '12px sans-serif';
                 ctx.fillText((date.getMonth() + 1) + '/' + date.getDate(), x + dayWidth / 2, tableY + 42);
             });
-            rows.forEach(function (employee, rowIndex) {
-                const y = tableY + headerHeight + rowIndex * rowHeight;
+
+            let cursorY = tableY + headerHeight;
+            renderItems.forEach(function (item) {
+                if (item.kind === 'teamHeader') {
+                    ctx.fillStyle = '#e2e8f0';
+                    ctx.fillRect(tableX, cursorY, tableWidth, teamHeaderHeight);
+                    ctx.strokeStyle = '#cbd5e1';
+                    ctx.strokeRect(tableX, cursorY, tableWidth, teamHeaderHeight);
+                    ctx.textAlign = 'left';
+                    ctx.fillStyle = '#0d2a5c';
+                    ctx.font = 'bold 13px sans-serif';
+                    ctx.fillText(item.title + ' (' + item.count + '명)', tableX + 14, cursorY + 23);
+                    cursorY += teamHeaderHeight;
+                    return;
+                }
+
+                const employee = item.employee;
+                const rowSchedule = item.schedule;
+                const rowTeamRoutes = item.secRoutes;
+                const rowExternalMap = item.externalLabelMap;
+                const y = cursorY;
+                cursorY += rowHeight;
+
                 const isBackupEmployee = !routes.some(function (route) { return String(route.assigned_emp_id) === String(employee.id); });
                 ctx.fillStyle = isBackupEmployee ? '#fffbeb' : '#ffffff';
                 ctx.fillRect(tableX, y, tableWidth, rowHeight);
@@ -2367,14 +2425,14 @@ export default function Calendar({
                     const x = tableX + nameWidth + routeWidth + index * dayWidth;
                     ctx.fillStyle = isBackupEmployee ? '#fffbeb' : '#ffffff'; ctx.fillRect(x, y, dayWidth, rowHeight);
                     ctx.strokeStyle = '#e2e8f0'; ctx.strokeRect(x, y, dayWidth, rowHeight);
-                    const info = getCellStatus(employee, date, generatedSchedule, year, month);
+                    const info = getCellStatus(employee, date, rowSchedule, year, month);
                     const dKey = formatDate(date);
-                    const externalCampName = externalBusyInfo.teamLabelByEmployeeDate[String(employee.id) + '__' + dKey] || '';
+                    const externalCampName = rowExternalMap[String(employee.id) + '__' + dKey] || '';
                     const extraAssigned = getExtraAssignmentsForAssignee(info.record, employee);
-                    const extraRouteNames = extraAssigned.map(function (item) { return item.routeName; });
+                    const extraRouteNames = extraAssigned.map(function (ex) { return ex.routeName; });
                     const hasExtraSupport = extraRouteNames.length > 0;
                     const isBaseDriver = !employee._isSupportMember && getEmployeeType(employee) === 'base';
-                    const isCoveredOff = isBaseDriver && isBaseEmployeeCoveredOnDate(info.record, employee, teamRoutes);
+                    const isCoveredOff = isBaseDriver && isBaseEmployeeCoveredOnDate(info.record, employee, rowTeamRoutes);
 
                     let line1 = '';
                     let line2 = '';
@@ -2418,10 +2476,10 @@ export default function Calendar({
                         text2Color = hasExtraSupport ? '#d1fae5' : '#ffedd5';
                     } else if (info.status === 'work') {
                         const isOffDaySupportOnly = hasExtraSupport &&
-                            extraAssigned.every(function (item) { return Boolean(item.assigneeWasOff); });
+                            extraAssigned.every(function (ex) { return Boolean(ex.assigneeWasOff); });
                         const isBackupStandby = getEmployeeType(employee) === 'sub';
                         if (hasExtraSupport) {
-                            const targetNames = Array.from(new Set(extraAssigned.map(function (item) { return item.targetBaseName; }).filter(Boolean)));
+                            const targetNames = Array.from(new Set(extraAssigned.map(function (ex) { return ex.targetBaseName; }).filter(Boolean)));
                             line1 = (isBackupStandby || isOffDaySupportOnly || employee.type === 'standby' || employee._isSupportMember)
                                 ? (targetNames.join(', ') || '추가 지원')
                                 : '근무·지원';
@@ -2467,7 +2525,7 @@ export default function Calendar({
                     }
                 });
             });
-            const legendY = tableY + headerHeight + rowHeight * rows.length + 27;
+            const legendY = tableY + headerHeight + bodyHeight + 27;
             ctx.textAlign = 'left'; ctx.font = '12px sans-serif'; ctx.fillStyle = '#475569';
             const legend = [
                 { label: '근무', fill: '#2563eb', x: padding + 10 },
@@ -2481,9 +2539,14 @@ export default function Calendar({
                 ctx.fillStyle = '#475569'; ctx.fillText(item.label, item.x + 21, legendY + 2);
             });
             ctx.textAlign = 'right'; ctx.fillStyle = '#94a3b8'; ctx.font = '11px sans-serif';
-            ctx.fillText('표시 ' + rows.length + '명 / 전체 ' + activeTeamEmployees.length + '명', width - padding - 8, legendY + 2);
+            ctx.fillText('총 ' + allExportEmployees.length + '명', width - padding - 8, legendY + 2);
             const dataUrl = canvas.toDataURL('image/png');
-            const fileName = '근무표-' + formatDate(weekDates[0]) + '.png';
+            const safeScopeTag = isAllScope
+                ? '전체'
+                : isRegionScope
+                    ? (selectedRegionName.replace(/[^가-힣a-zA-Z0-9_-]/g, '_') + '_전체')
+                    : String(selectedTeamRecord?.name || '팀').replace(/[^가-힣a-zA-Z0-9_-]/g, '_');
+            const fileName = '근무표-' + formatDate(weekDates[0]) + '-' + safeScopeTag + '.png';
             if (Capacitor.isNativePlatform()) {
                 const saved = await Filesystem.writeFile({ path: fileName, data: dataUrl.split(',')[1], directory: Directory.Documents, recursive: true });
                 await Share.share({ title: '주간 근무표 이미지', text: fileName, url: saved.uri, dialogTitle: '근무표 이미지 저장 또는 공유' });
@@ -2499,16 +2562,32 @@ export default function Calendar({
     };
 
     const handleDownloadWeeklyExcel = async function () {
-        if (isMultiTeamView) {
-            window.alert('엑셀 다운로드는 개별 팀(캠프) 단위로 지원됩니다.\n상단 드롭다운 또는 팀 이름을 눌러 개별 팀을 선택한 뒤 다운로드해 주세요.');
-            return;
-        }
-        if (!isScheduleGenerated) {
+        // 전체 팀 / 지역 전체 보기에서는 생성된 모든 팀의 행을 하나의 엑셀 시트로 통합해 다운로드합니다.
+        const exportTargets = isMultiTeamView
+            ? multiTeamSections
+                .filter(function (sec) { return sec.hasSchedule && sec.team; })
+                .map(function (sec) {
+                    const secEmployees = employees.filter(function (emp) {
+                        return emp.active !== false && String(emp.team_id) === String(sec.team.id);
+                    });
+                    return {
+                        team: sec.team,
+                        employees: secEmployees,
+                        routes: routes.filter(function (rt) { return String(rt.team_id) === String(sec.team.id); }),
+                        schedule: sec.schedule
+                    };
+                })
+            : (isScheduleGenerated && selectedTeamRecord
+                ? [{
+                    team: selectedTeamRecord,
+                    employees: activeTeamEmployees,
+                    routes: teamRoutes,
+                    schedule: generatedSchedule
+                }]
+                : []);
+
+        if (exportTargets.length === 0) {
             window.alert('먼저 자동 생성으로 주간 근무표를 만들어주세요.');
-            return;
-        }
-        if (!selectedTeamRecord) {
-            window.alert('엑셀로 내보낼 팀을 선택해주세요.');
             return;
         }
 
@@ -2530,37 +2609,58 @@ export default function Calendar({
             const organizationMembersById = new Map(
                 organizationMembers.map((member) => [String(member.member_id), member])
             );
-            const exportEmployees = activeTeamEmployees.map((employee) => {
-                const linkedUserId = employee.linkedUserId ||
-                    (employee.accountMember ? employee.id : null);
-                const linkedMember = linkedUserId
-                    ? organizationMembersById.get(String(linkedUserId))
-                    : null;
-                return {
-                    ...employee,
-                    accountUsername: employee.accountUsername || linkedMember?.member_username || ''
-                };
+
+            let combinedRows = [];
+            exportTargets.forEach(function (target, idx) {
+                const exportEmployees = target.employees.map((employee) => {
+                    const linkedUserId = employee.linkedUserId ||
+                        (employee.accountMember ? employee.id : null);
+                    const linkedMember = linkedUserId
+                        ? organizationMembersById.get(String(linkedUserId))
+                        : null;
+                    return {
+                        ...employee,
+                        accountUsername: employee.accountUsername || linkedMember?.member_username || ''
+                    };
+                });
+                const campName = String(
+                    target.team.excelCampName ??
+                    target.team.campName ??
+                    target.team.region ??
+                    target.team.name ??
+                    ''
+                ).trim();
+                const targetRows = buildWeeklyScheduleExportRows({
+                    employees: exportEmployees,
+                    routes: target.routes,
+                    schedule: target.schedule,
+                    weekDates,
+                    team: target.team,
+                    businessRegistrationNumber,
+                    campName
+                });
+                if (idx === 0) {
+                    combinedRows = combinedRows.concat(targetRows);
+                } else {
+                    // 두 번째 팀부터는 헤더 행(0번)을 제외하고 데이터 행만 이어붙입니다.
+                    combinedRows = combinedRows.concat(targetRows.slice(1));
+                }
             });
-            const campName = String(
-                selectedTeamRecord.excelCampName ??
-                selectedTeamRecord.campName ??
-                selectedTeamRecord.region ??
-                selectedTeamRecord.name ??
-                ''
-            ).trim();
-            const rows = buildWeeklyScheduleExportRows({
-                employees: exportEmployees,
-                routes: teamRoutes,
-                schedule: generatedSchedule,
-                weekDates,
-                team: selectedTeamRecord,
-                businessRegistrationNumber,
-                campName
-            });
-            const bytes = createWeeklyScheduleXlsxBytes(rows, '근무표');
-            const safeTeamName = String(campName || selectedTeamRecord.name || '팀').replace(/[^가-힣a-zA-Z0-9_-]/g, '_');
-            const wave = getTeamShift(selectedTeamRecord) === 'night' ? 'WAVE1' : 'WAVE2';
-            const fileName = '근무표-' + formatDate(weekDates[0]) + '-' + wave + '-' + safeTeamName + '.xlsx';
+
+            const bytes = createWeeklyScheduleXlsxBytes(combinedRows, '근무표');
+            const wave = selectedShift === 'night' ? 'WAVE1' : 'WAVE2';
+            const safeScopeName = isAllScope
+                ? '전체'
+                : isRegionScope
+                    ? (selectedRegionName.replace(/[^가-힣a-zA-Z0-9_-]/g, '_') + '_전체')
+                    : String(
+                        selectedTeamRecord?.excelCampName ??
+                        selectedTeamRecord?.campName ??
+                        selectedTeamRecord?.region ??
+                        selectedTeamRecord?.name ??
+                        '팀'
+                    ).replace(/[^가-힣a-zA-Z0-9_-]/g, '_');
+            const fileName = '근무표-' + formatDate(weekDates[0]) + '-' + wave + '-' + safeScopeName + '.xlsx';
 
             if (Capacitor.isNativePlatform()) {
                 const binary = Array.from(bytes).map(function (value) {
@@ -3821,62 +3921,10 @@ export default function Calendar({
                             </div>
                         </div>
                     ) : (
-                        <div className="space-y-5 p-4 md:p-5">
-                            {/* 월간 화면 A안 / B안 비교 전환 바 */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/50 px-3.5 py-2.5">
+                        <div className="p-4 md:p-5">
+                            <div className="mb-4 flex items-center justify-between">
                                 <div>
-                                    <h3 className="text-base font-black text-slate-900">
-                                        {monthlyCompareMode === 'A' ? '월간 집계 + 달력 보기 (A안)' : '월간 근무 집계 리포트 (B안)'}
-                                    </h3>
-                                    <p className="mt-0.5 text-xs text-slate-500">
-                                        {monthlyCompareMode === 'A'
-                                            ? '직원별 월간 출근·휴무·추가지원 집계표와 날짜별 달력을 함께 비교해 보세요.'
-                                            : '달력 없이 KPI 요약 카드와 직원별 월간 누적 집계·엑셀 다운로드에 집중한 리포트 화면입니다.'}
-                                    </p>
-                                </div>
-                                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
-                                    <button
-                                        type="button"
-                                        onClick={function () { setMonthlyCompareMode('A'); }}
-                                        className={'rounded-lg px-3 py-1.5 text-xs font-black transition ' + (
-                                            monthlyCompareMode === 'A'
-                                                ? 'bg-[#1b4994] text-white shadow-xs'
-                                                : 'text-slate-600 hover:bg-slate-50'
-                                        )}
-                                    >
-                                        A안: 집계 + 달력
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={function () { setMonthlyCompareMode('B'); }}
-                                        className={'rounded-lg px-3 py-1.5 text-xs font-black transition ' + (
-                                            monthlyCompareMode === 'B'
-                                                ? 'bg-[#1b4994] text-white shadow-xs'
-                                                : 'text-slate-600 hover:bg-slate-50'
-                                        )}
-                                    >
-                                        B안: 집계 리포트 전용
-                                    </button>
-                                </div>
-                            </div>
-
-                            {/* 직원별 월간 출근 · 휴무 · 추가지원 집계표 */}
-                            <MonthlySummaryReportView
-                                year={year}
-                                month={month}
-                                employees={isMultiTeamView ? activeTeamEmployees : activeTeamEmployees}
-                                routes={routes}
-                                teams={teams}
-                                monthSchedule={monthSchedule}
-                                mode={monthlyCompareMode}
-                            />
-
-                            {/* A안일 때만 하단에 기존 월간 달력(일요일 시작) 함께 표시 */}
-                            {monthlyCompareMode === 'A' && (
-                            <div className="pt-2">
-                            <div className="mb-3 flex items-center justify-between">
-                                <div>
-                                    <h3 className="text-sm font-black text-slate-900">월간 휴무 분포</h3>
+                                    <h3 className="text-base font-black text-slate-900">월간 휴무 분포</h3>
                                     <p className="mt-0.5 text-xs text-slate-500">
                                         날짜별 휴무·백업 인원 분포를 확인하고 날짜를 클릭하면 하단에서 상세 명단을 볼 수 있습니다.
                                     </p>
@@ -3998,8 +4046,6 @@ export default function Calendar({
                                     </div>
                                 )}
                             </div>
-                            </div>
-                            )}
                         </div>
                     )}
                 </section>
