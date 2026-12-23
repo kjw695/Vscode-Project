@@ -37,6 +37,8 @@ import { fetchMyVendorInfo } from '../services/teamService';
 import RegionTeamDropdown from './RegionTeamDropdown';
 import ExtraDayOffRequestsPanel from './ExtraDayOffRequestsPanel';
 import UncoveredRouteAssignModal from './UncoveredRouteAssignModal';
+import RoutePhotoPreviewModal from './RoutePhotoPreviewModal';
+import MonthlySummaryReportView from './MonthlySummaryReportView';
 import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes } from './utils/weeklyScheduleExcel';
 import { fetchMyOrganizationExcelSettings, fetchMyOrganizationMembersWithUsername } from '../services/organizationExcelSettingsService';
 
@@ -445,6 +447,8 @@ export default function Calendar({
     const [warningsAcknowledged, setWarningsAcknowledged] = useState(false);
     const [routeAssignTarget, setRouteAssignTarget] = useState(null);
     const [routeAuditModal, setRouteAuditModal] = useState(null); // 'uncovered' | 'duplicate' | null
+    const [previewPhotoRoute, setPreviewPhotoRoute] = useState(null);
+    const [monthlyCompareMode, setMonthlyCompareMode] = useState('A'); // 'A': 집계+달력 함께 / 'B': 집계 리포트 전용
     const [isScheduleSectionCollapsed, setIsScheduleSectionCollapsed] = useState(function () {
         try {
             const saved = localStorage.getItem('admin_schedule_section_collapsed');
@@ -3262,6 +3266,7 @@ export default function Calendar({
                 {organizationId && selectedTeam && isDayOffManageOpen && (
                     <ExtraDayOffRequestsPanel
                         teamId={selectedTeam}
+                        scopedTeamIds={scopeTeams.map(function (t) { return String(t.id); })}
                         onScheduleUpdated={function (result) {
                             if (typeof onPendingRequestsChanged === 'function') {
                                 onPendingRequestsChanged();
@@ -3602,7 +3607,7 @@ export default function Calendar({
                                                                                 )}>
                                                                                     {isSupportVisitor ? '겸직' : isStandbyType ? '예비' : isBackupType ? '백업' : '고정'}
                                                                                 </span>
-                                                                                {weekTarget.isBiweekly && !isStandbyType && (
+                                                                                 {weekTarget.isBiweekly && !isStandbyType && (
                                                                                     <span
                                                                                         title={ratioTooltip}
                                                                                         className={'shrink-0 rounded px-1 py-0.5 text-[8px] font-extrabold ' + (
@@ -3612,6 +3617,22 @@ export default function Calendar({
                                                                                         {weekTarget.isLongWeek ? '격·출' : '격·휴'}
                                                                                     </span>
                                                                                 )}
+                                                                                {(function () {
+                                                                                    const photoRt = routes.find(function (rt) {
+                                                                                        return String(rt.assigned_emp_id) === String(employee.id) && Boolean(rt.photoUrl);
+                                                                                    });
+                                                                                    if (!photoRt) return null;
+                                                                                    return (
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={function (ev) { ev.stopPropagation(); setPreviewPhotoRoute(photoRt); }}
+                                                                                            title={photoRt.name + ' 구역 사진 보기 · 공유'}
+                                                                                            className="inline-flex shrink-0 items-center rounded bg-blue-50 p-0.5 text-[#1b4994] hover:bg-blue-100"
+                                                                                        >
+                                                                                            <Images size={10} />
+                                                                                        </button>
+                                                                                    );
+                                                                                })()}
                                                                             </div>
                                                                             {!isStandbyType && (
                                                                                 <span
@@ -3704,6 +3725,22 @@ export default function Calendar({
                                                                         {weekTarget.isLongWeek ? '격·출' : '격·휴'}
                                                                     </span>
                                                                 )}
+                                                                {(function () {
+                                                                    const photoRt = routes.find(function (rt) {
+                                                                        return String(rt.assigned_emp_id) === String(employee.id) && Boolean(rt.photoUrl);
+                                                                    });
+                                                                    if (!photoRt) return null;
+                                                                    return (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={function (ev) { ev.stopPropagation(); setPreviewPhotoRoute(photoRt); }}
+                                                                            title={photoRt.name + ' 구역 사진 보기 · 공유'}
+                                                                            className="inline-flex shrink-0 items-center rounded bg-blue-50 p-0.5 text-[#1b4994] hover:bg-blue-100"
+                                                                        >
+                                                                            <Images size={10} />
+                                                                        </button>
+                                                                    );
+                                                                })()}
                                                             </div>
                                                             {!isStandbyType && (
                                                                 <span
@@ -3784,10 +3821,62 @@ export default function Calendar({
                             </div>
                         </div>
                     ) : (
-                        <div className="p-4 md:p-5">
-                            <div className="mb-4 flex items-center justify-between">
+                        <div className="space-y-5 p-4 md:p-5">
+                            {/* 월간 화면 A안 / B안 비교 전환 바 */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/50 px-3.5 py-2.5">
                                 <div>
-                                    <h3 className="text-base font-black text-slate-900">월간 휴무 분포</h3>
+                                    <h3 className="text-base font-black text-slate-900">
+                                        {monthlyCompareMode === 'A' ? '월간 집계 + 달력 보기 (A안)' : '월간 근무 집계 리포트 (B안)'}
+                                    </h3>
+                                    <p className="mt-0.5 text-xs text-slate-500">
+                                        {monthlyCompareMode === 'A'
+                                            ? '직원별 월간 출근·휴무·추가지원 집계표와 날짜별 달력을 함께 비교해 보세요.'
+                                            : '달력 없이 KPI 요약 카드와 직원별 월간 누적 집계·엑셀 다운로드에 집중한 리포트 화면입니다.'}
+                                    </p>
+                                </div>
+                                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+                                    <button
+                                        type="button"
+                                        onClick={function () { setMonthlyCompareMode('A'); }}
+                                        className={'rounded-lg px-3 py-1.5 text-xs font-black transition ' + (
+                                            monthlyCompareMode === 'A'
+                                                ? 'bg-[#1b4994] text-white shadow-xs'
+                                                : 'text-slate-600 hover:bg-slate-50'
+                                        )}
+                                    >
+                                        A안: 집계 + 달력
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={function () { setMonthlyCompareMode('B'); }}
+                                        className={'rounded-lg px-3 py-1.5 text-xs font-black transition ' + (
+                                            monthlyCompareMode === 'B'
+                                                ? 'bg-[#1b4994] text-white shadow-xs'
+                                                : 'text-slate-600 hover:bg-slate-50'
+                                        )}
+                                    >
+                                        B안: 집계 리포트 전용
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* 직원별 월간 출근 · 휴무 · 추가지원 집계표 */}
+                            <MonthlySummaryReportView
+                                year={year}
+                                month={month}
+                                employees={isMultiTeamView ? activeTeamEmployees : activeTeamEmployees}
+                                routes={routes}
+                                teams={teams}
+                                monthSchedule={monthSchedule}
+                                mode={monthlyCompareMode}
+                            />
+
+                            {/* A안일 때만 하단에 기존 월간 달력(일요일 시작) 함께 표시 */}
+                            {monthlyCompareMode === 'A' && (
+                            <div className="pt-2">
+                            <div className="mb-3 flex items-center justify-between">
+                                <div>
+                                    <h3 className="text-sm font-black text-slate-900">월간 휴무 분포</h3>
                                     <p className="mt-0.5 text-xs text-slate-500">
                                         날짜별 휴무·백업 인원 분포를 확인하고 날짜를 클릭하면 하단에서 상세 명단을 볼 수 있습니다.
                                     </p>
@@ -3909,6 +3998,8 @@ export default function Calendar({
                                     </div>
                                 )}
                             </div>
+                            </div>
+                            )}
                         </div>
                     )}
                 </section>
@@ -4071,6 +4162,10 @@ export default function Calendar({
                         handleToggleOff(emp, new Date(parts[0], parts[1] - 1, parts[2]));
                     }
                 }}
+            />
+            <RoutePhotoPreviewModal
+                route={previewPhotoRoute}
+                onClose={function () { setPreviewPhotoRoute(null); }}
             />
         </div>
     );

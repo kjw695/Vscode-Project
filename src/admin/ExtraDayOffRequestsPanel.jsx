@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 
-export default function ExtraDayOffRequestsPanel({ teamId, onScheduleUpdated }) {
+export default function ExtraDayOffRequestsPanel({ teamId, scopedTeamIds = null, onScheduleUpdated }) {
     const [requests, setRequests] = useState([]);
     const [isLoading, setIsLoading] = useState(false);
     const [busyId, setBusyId] = useState(null);
@@ -11,54 +11,86 @@ export default function ExtraDayOffRequestsPanel({ teamId, onScheduleUpdated }) 
     const [historyRows, setHistoryRows] = useState([]);
     const [historyLoading, setHistoryLoading] = useState(false);
 
+    // 'all' 또는 'region:...' 범위 선택 시에도 누락 없이 조직 전체(p_team_id: null)로 조회한 뒤 범위 필터링합니다.
+    const isAggregateScope = !teamId || String(teamId) === 'all' || String(teamId).startsWith('region:');
+    const scopedIdKey = Array.isArray(scopedTeamIds) ? scopedTeamIds.map(String).join(',') : '';
+
     const loadRequests = useCallback(async () => {
-        if (!teamId) {
-            setRequests([]);
-            return;
-        }
         setIsLoading(true);
         setErrorMessage('');
         try {
+            const rpcTeamId = isAggregateScope ? null : String(teamId);
             const { data, error } = await supabase.rpc(
                 'list_pending_organization_extra_day_off_requests',
-                { p_team_id: String(teamId) }
+                { p_team_id: rpcTeamId }
             );
             if (error) throw error;
-            setRequests(Array.isArray(data) ? data : []);
+            const rawList = Array.isArray(data) ? data : [];
+            const scopedSet = scopedIdKey ? new Set(scopedIdKey.split(',')) : null;
+            const filtered = (String(teamId).startsWith('region:') && scopedSet)
+                ? rawList.filter((row) => scopedSet.has(String(row.team_id || '')))
+                : rawList;
+            setRequests(filtered);
         } catch (error) {
             console.error('추가휴무 승인 요청 조회 실패:', error);
             setErrorMessage(error.message || '추가휴무 승인 요청을 불러오지 못했습니다.');
         } finally {
             setIsLoading(false);
         }
-    }, [teamId]);
+    }, [teamId, isAggregateScope, scopedIdKey]);
 
     useEffect(() => {
         loadRequests();
-        const timer = window.setInterval(loadRequests, 30000);
-        return () => window.clearInterval(timer);
+        // 15초 주기 안전 폴링 + 탭 포커스 복귀 즉시 갱신
+        const timer = window.setInterval(loadRequests, 15000);
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') loadRequests();
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+
+        // Supabase Realtime 구독으로 앱 요청 발생 시 즉시 반영 (추가 서버 비용 없음)
+        let channel = null;
+        if (typeof supabase?.channel === 'function') {
+            channel = supabase
+                .channel('extra-day-off-panel-live')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'organization_extra_day_off_requests' },
+                    () => { loadRequests(); }
+                )
+                .subscribe();
+        }
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', handleVisibility);
+            if (channel && typeof supabase?.removeChannel === 'function') {
+                supabase.removeChannel(channel);
+            }
+        };
     }, [loadRequests]);
 
     const loadHistory = useCallback(async () => {
-        if (!teamId) {
-            setHistoryRows([]);
-            return;
-        }
         setHistoryLoading(true);
         try {
+            const rpcTeamId = isAggregateScope ? null : String(teamId);
             const { data, error } = await supabase.rpc(
                 'list_my_organization_day_off_request_history',
-                { p_team_id: String(teamId), p_limit: 50 }
+                { p_team_id: rpcTeamId, p_limit: 50 }
             );
             if (error) throw error;
-            setHistoryRows(Array.isArray(data) ? data : []);
+            const rawList = Array.isArray(data) ? data : [];
+            const scopedSet = scopedIdKey ? new Set(scopedIdKey.split(',')) : null;
+            const filtered = (String(teamId).startsWith('region:') && scopedSet)
+                ? rawList.filter((row) => scopedSet.has(String(row.team_id || '')))
+                : rawList;
+            setHistoryRows(filtered);
         } catch (error) {
             console.error('휴무 요청 처리 이력 조회 실패:', error);
             setErrorMessage(error.message || '휴무 요청 처리 이력을 불러오지 못했습니다.');
         } finally {
             setHistoryLoading(false);
         }
-    }, [teamId]);
+    }, [teamId, isAggregateScope, scopedIdKey]);
 
     useEffect(() => {
         if (historyOpen) loadHistory();

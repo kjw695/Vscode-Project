@@ -4,12 +4,14 @@ import {
     AlertTriangle,
     ArrowLeftRight,
     CheckCircle2,
+    Image as ImageIcon,
     Search,
     Truck,
     UserCheck,
     Users,
     X
 } from 'lucide-react';
+import RoutePhotoPreviewModal from './RoutePhotoPreviewModal';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -64,6 +66,7 @@ export default function UncoveredRouteAssignModal({
     const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
     const [routeAssigneeMap, setRouteAssigneeMap] = useState({});
     const [pendingSwap, setPendingSwap] = useState(null);
+    const [previewPhotoRoute, setPreviewPhotoRoute] = useState(null);
 
     // 모달이 열릴 때 기존 dayRecord의 extraRouteAssignments / subs 상태를 초기값으로 복원합니다.
     useEffect(() => {
@@ -716,6 +719,9 @@ export default function UncoveredRouteAssignModal({
                             ) : targetRouteNames.map((routeName) => {
                                 const assignedId = routeAssigneeMap[routeName];
                                 const assignedCand = assignedId ? candidateById.get(assignedId) : null;
+                                const matchedRouteObj = (allTeamRoutes || []).find(
+                                    (rt) => String(rt.name || '').trim().toLowerCase() === String(routeName || '').trim().toLowerCase()
+                                );
                                 return (
                                     <div
                                         key={routeName}
@@ -726,10 +732,20 @@ export default function UncoveredRouteAssignModal({
                                         }`}
                                     >
                                         <div className="min-w-0">
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-1.5">
                                                 <span className="rounded-md bg-slate-900 px-2 py-0.5 text-xs font-black text-white">
                                                     {routeName}
                                                 </span>
+                                                {matchedRouteObj?.photoUrl && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setPreviewPhotoRoute(matchedRouteObj)}
+                                                        className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-black text-[#1b4994] hover:bg-blue-100"
+                                                        title="노선 구역 사진 보기 · 공유"
+                                                    >
+                                                        <ImageIcon size={11} /> 사진
+                                                    </button>
+                                                )}
                                                 {assignedCand ? (
                                                     <span className="text-xs font-black text-emerald-800">
                                                         → {assignedCand.name}
@@ -802,6 +818,11 @@ export default function UncoveredRouteAssignModal({
                     </div>
                 </div>
             </div>
+
+            <RoutePhotoPreviewModal
+                route={previewPhotoRoute}
+                onClose={() => setPreviewPhotoRoute(null)}
+            />
         </div>
     );
 }

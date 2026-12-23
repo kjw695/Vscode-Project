@@ -92,9 +92,31 @@ function AdminDashboard({ onBack }) {
 
     useEffect(() => {
         refreshPendingRequestBadge();
-        const timer = window.setInterval(refreshPendingRequestBadge, 30000);
-        return () => window.clearInterval(timer);
-    }, [refreshPendingRequestBadge]);
+        const timer = window.setInterval(refreshPendingRequestBadge, 15000);
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') refreshPendingRequestBadge();
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+
+        let channel = null;
+        if (scope === 'shared' && organizationId && typeof supabase?.channel === 'function') {
+            channel = supabase
+                .channel(`admin-pending-badge-${organizationId}`)
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'organization_extra_day_off_requests' },
+                    () => { refreshPendingRequestBadge(); }
+                )
+                .subscribe();
+        }
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', handleVisibility);
+            if (channel && typeof supabase?.removeChannel === 'function') {
+                supabase.removeChannel(channel);
+            }
+        };
+    }, [refreshPendingRequestBadge, scope, organizationId]);
 
     // Android 시스템 뒤로가기 시 오버레이 닫기 → 홈 복귀 → 앱 복귀 순서로 동작합니다.
     useEffect(() => {

@@ -22,6 +22,7 @@ import {
     fetchMyOrganizationWeeklySchedules,
     saveMyOrganizationWeeklySchedule
 } from '../services/organizationScheduleService';
+import { createMyOrganizationAdminBackup } from '../services/teamService';
 import {
     applyImportedSchedulePlan,
     readAndAnalyzeScheduleFile,
@@ -368,6 +369,49 @@ export default function ScheduleImportWizardModal({
                 { regions, teams, employees, routes },
                 { includeWeeklySchedule }
             );
+
+            // 0) 대량 반영 직전 안전 백업 자동 저장 (어떤 변동사항이 반영되는지 상세 사유 기록)
+            const changeParts = [];
+            const addedTeams = Math.max(0, (applied.nextTeams?.length || 0) - teams.length);
+            const mergedTeams = Math.max(0, selectedStats.selectedTeams - addedTeams);
+            if (addedTeams > 0 || mergedTeams > 0) {
+                changeParts.push(`팀 +${addedTeams}${mergedTeams > 0 ? `(병합 ${mergedTeams})` : ''}`);
+            }
+            const addedEmps = Math.max(0, (applied.nextEmployees?.length || 0) - employees.length);
+            const updatedEmps = Math.max(0, selectedStats.selectedEmployees - addedEmps);
+            if (addedEmps > 0 || updatedEmps > 0) {
+                changeParts.push(`직원 +${addedEmps}${updatedEmps > 0 ? `(갱신 ${updatedEmps})` : ''}`);
+            }
+            const addedRoutes = Math.max(0, (applied.nextRoutes?.length || 0) - routes.length);
+            if (addedRoutes > 0) {
+                changeParts.push(`노선 +${addedRoutes}`);
+            }
+            const fileNameTag = plan.sourceFileName ? ` [${plan.sourceFileName}]` : '';
+            const backupDescription = `엑셀 일괄 등록 직전 자동 백업 — ${changeParts.join(', ') || '데이터 병합'}${fileNameTag}`;
+
+            try {
+                if (scope === 'shared' && organizationRole === 'owner') {
+                    await createMyOrganizationAdminBackup(backupDescription);
+                } else {
+                    const rawBackups = window.localStorage.getItem('local_admin_audit_backups');
+                    const parsedBackups = rawBackups ? JSON.parse(rawBackups) : [];
+                    const prevList = Array.isArray(parsedBackups) ? parsedBackups : [];
+                    const localEntry = {
+                        id: 'LOCAL_BKP_' + Date.now(),
+                        created_at: new Date().toISOString(),
+                        description: backupDescription,
+                        version: prevList.length + 1,
+                        snapshot: { regions, teams, employees, routes }
+                    };
+                    window.localStorage.setItem(
+                        'local_admin_audit_backups',
+                        JSON.stringify([localEntry, ...prevList].slice(0, 20))
+                    );
+                }
+            } catch (backupError) {
+                // 백업 저장 실패 시에도 등록 자체는 진행하되 콘솔에 기록합니다.
+                console.warn('[ScheduleImportWizardModal] 자동 백업 저장 생략:', backupError);
+            }
 
             // 1) DataContext 상태 반영 (자동으로 로컬/공용 서버에 동기화됨)
             setRegions(applied.nextRegions);

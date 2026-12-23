@@ -14,6 +14,7 @@ import {
     Upload
 } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
+import RoutePhotoPreviewModal from './RoutePhotoPreviewModal';
 
 const getTeamShift = (team) => {
     const shift = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
@@ -567,45 +568,11 @@ export default function RouteManager({ onBack, embedded = false }) {
                 )}
             </main>
 
-            {/* 구역 사진 크게 보기 모달 */}
-            {previewPhotoRoute && (
-                <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-6"
-                    onClick={() => setPreviewPhotoRoute(null)}
-                >
-                    <div
-                        className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-                            <div className="min-w-0">
-                                <h2 className="flex items-center gap-1.5 text-base font-black text-slate-900">
-                                    <Truck size={17} className="shrink-0 text-[#1b4994]" />
-                                    <span className="truncate">{previewPhotoRoute.name} 구역 사진</span>
-                                </h2>
-                                {previewPhotoRoute.description && (
-                                    <p className="mt-0.5 truncate text-xs text-slate-500">{previewPhotoRoute.description}</p>
-                                )}
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setPreviewPhotoRoute(null)}
-                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                                aria-label="사진 닫기"
-                            >
-                                <X size={20} />
-                            </button>
-                        </div>
-                        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-slate-900/95 p-3">
-                            <img
-                                src={previewPhotoRoute.photoUrl}
-                                alt={`${previewPhotoRoute.name} 구역 사진 확대`}
-                                className="max-h-[75dvh] max-w-full rounded-lg object-contain"
-                            />
-                        </div>
-                    </div>
-                </div>
-            )}
+            {/* 구역 사진 크게 보기 + PC 사진 복사 / 모바일 공유 모달 */}
+            <RoutePhotoPreviewModal
+                route={previewPhotoRoute}
+                onClose={() => setPreviewPhotoRoute(null)}
+            />
 
             {/* 검색 가능한 직원 배치 모달 */}
             {assignModalRoute && (

@@ -109,7 +109,34 @@ export default function DayOffRequestsCenter({ onPendingCountChange }) {
 
     useEffect(() => {
         loadAllRequestsData();
-    }, [loadAllRequestsData]);
+        // 15초 주기 안전 폴링 + 탭 포커스 복귀 즉시 갱신
+        const timer = window.setInterval(loadAllRequestsData, 15000);
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') loadAllRequestsData();
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+
+        // Supabase Realtime 구독으로 앱에서 휴무 요청 발생 시 새로고침 없이 즉시 반영
+        let channel = null;
+        if (scope === 'shared' && organizationId && typeof supabase?.channel === 'function') {
+            channel = supabase
+                .channel(`day-off-requests-center-${organizationId}`)
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'organization_extra_day_off_requests' },
+                    () => { loadAllRequestsData(); }
+                )
+                .subscribe();
+        }
+
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', handleVisibility);
+            if (channel && typeof supabase?.removeChannel === 'function') {
+                supabase.removeChannel(channel);
+            }
+        };
+    }, [loadAllRequestsData, scope, organizationId]);
 
     const handleRespond = async (request, response) => {
         const approving = response === 'approved';
