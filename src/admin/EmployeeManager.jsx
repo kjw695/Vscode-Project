@@ -87,9 +87,6 @@ export default function EmployeeManager({ onBack, embedded = false }) {
     const [fixedOffWeekdays, setFixedOffWeekdays] = useState([]);
     const [fixedOffWeekdaysShortWeek, setFixedOffWeekdaysShortWeek] = useState([]);
     const [fixedOffWeekdaysLongWeek, setFixedOffWeekdaysLongWeek] = useState([]);
-    // 선호 휴무 요일 (자동 근무표 생성 시 배정 확률 가중치용)
-    const [hasPreferredOffDays, setHasPreferredOffDays] = useState(false);
-    const [preferredOffWeekdays, setPreferredOffWeekdays] = useState([]);
     const [editType, setEditType] = useState('base');
     const [editTeamId, setEditTeamId] = useState(teams[0]?.id || '');
     const [hasSupportTeams, setHasSupportTeams] = useState(false);
@@ -278,9 +275,6 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         setHasFixedOffDays(Boolean(safeEmployee.hasFixedOffDays || savedFixedOffWeekdays.length > 0 ||
             normalizeWeekdays(savedFixedOffByWeek.shortWeek).length > 0 ||
             normalizeWeekdays(savedFixedOffByWeek.longWeek).length > 0));
-        const savedPreferredOffWeekdays = normalizeWeekdays(safeEmployee.preferredOffWeekdays);
-        setPreferredOffWeekdays(savedPreferredOffWeekdays);
-        setHasPreferredOffDays(savedPreferredOffWeekdays.length > 0);
         const match = String(safeEmployee.pattern).match(/[1-6]/);
         setWorkDays(match ? Number(match[0]) : 5);
         setEditType(getNormalizedEmployeeType(safeEmployee));
@@ -347,8 +341,6 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         setFixedOffWeekdays([]);
         setFixedOffWeekdaysShortWeek([]);
         setFixedOffWeekdaysLongWeek([]);
-        setHasPreferredOffDays(false);
-        setPreferredOffWeekdays([]);
         setEditSupportTeamIds([]);
         setHasSupportTeams(false);
         setIsSupportCampModalOpen(false);
@@ -429,7 +421,6 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                 shortWeek: [...fixedOffWeekdaysShortWeek].sort((a, b) => a - b),
                 longWeek: [...fixedOffWeekdaysLongWeek].sort((a, b) => a - b)
             } : null,
-            preferredOffWeekdays: hasPreferredOffDays ? [...preferredOffWeekdays].sort((a, b) => a - b) : [],
             active: selectedEmployee.active !== false,
             vehicle_number: String(formData.get('vehicle_number') || '').trim(),
             excelRotations: getExcelRotationOptions(teams.find((team) => String(team.id) === String(newTeamId)))
@@ -1187,29 +1178,25 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                 </div>
                                             )}
 
-                                            {/* 휴무 설정 섹션: 고정 휴무 + 선호 휴무 */}
-                                            <div className="mt-4 space-y-3 border-t border-slate-100 pt-3.5 lg:mt-4 lg:rounded-xl lg:border lg:border-slate-200 lg:p-4">
-                                                <p className="text-xs font-black text-slate-500">휴무 설정</p>
+                                            {/* 모바일에서 하나의 카드로 이어지는 고정 휴무 구분선 */}
+                                            <div className="mt-4 border-t border-slate-100 pt-3.5 lg:mt-4 lg:rounded-xl lg:border lg:border-slate-200 lg:p-4">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-sm font-black text-slate-800">고정 휴무가 있어요</span>
+                                                    <button
+                                                        type="button"
+                                                        role="switch"
+                                                        aria-checked={hasFixedOffDays}
+                                                        aria-label="고정 휴무 사용"
+                                                        onClick={() => setHasFixedOffDays((prev) => !prev)}
+                                                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                                                            hasFixedOffDays ? 'bg-indigo-600' : 'bg-slate-300'
+                                                        }`}
+                                                    >
+                                                        <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${hasFixedOffDays ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                                                    </button>
+                                                </div>
 
-                                                {/* 1) 고정 휴무 */}
-                                                <div>
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <span className="text-sm font-black text-slate-800">고정 휴무</span>
-                                                        <button
-                                                            type="button"
-                                                            role="switch"
-                                                            aria-checked={hasFixedOffDays}
-                                                            aria-label="고정 휴무 사용"
-                                                            onClick={() => setHasFixedOffDays((prev) => !prev)}
-                                                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                                                                hasFixedOffDays ? 'bg-indigo-600' : 'bg-slate-300'
-                                                            }`}
-                                                        >
-                                                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${hasFixedOffDays ? 'translate-x-4' : 'translate-x-0.5'}`} />
-                                                        </button>
-                                                    </div>
-
-                                                    {hasFixedOffDays && (
+                                                {hasFixedOffDays && (
                                                     <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
                                                         <p className="text-xs leading-5 text-slate-500">
                                                             {isBiweekly
@@ -1310,69 +1297,6 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                         )}
                                                     </div>
                                                 )}
-                                                </div>
-
-                                                {/* 2) 선호 휴무 (자동 근무표 생성 시 배정 확률 가중치) */}
-                                                <div className="border-t border-slate-100 pt-3">
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <span className="text-sm font-black text-slate-800">선호 휴무</span>
-                                                        <button
-                                                            type="button"
-                                                            role="switch"
-                                                            aria-checked={hasPreferredOffDays}
-                                                            aria-label="선호 휴무 사용"
-                                                            onClick={() => {
-                                                                setHasPreferredOffDays((prev) => {
-                                                                    if (prev) setPreferredOffWeekdays([]);
-                                                                    return !prev;
-                                                                });
-                                                            }}
-                                                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                                                                hasPreferredOffDays ? 'bg-sky-600' : 'bg-slate-300'
-                                                            }`}
-                                                        >
-                                                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${hasPreferredOffDays ? 'translate-x-4' : 'translate-x-0.5'}`} />
-                                                        </button>
-                                                    </div>
-                                                    {hasPreferredOffDays && (
-                                                        <div className="mt-2.5 space-y-2.5 border-t border-slate-100 pt-2.5">
-                                                            <p className="text-xs leading-5 text-slate-500">
-                                                                자동 근무표 생성 시 선택한 요일에 휴무가 배정될 확률을 높여줍니다. (단독 선호 시 우선, 중복 시 균등 확률)
-                                                            </p>
-                                                            <div className="grid grid-cols-7 gap-1.5">
-                                                                {WEEKDAYS.map((day, weekdayIndex) => {
-                                                                    const isSelected = preferredOffWeekdays.includes(weekdayIndex);
-                                                                    return (
-                                                                        <button
-                                                                            key={`pref-${day}`}
-                                                                            type="button"
-                                                                            aria-pressed={isSelected}
-                                                                            onClick={() => {
-                                                                                setPreferredOffWeekdays((prev) => (
-                                                                                    isSelected
-                                                                                        ? prev.filter((v) => v !== weekdayIndex)
-                                                                                        : [...prev, weekdayIndex].sort((a, b) => a - b)
-                                                                                ));
-                                                                            }}
-                                                                            className={'min-w-0 rounded-xl border px-1 py-2 text-sm font-black transition-colors ' + (
-                                                                                isSelected
-                                                                                    ? 'border-sky-600 bg-sky-600 text-white shadow-sm'
-                                                                                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-sky-300'
-                                                                            )}
-                                                                        >
-                                                                            {day}
-                                                                        </button>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                            <p className="text-xs font-bold text-sky-700">
-                                                                {preferredOffWeekdays.length > 0
-                                                                    ? WEEKDAYS.filter((_, dayIndex) => preferredOffWeekdays.includes(dayIndex)).join(' · ') + '요일 선호'
-                                                                    : '선호하는 휴무 요일을 선택해주세요.'}
-                                                            </p>
-                                                        </div>
-                                                    )}
-                                                </div>
                                             </div>
                                         </div>
                                     </div>

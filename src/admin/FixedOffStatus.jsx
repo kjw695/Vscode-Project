@@ -297,17 +297,19 @@ export default function FixedOffStatus({ onBack, embedded = false, mode = 'fixed
                     <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">{modeLabel} 현황</h1>
                     <p className="text-xs text-gray-500">
                         {isPreferredMode
-                            ? '자동 근무표 생성 시 배정 확률을 높여주는 직원별 선호 휴무 요일을 확인하고 직접 설정·해제할 수 있습니다.'
+                            ? '직원이 택배메이트 앱에서 직접 선택한 선호 휴무 요일을 조회합니다. (자동 근무표 생성 시 배정 확률에 반영)'
                             : '요일 카드로 필터링하고, 여기서 바로 직원의 고정 휴무를 설정하거나 해제할 수 있습니다.'}
                     </p>
                 </div>
-                <button
-                    type="button"
-                    onClick={() => openEditModalForEmployee(null)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0d2a5c]"
-                >
-                    <Plus size={15} /> {modeLabel} 설정
-                </button>
+                {!isPreferredMode && (
+                    <button
+                        type="button"
+                        onClick={() => openEditModalForEmployee(null)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0d2a5c]"
+                    >
+                        <Plus size={15} /> 고정 휴무 설정
+                    </button>
+                )}
             </header>
 
             <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-5xl p-3 pb-14 sm:gap-5 sm:p-4 sm:pb-14'}`}>
@@ -448,7 +450,11 @@ export default function FixedOffStatus({ onBack, embedded = false, mode = 'fixed
                         <p className="mt-3 text-sm font-bold text-slate-700">
                             {selectedWeekday === null ? `표시할 ${modeLabel} 직원이 없습니다.` : `${WEEKDAYS[selectedWeekday]}요일에 ${modeLabel}가 설정된 직원이 없습니다.`}
                         </p>
-                        <p className="mt-1 text-xs text-slate-500">우측 상단의 [{modeLabel} 설정] 버튼으로 바로 등록할 수 있습니다.</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                            {isPreferredMode
+                                ? '직원이 택배메이트 앱에서 선호 휴무 요일을 선택하면 여기에 자동으로 표시됩니다.'
+                                : '우측 상단의 [고정 휴무 설정] 버튼으로 바로 등록할 수 있습니다.'}
+                        </p>
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -465,24 +471,30 @@ export default function FixedOffStatus({ onBack, embedded = false, mode = 'fixed
                                             <p className="mt-1 truncate text-xs text-slate-500">{getTeamName(employee, teams)} · {getRoutes(employee, routes)}</p>
                                             <p className="mt-1 text-[11px] font-bold text-[#1b4994]">{getPattern(employee)}</p>
                                         </div>
-                                        <div className="flex shrink-0 items-center gap-1">
-                                            <button
-                                                type="button"
-                                                onClick={() => openEditModalForEmployee(employee)}
-                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-[#1b4994] hover:text-[#1b4994]"
-                                                title="고정 휴무 수정"
-                                            >
-                                                <Pencil size={12} /> 편집
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleClearFixedOff(employee)}
-                                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
-                                                title="고정 휴무 해제"
-                                            >
-                                                <Trash2 size={12} /> 해제
-                                            </button>
-                                        </div>
+                                        {isPreferredMode ? (
+                                            <span className="shrink-0 rounded-lg bg-sky-50 px-2 py-1 text-[11px] font-bold text-sky-700">
+                                                직원 선호
+                                            </span>
+                                        ) : (
+                                            <div className="flex shrink-0 items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openEditModalForEmployee(employee)}
+                                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-[#1b4994] hover:text-[#1b4994]"
+                                                    title="고정 휴무 수정"
+                                                >
+                                                    <Pencil size={12} /> 편집
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleClearFixedOff(employee)}
+                                                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                                                    title="고정 휴무 해제"
+                                                >
+                                                    <Trash2 size={12} /> 해제
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                     {isBiweekly ? (
                                         <div className="mt-3 grid grid-cols-2 gap-2">
