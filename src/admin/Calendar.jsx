@@ -185,10 +185,21 @@ function getExpectedWorkDaysForWeek(employee, weekSundayDate) {
     };
 }
 
-function getEmployeeRoute(employee, routes) {
+function getEmployeeRoute(employee, routes, snapshotDetails) {
     if (!employee) return '미지정';
     if (employee._isSupportMember) return '겸직 지원';
     if (getEmployeeType(employee) === 'standby') return '비상 대기';
+    // 생성·저장된 근무표에 당시 담당 노선 스냅샷(employeeDetails)이 있으면 그 값을 우선 유지합니다.
+    if (
+        getEmployeeType(employee) === 'base' &&
+        snapshotDetails &&
+        typeof snapshotDetails === 'object' &&
+        Object.prototype.hasOwnProperty.call(snapshotDetails, String(employee.id)) &&
+        typeof snapshotDetails[String(employee.id)]?.route === 'string'
+    ) {
+        const snapRoute = String(snapshotDetails[String(employee.id)].route || '').trim();
+        return snapRoute || '미지정';
+    }
     const teamScopedRoutes = (routes || []).filter(function (route) {
         // 타 캠프(겸직) 노선이 현재 팀 근무표에 섞여 나오지 않도록 소속 팀 기준으로 필터링합니다.
         if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
@@ -208,8 +219,21 @@ function getEmployeeRoute(employee, routes) {
     return employee.route || employee.routeName || employee.route_name || '미지정';
 }
 
-function getEmployeeRouteList(employee, routes) {
+function getEmployeeRouteList(employee, routes, snapshotDetails) {
     if (!employee || employee._isSupportMember || getEmployeeType(employee) === 'standby') return [];
+    if (
+        getEmployeeType(employee) === 'base' &&
+        snapshotDetails &&
+        typeof snapshotDetails === 'object' &&
+        Object.prototype.hasOwnProperty.call(snapshotDetails, String(employee.id)) &&
+        typeof snapshotDetails[String(employee.id)]?.route === 'string'
+    ) {
+        const ignoreLabels = new Set(['미지정', '미배정', '백업', '겸직 지원', '비상 대기']);
+        return String(snapshotDetails[String(employee.id)].route || '')
+            .split(',')
+            .map(function (item) { return item.trim(); })
+            .filter(function (item) { return Boolean(item) && !ignoreLabels.has(item); });
+    }
     const teamScopedRoutes = (routes || []).filter(function (route) {
         if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
             return String(route.team_id) === String(employee.team_id);
@@ -456,6 +480,7 @@ export default function Calendar({
     const [generatedSchedule, setGeneratedSchedule] = useState({});
     const [warnings, setWarnings] = useState([]);
     const [savedRecord, setSavedRecord] = useState(null);
+    const [scheduleEmployeeDetails, setScheduleEmployeeDetails] = useState(null);
     const [remoteWeekRows, setRemoteWeekRows] = useState([]);
     const [remoteMonthRows, setRemoteMonthRows] = useState([]);
     const [localRefreshTick, setLocalRefreshTick] = useState(0);
@@ -555,6 +580,7 @@ export default function Calendar({
         const applyRecord = function (record, status) {
             if (!isActive) return;
             setSavedRecord(record || null);
+            setScheduleEmployeeDetails(record?.employeeDetails || null);
             setGeneratedSchedule(record?.schedule || {});
             setWarnings(record?.warnings || []);
             setScheduleStatus(status);
@@ -1015,7 +1041,7 @@ export default function Calendar({
                 if (coveredBySub) return;
 
                 const extras = getExtraAssignmentsForTarget(dayRecord, emp);
-                const empRoutes = getEmployeeRouteList(emp, teamRoutes);
+                const empRoutes = getEmployeeRouteList(emp, teamRoutes, scheduleEmployeeDetails);
                 empRoutes.forEach(function (rtName) {
                     const isRtCovered = extras.some(function (item) {
                         return String(item.routeName || '').trim() === rtName && Boolean(item.assigneeId);
@@ -1075,7 +1101,7 @@ export default function Calendar({
                     extraItems.every(function (item) { return Boolean(item.assigneeWasOff); });
 
                 if (isBase && !isOffDaySupportOnly) {
-                    getEmployeeRouteList(emp, teamRoutes).forEach(function (rtName) {
+                    getEmployeeRouteList(emp, teamRoutes, scheduleEmployeeDetails).forEach(function (rtName) {
                         pushRouteDriver(rtName, emp, '고정');
                     });
                 }
@@ -1115,7 +1141,7 @@ export default function Calendar({
         });
 
         return { uncoveredEntries, duplicateEntries };
-    }, [activeTeamEmployees, generatedSchedule, isScheduleGenerated, month, teamRoutes, weekDates, year]);
+    }, [activeTeamEmployees, generatedSchedule, isScheduleGenerated, month, scheduleEmployeeDetails, teamRoutes, weekDates, year]);
 
     const filteredEmployees = useMemo(function () {
         const normalisedSearch = search.trim().toLowerCase();
@@ -1153,8 +1179,8 @@ export default function Calendar({
             const rankB = getGroupRank(b);
             if (rankA !== rankB) return rankA - rankB;
             if (rankA === 0) {
-                const routeA = getEmployeeRouteList(a, routes)[0] || '';
-                const routeB = getEmployeeRouteList(b, routes)[0] || '';
+                const routeA = getEmployeeRouteList(a, routes, scheduleEmployeeDetails)[0] || '';
+                const routeB = getEmployeeRouteList(b, routes, scheduleEmployeeDetails)[0] || '';
                 if (routeA && !routeB) return -1;
                 if (!routeA && routeB) return 1;
                 if (routeA && routeB) {
@@ -1164,7 +1190,7 @@ export default function Calendar({
             }
             return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
         });
-    }, [activeTeamEmployees, search, routes, employeeTypeFilter, isScheduleGenerated, weekDates, generatedSchedule, year, month]);
+    }, [activeTeamEmployees, search, routes, scheduleEmployeeDetails, employeeTypeFilter, isScheduleGenerated, weekDates, generatedSchedule, year, month]);
 
     // 전체 / 지역 통합 조회 모드에서 범위 내 모든 팀의 주간 근무표와 미배정·중복 현황을 집계합니다.
     const multiTeamSections = useMemo(function () {
@@ -1293,8 +1319,8 @@ export default function Calendar({
                 const rB = rank(b);
                 if (rA !== rB) return rA - rB;
                 if (rA === 0) {
-                    const rtA = getEmployeeRouteList(a, routes)[0] || '';
-                    const rtB = getEmployeeRouteList(b, routes)[0] || '';
+                    const rtA = getEmployeeRouteList(a, routes, bundle.employeeDetails)[0] || '';
+                    const rtB = getEmployeeRouteList(b, routes, bundle.employeeDetails)[0] || '';
                     if (rtA && !rtB) return -1;
                     if (!rtA && rtB) return 1;
                     if (rtA && rtB) {
@@ -1325,7 +1351,7 @@ export default function Calendar({
                         });
                         if (coveredBySub) return;
                         const extras = getExtraAssignmentsForTarget(dayRec, emp);
-                        getEmployeeRouteList(emp, teamRoutesForTeam).forEach(function (rtName) {
+                        getEmployeeRouteList(emp, teamRoutesForTeam, bundle.employeeDetails).forEach(function (rtName) {
                             const isRtCovered = extras.some(function (item) {
                                 return String(item.routeName || '').trim() === rtName && Boolean(item.assigneeId);
                             });
@@ -1377,7 +1403,7 @@ export default function Calendar({
                         const extraItems = getExtraAssignmentsForAssignee(dayRec, emp);
                         const isOffOnly = extraItems.length > 0 && extraItems.every(function (i) { return Boolean(i.assigneeWasOff); });
                         if (isBase && !isOffOnly) {
-                            getEmployeeRouteList(emp, teamRoutesForTeam).forEach(function (rt) { pushDriver(rt, emp, '고정'); });
+                            getEmployeeRouteList(emp, teamRoutesForTeam, bundle.employeeDetails).forEach(function (rt) { pushDriver(rt, emp, '고정'); });
                         }
                         (Array.isArray(dayRec.subs) ? dayRec.subs : [])
                             .filter(function (s) { return String(s.subId) === String(emp.id); })
@@ -1415,6 +1441,7 @@ export default function Calendar({
                 team: teamObj,
                 teamDisplayName: teamDisplayName,
                 schedule: teamSchedule,
+                employeeDetails: bundle.employeeDetails || null,
                 hasSchedule: hasSchedule,
                 status: bundle.status,
                 teamRoutes: teamRoutesForTeam,
@@ -1530,6 +1557,7 @@ export default function Calendar({
 
             if (initialRecord && initialRecord.schedule) {
                 setSavedRecord(initialRecord);
+                setScheduleEmployeeDetails(initialRecord.employeeDetails || null);
                 setGeneratedSchedule(initialRecord.schedule);
                 setWarnings(initialRecord.warnings || []);
                 setScheduleStatus(initialRecord.status === 'confirmed' ? 'confirmed' : 'saved');
@@ -1551,6 +1579,7 @@ export default function Calendar({
         setGeneratedSchedule({});
         setWarnings([]);
         setSavedRecord(null);
+        setScheduleEmployeeDetails(null);
         setWarningsAcknowledged(false);
         setScheduleStatus('ready');
     };
@@ -1920,6 +1949,8 @@ export default function Calendar({
             }
 
             setGeneratedSchedule(cleanedSchedule);
+            // 자동 생성 시점의 최신 노선 배치를 이 주간 근무표의 스냅샷(employeeDetails)으로 고정합니다.
+            setScheduleEmployeeDetails(buildEmployeeDetails(true));
             setWarnings(result.warnings || []);
             setWarningsAcknowledged(false);
             setScheduleStatus('generated');
@@ -2009,7 +2040,8 @@ export default function Calendar({
             : '근무표 초안을 이 기기의 브라우저 저장소에 저장했습니다.');
     };
 
-    const buildEmployeeDetails = function () {
+    const buildEmployeeDetails = function (forceLiveRoutes) {
+        const snapshotSource = forceLiveRoutes ? null : scheduleEmployeeDetails;
         const details = {};
         activeTeamEmployees.forEach(function (employee) {
             const isBackup = getEmployeeType(employee) === 'sub';
@@ -2034,7 +2066,7 @@ export default function Calendar({
                         ? activeTeamEmployees
                             .filter(function (baseEmployee) {
                                 if (getEmployeeType(baseEmployee) !== 'base') return false;
-                                const routeName = getEmployeeRoute(baseEmployee, routes).toLowerCase();
+                                const routeName = getEmployeeRoute(baseEmployee, routes, snapshotSource).toLowerCase();
                                 const baseName = String(baseEmployee.name || '').toLowerCase();
                                 return target.indexOf(baseName) >= 0 ||
                                     (routeName && routeName !== '미지정' && target.indexOf(routeName) >= 0);
@@ -2046,7 +2078,7 @@ export default function Calendar({
             details[String(employee.id)] = {
                 name: employee.name || '이름 미등록',
                 type: getEmployeeType(employee),
-                route: getEmployeeRoute(employee, routes),
+                route: getEmployeeRoute(employee, routes, snapshotSource),
                 target: employee.target || '',
                 shift: getShiftLabel(getTeamShift(selectedTeamRecord)),
                 teamId: String(selectedTeam),
@@ -2249,7 +2281,7 @@ export default function Calendar({
 
         const teamEmployeesWithRoutes = activeTeamEmployees.map(function (empItem) {
             return Object.assign({}, empItem, {
-                route: getEmployeeRoute(empItem, teamRoutes)
+                route: getEmployeeRoute(empItem, teamRoutes, scheduleEmployeeDetails)
             });
         });
 
@@ -2439,6 +2471,7 @@ export default function Calendar({
                     teamDisplayName: getTeamDisplayName(selectedTeamRecord),
                     visibleEmployees: filteredEmployees,
                     schedule: generatedSchedule,
+                    employeeDetails: scheduleEmployeeDetails,
                     teamRoutes: teamRoutes,
                     externalLabelMap: externalBusyInfo.teamLabelByEmployeeDate
                 }]
@@ -2459,6 +2492,7 @@ export default function Calendar({
                         kind: 'employee',
                         employee: emp,
                         schedule: sec.schedule,
+                        employeeDetails: sec.employeeDetails || null,
                         secRoutes: sec.teamRoutes || routes.filter(function (r) { return String(r.team_id) === String(sec.team?.id); }),
                         externalLabelMap: sec.externalLabelMap || {}
                     });
@@ -2555,7 +2589,7 @@ export default function Calendar({
                 ctx.fillStyle = '#172033'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
                 ctx.fillText(String(employee.name || ''), tableX + nameWidth / 2, y + 32);
                 ctx.fillStyle = '#64748b'; ctx.font = '12px sans-serif';
-                const routeLabel = getEmployeeRoute(employee, routes);
+                const routeLabel = getEmployeeRoute(employee, routes, item.employeeDetails);
                 ctx.fillText(routeLabel.length > 16 ? routeLabel.slice(0, 15) + '…' : routeLabel, tableX + nameWidth + routeWidth / 2, y + 32);
                 weekDates.forEach(function (date, index) {
                     const x = tableX + nameWidth + routeWidth + index * dayWidth;
@@ -2715,7 +2749,8 @@ export default function Calendar({
                         routes: Array.isArray(sec.teamRoutes)
                             ? sec.teamRoutes
                             : routes.filter(function (rt) { return String(rt.team_id) === String(sec.team.id); }),
-                        schedule: sec.schedule
+                        schedule: sec.schedule,
+                        employeeDetails: sec.employeeDetails || null
                     };
                 })
             : (isScheduleGenerated && selectedTeamRecord
@@ -2723,7 +2758,8 @@ export default function Calendar({
                     team: selectedTeamRecord,
                     employees: activeTeamEmployees,
                     routes: teamRoutes,
-                    schedule: generatedSchedule
+                    schedule: generatedSchedule,
+                    employeeDetails: scheduleEmployeeDetails
                 }]
                 : []);
 
@@ -2783,6 +2819,7 @@ export default function Calendar({
                 const targetRows = buildWeeklyScheduleExportRows({
                     employees: exportEmployees,
                     routes: target.routes,
+                    employeeDetails: target.employeeDetails || null,
                     schedule: target.schedule,
                     weekDates,
                     team: target.team,
@@ -2868,7 +2905,7 @@ export default function Calendar({
             return <span className="text-xs text-slate-300">—</span>;
         }
 
-        const routeLabel = getEmployeeRoute(employee, routes);
+        const routeLabel = getEmployeeRoute(employee, routes, scheduleEmployeeDetails);
         const isDetailed = cellDisplayMode === 'detailed';
 
         if (info.status === 'pending') {
@@ -3089,7 +3126,7 @@ export default function Calendar({
     const renderReadOnlyTeamCell = function (employee, date, sec) {
         const info = getCellStatus(employee, date, sec.schedule, year, month);
         const isDetailed = cellDisplayMode === 'detailed';
-        const routeLabel = getEmployeeRoute(employee, routes);
+        const routeLabel = getEmployeeRoute(employee, routes, sec.employeeDetails);
         const onClickCell = function () { handleTeamChange(sec.team.id); };
 
         if (info.status === 'outside') {
@@ -3813,7 +3850,7 @@ export default function Calendar({
                                                             const isStandbyType = employee.type === 'standby';
                                                             const isSupportVisitor = Boolean(employee._isSupportMember);
                                                             const isBackupType = !isStandbyType && (isSupportVisitor || getEmployeeType(employee) === 'sub');
-                                                            const routeText = getEmployeeRoute(employee, routes);
+                                                            const routeText = getEmployeeRoute(employee, routes, sec.employeeDetails);
                                                             const weekTarget = getExpectedWorkDaysForWeek(employee, weekDates[0]);
                                                             const weeklyDays = sec.hasSchedule
                                                                 ? weekDates.reduce(function (cnt, dt) {
@@ -3928,7 +3965,7 @@ export default function Calendar({
                                             const isStandbyType = employee.type === 'standby';
                                             const isSupportVisitor = Boolean(employee._isSupportMember);
                                             const isBackupType = !isStandbyType && (isSupportVisitor || getEmployeeType(employee) === 'sub');
-                                            const routeText = getEmployeeRoute(employee, routes);
+                                            const routeText = getEmployeeRoute(employee, routes, scheduleEmployeeDetails);
                                             const weekTarget = getExpectedWorkDaysForWeek(employee, weekDates[0]);
                                             const weeklyDays = getEmployeeWeeklyWorkDays(employee);
                                             const ratioBadgeStyle = weeklyDays === null
@@ -4354,7 +4391,7 @@ export default function Calendar({
                 isOpen={Boolean(routeAssignTarget)}
                 dateKey={routeAssignTarget ? routeAssignTarget.dateKey : ''}
                 targetBaseEmployee={routeAssignTarget ? routeAssignTarget.employee : null}
-                targetRouteNames={routeAssignTarget ? getEmployeeRouteList(routeAssignTarget.employee, teamRoutes) : []}
+                targetRouteNames={routeAssignTarget ? getEmployeeRouteList(routeAssignTarget.employee, teamRoutes, scheduleEmployeeDetails) : []}
                 dayRecord={routeAssignTarget ? generatedSchedule[routeAssignTarget.dateKey] : null}
                 weekSchedule={generatedSchedule}
                 weekDates={weekDates}

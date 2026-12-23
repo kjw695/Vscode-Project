@@ -72,7 +72,20 @@ function getEmployeeAssignment(record, employee) {
     }) || null;
 }
 
-function getEmployeeRoutes(employee, routes) {
+function getEmployeeRoutes(employee, routes, employeeDetails) {
+    if (
+        employeeDetails &&
+        typeof employeeDetails === 'object' &&
+        Object.prototype.hasOwnProperty.call(employeeDetails, String(employee.id)) &&
+        typeof employeeDetails[String(employee.id)]?.route === 'string'
+    ) {
+        const ignoreLabels = { '미지정': true, '미배정': true, '백업': true, '겸직 지원': true, '비상 대기': true };
+        const snapList = String(employeeDetails[String(employee.id)].route || '')
+            .split(',')
+            .map(function (item) { return item.trim(); })
+            .filter(function (item) { return Boolean(item) && !ignoreLabels[item]; });
+        return normalizeCommaList(snapList);
+    }
     const teamScopedRoutes = (Array.isArray(routes) ? routes : []).filter(function (route) {
         if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
             return String(route.team_id) === String(employee.team_id);
@@ -115,6 +128,7 @@ export function buildWeeklyScheduleExportRows(options) {
     const opts = options || {};
     const employees = Array.isArray(opts.employees) ? opts.employees : [];
     const routes = Array.isArray(opts.routes) ? opts.routes : [];
+    const employeeDetails = opts.employeeDetails && typeof opts.employeeDetails === 'object' ? opts.employeeDetails : null;
     const schedule = opts.schedule || {};
     const weekDates = Array.isArray(opts.weekDates) ? opts.weekDates : [];
     const team = opts.team || {};
@@ -188,7 +202,7 @@ export function buildWeeklyScheduleExportRows(options) {
                     ? []
                     : (isBackup
                         ? String(assignment?.routeName || '').split(',')
-                        : getEmployeeRoutes(employee, routes).split(','));
+                        : getEmployeeRoutes(employee, routes, employeeDetails).split(','));
                 routeValue = normalizeCommaList(baseRouteTokens.concat(extraRoutes));
                 if (!rotation) {
                     errors.push((employee.name || loginId) + ': ' + allowedRotations.join(', ') + ' 중 회전을 설정해주세요.');
