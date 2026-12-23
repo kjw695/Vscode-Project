@@ -1482,6 +1482,53 @@ export default function Calendar({
     const handleTeamChange = function (teamId) {
         const nextTeam = teams.find(function (team) { return String(team.id) === String(teamId); });
         if (nextTeam) setSelectedShift(getTeamShift(nextTeam));
+
+        // 팀 전환 직후 서버 재조회 완료 전까지 빈 화면('미생성')으로 번쩍이지 않도록
+        // 이미 불러온 주간 서버 데이터(remoteWeekRows)와 로컬 캐시를 동기적으로 먼저 채웁니다.
+        const nextIdStr = String(teamId || '');
+        if (nextIdStr && nextIdStr !== 'all' && !nextIdStr.startsWith('region::')) {
+            let localCandidate = null;
+            try {
+                const raw = localStorage.getItem('my_schedule_' + nextIdStr + '_' + weekStartKey);
+                if (raw) localCandidate = JSON.parse(raw);
+            } catch (error) {
+                localCandidate = null;
+            }
+            const remote = (remoteWeekRows || []).find(function (item) {
+                return String(item.team_id) === nextIdStr && String(item.week_start) === weekStartKey;
+            });
+            const sharedCandidate = remote ? {
+                teamId: remote.team_id,
+                teamLabel: remote.team_label,
+                year: Number(String(remote.week_start).slice(0, 4)),
+                month: Number(String(remote.week_start).slice(5, 7)),
+                weekStart: remote.week_start,
+                weekEnd: remote.week_end,
+                status: remote.status,
+                version: remote.version,
+                updatedAt: remote.updated_at,
+                confirmedAt: remote.confirmed_at,
+                schedule: remote.schedule || {},
+                employeeDetails: remote.employee_details || {},
+                warnings: remote.warnings || [],
+                sharedScheduleId: remote.id
+            } : null;
+
+            const localTime = localCandidate?.updatedAt ? Date.parse(localCandidate.updatedAt) : 0;
+            const remoteTime = sharedCandidate?.updatedAt ? Date.parse(sharedCandidate.updatedAt) : 0;
+            const initialRecord = sharedCandidate && (!localCandidate || !Number.isFinite(localTime) || remoteTime >= localTime)
+                ? sharedCandidate
+                : localCandidate;
+
+            if (initialRecord && initialRecord.schedule) {
+                setSavedRecord(initialRecord);
+                setGeneratedSchedule(initialRecord.schedule);
+                setWarnings(initialRecord.warnings || []);
+                setScheduleStatus(initialRecord.status === 'confirmed' ? 'confirmed' : 'saved');
+                setWarningsAcknowledged(false);
+            }
+        }
+
         setSelectedTeam(teamId);
         setSearch('');
         setEmployeeTypeFilter('all');
