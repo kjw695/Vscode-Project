@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Search, CalendarDays, Users, X, Plus, Pencil, Trash2, Check } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Search, CalendarDays, Users, X, Plus, Pencil, Trash2, Check, SlidersHorizontal } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
 import { showToast } from '../utils/toast';
 
@@ -63,15 +63,59 @@ function hasFixedOffOnDay(employee, dayIndex) {
     return getFixedDays(employee, 'common').includes(dayIndex);
 }
 
+const BACKUP_BOOST_STORAGE_KEY = 'admin_preferred_off_backup_boost_percent';
+const BACKUP_BOOST_PRESETS = [0, 10, 20, 30, 50, 100];
+
 export default function FixedOffStatus({ onBack, embedded = false, mode = 'fixed' }) {
     const isPreferredMode = mode === 'preferred';
     const modeLabel = isPreferredMode ? '선호 휴무' : '고정 휴무';
-    const { employees = [], setEmployees, teams = [], routes = [], regions: savedRegions = [] } = useAdminData();
+    const { employees = [], setEmployees, teams = [], setTeams, routes = [], regions: savedRegions = [] } = useAdminData();
     const [search, setSearch] = useState('');
     const [regionFilter, setRegionFilter] = useState('all');
     const [shiftFilter, setShiftFilter] = useState('all');
     const [teamFilter, setTeamFilter] = useState('all');
     const [selectedWeekday, setSelectedWeekday] = useState(null);
+
+    // 선호 휴무 백업 우대 확률(%) 설정 상태 (공용 팀 데이터 + 로컬 스토리지 동기화)
+    const savedBackupBoost = useMemo(() => {
+        const fromTeam = teams.find((t) => Number.isFinite(Number(t?.preferredOffBackupBoostPercent)));
+        if (fromTeam) {
+            return Math.max(0, Math.min(100, Math.round(Number(fromTeam.preferredOffBackupBoostPercent))));
+        }
+        try {
+            const raw = window.localStorage.getItem(BACKUP_BOOST_STORAGE_KEY);
+            const parsed = Number(raw);
+            if (Number.isFinite(parsed)) return Math.max(0, Math.min(100, Math.round(parsed)));
+        } catch (err) {
+            // 로컬 스토리지 접근 불가 시 기본값 사용
+        }
+        return 0;
+    }, [teams]);
+    const [isBackupBoostModalOpen, setIsBackupBoostModalOpen] = useState(false);
+    const [draftBackupBoost, setDraftBackupBoost] = useState(savedBackupBoost);
+
+    useEffect(() => {
+        setDraftBackupBoost(savedBackupBoost);
+    }, [savedBackupBoost]);
+
+    const handleSaveBackupBoost = () => {
+        const clamped = Math.max(0, Math.min(100, Math.round(Number(draftBackupBoost) || 0)));
+        try {
+            window.localStorage.setItem(BACKUP_BOOST_STORAGE_KEY, String(clamped));
+        } catch (err) {
+            // 무시
+        }
+        if (typeof setTeams === 'function' && teams.length > 0) {
+            setTeams((prev) => prev.map((team) => ({
+                ...team,
+                preferredOffBackupBoostPercent: clamped
+            })));
+        }
+        showToast(clamped === 0
+            ? '백업 선호 휴무 확률을 기본(동등)으로 설정했습니다.'
+            : `백업 선호 휴무 우대 확률을 +${clamped}%로 저장했습니다.`);
+        setIsBackupBoostModalOpen(false);
+    };
 
     const regionOptions = useMemo(() => {
         const list = [
@@ -301,7 +345,16 @@ export default function FixedOffStatus({ onBack, embedded = false, mode = 'fixed
                             : '요일 카드로 필터링하고, 여기서 바로 직원의 고정 휴무를 설정하거나 해제할 수 있습니다.'}
                     </p>
                 </div>
-                {!isPreferredMode && (
+                {isPreferredMode ? (
+                    <button
+                        type="button"
+                        onClick={() => { setDraftBackupBoost(savedBackupBoost); setIsBackupBoostModalOpen(true); }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-black text-amber-800 shadow-xs hover:bg-amber-100"
+                    >
+                        <SlidersHorizontal size={14} />
+                        <span>백업 확률 {savedBackupBoost > 0 ? `+${savedBackupBoost}%` : '기본(0%)'}</span>
+                    </button>
+                ) : (
                     <button
                         type="button"
                         onClick={() => openEditModalForEmployee(null)}
@@ -518,6 +571,114 @@ export default function FixedOffStatus({ onBack, embedded = false, mode = 'fixed
                     </div>
                 )}
             </main>
+
+            {/* 백업 선호 휴무 확률(%) 설정 모달 */}
+            {isBackupBoostModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+                    <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
+                            <div className="flex items-center gap-2">
+                                <SlidersHorizontal size={17} className="text-amber-600" />
+                                <h2 className="text-base font-black text-slate-900">백업 선호 휴무 확률 설정</h2>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsBackupBoostModalOpen(false)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                aria-label="백업 확률 설정 닫기"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+
+                        <div className="space-y-4 p-4 sm:p-5">
+                            <p className="text-xs leading-5 text-slate-600">
+                                같은 요일에 고정 기사와 백업 기사가 동시에 선호 휴무를 선택한 경우, <strong>백업 기사가 휴무로 배정될 확률을 얼마나 더 높일지</strong> 설정합니다.
+                            </p>
+
+                            {/* 빠른 선택 프리셋 */}
+                            <div className="grid grid-cols-3 gap-2">
+                                {BACKUP_BOOST_PRESETS.map((pct) => {
+                                    const active = draftBackupBoost === pct;
+                                    return (
+                                        <button
+                                            key={pct}
+                                            type="button"
+                                            onClick={() => setDraftBackupBoost(pct)}
+                                            className={`rounded-xl border px-3 py-2.5 text-xs font-black transition ${
+                                                active
+                                                    ? 'border-amber-500 bg-amber-50 text-amber-800 ring-1 ring-amber-400'
+                                                    : 'border-slate-200 bg-white text-slate-700 hover:border-amber-300'
+                                            }`}
+                                        >
+                                            {pct === 0 ? '0% (동등)' : pct === 100 ? '100% (최우선)' : `+${pct}%`}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* 미세 조절 슬라이더 (0~100%, 5% 단위) */}
+                            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-xs font-bold text-slate-600">백업 우대 확률</span>
+                                    <span className="text-base font-black tabular-nums text-amber-700">
+                                        {draftBackupBoost === 0 ? '0% (동등)' : draftBackupBoost === 100 ? '100% (최우선)' : `+${draftBackupBoost}%`}
+                                    </span>
+                                </div>
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={100}
+                                    step={5}
+                                    value={draftBackupBoost}
+                                    onChange={(e) => setDraftBackupBoost(Number(e.target.value))}
+                                    aria-label="백업 선호 휴무 우대 확률 슬라이더"
+                                    className="mt-2.5 w-full accent-amber-600"
+                                />
+                                <div className="mt-1 flex justify-between text-[10px] font-bold text-slate-400">
+                                    <span>0%</span>
+                                    <span>25%</span>
+                                    <span>50%</span>
+                                    <span>75%</span>
+                                    <span>100%</span>
+                                </div>
+                            </div>
+
+                            {/* 실시간 적용 예시 */}
+                            <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs leading-5 text-slate-700">
+                                <p className="font-black text-[#0d2a5c]">적용 예시 (고정 1명 vs 백업 1명 경합 시)</p>
+                                {draftBackupBoost === 100 ? (
+                                    <p className="mt-1">
+                                        → <strong className="text-amber-700">백업 100% 최우선</strong> 배정 (백업 기사가 먼저 해당 요일 휴무를 배정받습니다)
+                                    </p>
+                                ) : (
+                                    <p className="mt-1">
+                                        → <strong className="text-amber-700">백업 {Math.min(100, 50 + Math.round(draftBackupBoost / 2))}%</strong> :{' '}
+                                        <strong className="text-[#1b4994]">고정 {Math.max(0, 50 - Math.round(draftBackupBoost / 2))}%</strong> 확률로 배정
+                                    </p>
+                                )}
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsBackupBoostModalOpen(false)}
+                                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                                >
+                                    취소
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleSaveBackupBoost}
+                                    className="inline-flex items-center gap-1 rounded-xl bg-[#1b4994] px-4 py-2 text-xs font-black text-white hover:bg-[#0d2a5c]"
+                                >
+                                    <Check size={14} /> 저장
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* 고정 휴무 직접 설정 · 수정 모달 */}
             {isEditModalOpen && (
