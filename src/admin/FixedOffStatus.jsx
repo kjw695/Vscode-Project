@@ -1,10 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Search, CalendarDays, Users, Filter, X, Plus, Pencil, Trash2, Check } from 'lucide-react';
+import { ArrowLeft, Search, CalendarDays, Users, X, Plus, Pencil, Trash2, Check } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
-import RegionTeamDropdown from './RegionTeamDropdown';
 import { showToast } from '../utils/toast';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+function getTeamRegionName(employee, teams) {
+    const team = teams.find((item) => String(item.id) === String(employee.team_id));
+    return team ? (team.region || '기본 지역') : '';
+}
 
 function getTeamShiftKey(employee, teams) {
     const team = teams.find((item) => String(item.id) === String(employee.team_id));
@@ -54,11 +58,51 @@ function hasFixedOffOnDay(employee, dayIndex) {
 }
 
 export default function FixedOffStatus({ onBack, embedded = false }) {
-    const { employees = [], setEmployees, teams = [], routes = [] } = useAdminData();
+    const { employees = [], setEmployees, teams = [], routes = [], regions: savedRegions = [] } = useAdminData();
     const [search, setSearch] = useState('');
-    const [teamFilter, setTeamFilter] = useState('all');
+    const [regionFilter, setRegionFilter] = useState('all');
     const [shiftFilter, setShiftFilter] = useState('all');
+    const [teamFilter, setTeamFilter] = useState('all');
     const [selectedWeekday, setSelectedWeekday] = useState(null);
+
+    const regionOptions = useMemo(() => {
+        const list = [
+            ...(Array.isArray(savedRegions) ? savedRegions : []),
+            ...teams.map((t) => t.region || '기본 지역')
+        ].filter(Boolean);
+        return [...new Set(list)].sort((a, b) => String(a).localeCompare(String(b), 'ko'));
+    }, [savedRegions, teams]);
+
+    const filteredTeamsForSelect = useMemo(() => teams.filter((team) => {
+        const teamRegion = team.region || '기본 지역';
+        const teamShift = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
+        const shiftKey = teamShift === 'night' || teamShift === '야간' ? 'night' : 'day';
+        if (regionFilter !== 'all' && teamRegion !== regionFilter) return false;
+        if (shiftFilter !== 'all' && shiftKey !== shiftFilter) return false;
+        return true;
+    }), [teams, regionFilter, shiftFilter]);
+
+    const handleRegionFilterChange = (nextRegion) => {
+        setRegionFilter(nextRegion);
+        if (teamFilter !== 'all') {
+            const currentTeam = teams.find((t) => String(t.id) === String(teamFilter));
+            if (!currentTeam || (nextRegion !== 'all' && (currentTeam.region || '기본 지역') !== nextRegion)) {
+                setTeamFilter('all');
+            }
+        }
+    };
+
+    const handleShiftFilterChange = (nextShift) => {
+        setShiftFilter(nextShift);
+        if (teamFilter !== 'all') {
+            const currentTeam = teams.find((t) => String(t.id) === String(teamFilter));
+            const rawShift = String(currentTeam?.shift || currentTeam?.workShift || currentTeam?.work_shift || '').toLowerCase();
+            const currentShiftKey = rawShift === 'night' || rawShift === '야간' ? 'night' : 'day';
+            if (!currentTeam || (nextShift !== 'all' && currentShiftKey !== nextShift)) {
+                setTeamFilter('all');
+            }
+        }
+    };
 
     // 고정 휴무 직접 설정/편집 모달 상태
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -179,25 +223,31 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
         setEditingEmployeeId(null);
     };
 
+    // 지역 · 근무조 · 팀 필터가 적용된 고정 휴무 직원 목록 (요일별 집계에도 반영)
+    const scopedFixedEmployees = useMemo(() => fixedEmployees.filter((employee) => {
+        if (regionFilter !== 'all' && getTeamRegionName(employee, teams) !== regionFilter) return false;
+        if (shiftFilter !== 'all' && getTeamShiftKey(employee, teams) !== shiftFilter) return false;
+        if (teamFilter !== 'all' && String(employee.team_id) !== String(teamFilter)) return false;
+        return true;
+    }), [fixedEmployees, regionFilter, shiftFilter, teamFilter, teams]);
+
     const counts = useMemo(() => WEEKDAYS.map((day, index) => ({
         day,
         index,
-        count: fixedEmployees.filter((employee) => hasFixedOffOnDay(employee, index)).length
-    })), [fixedEmployees]);
+        count: scopedFixedEmployees.filter((employee) => hasFixedOffOnDay(employee, index)).length
+    })), [scopedFixedEmployees]);
 
     const filtered = useMemo(() => {
         const keyword = search.trim().toLowerCase();
-        return fixedEmployees.filter((employee) => {
+        return scopedFixedEmployees.filter((employee) => {
             const teamName = getTeamName(employee, teams);
             const routesText = getRoutes(employee, routes);
             const matchesSearch = !keyword ||
                 [employee.name, teamName, routesText].some((value) => String(value).toLowerCase().includes(keyword));
-            const matchesTeam = teamFilter === 'all' || String(employee.team_id) === String(teamFilter);
-            const matchesShift = shiftFilter === 'all' || getTeamShiftKey(employee, teams) === shiftFilter;
             const matchesWeekday = selectedWeekday === null || hasFixedOffOnDay(employee, selectedWeekday);
-            return matchesSearch && matchesTeam && matchesShift && matchesWeekday;
+            return matchesSearch && matchesWeekday;
         }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko'));
-    }, [fixedEmployees, search, teamFilter, shiftFilter, selectedWeekday, teams, routes]);
+    }, [scopedFixedEmployees, search, selectedWeekday, teams, routes]);
 
     return (
         <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
@@ -221,13 +271,79 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
             </header>
 
             <main className={`flex w-full flex-1 flex-col gap-4 ${embedded ? 'mt-4 pb-10' : 'mx-auto max-w-5xl p-3 pb-14 sm:gap-5 sm:p-4 sm:pb-14'}`}>
+                {/* 수요 리포트와 동일한 지역 · 근무조 · 팀 3단 조회 범위 선택 */}
+                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-sm font-black text-slate-900">조회 범위</h2>
+                            <p className="mt-0.5 text-xs text-slate-500">지역 · 근무조 · 팀을 선택하면 해당 범위의 요일별 고정 휴무 현황을 바로 확인할 수 있습니다.</p>
+                        </div>
+                        {(regionFilter !== 'all' || shiftFilter !== 'all' || teamFilter !== 'all') && (
+                            <button
+                                type="button"
+                                onClick={() => { setRegionFilter('all'); setShiftFilter('all'); setTeamFilter('all'); }}
+                                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                            >
+                                전체 보기
+                            </button>
+                        )}
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <label className="block min-w-0">
+                            <span className="mb-1 block text-xs font-bold text-slate-500">지역</span>
+                            <select
+                                value={regionFilter}
+                                onChange={(event) => handleRegionFilterChange(event.target.value)}
+                                className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-[#1b4994]"
+                            >
+                                <option value="all">전체 지역</option>
+                                {regionOptions.map((region) => (
+                                    <option key={region} value={region}>{region}</option>
+                                ))}
+                            </select>
+                        </label>
+                        <label className="block min-w-0">
+                            <span className="mb-1 block text-xs font-bold text-slate-500">근무조</span>
+                            <select
+                                value={shiftFilter}
+                                onChange={(event) => handleShiftFilterChange(event.target.value)}
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-[#1b4994]"
+                            >
+                                <option value="all">전체 근무조</option>
+                                <option value="day">주간</option>
+                                <option value="night">야간</option>
+                            </select>
+                        </label>
+                        <label className="block min-w-0">
+                            <span className="mb-1 block text-xs font-bold text-slate-500">팀</span>
+                            <select
+                                value={teamFilter}
+                                onChange={(event) => setTeamFilter(event.target.value)}
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-[#1b4994]"
+                            >
+                                <option value="all">전체 팀</option>
+                                {filteredTeamsForSelect.map((team) => {
+                                    const shiftRaw = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
+                                    const shiftLabel = shiftRaw === 'night' || shiftRaw === '야간' ? '야간' : '주간';
+                                    const label = regionFilter === 'all'
+                                        ? `${team.region || '기본 지역'} · ${shiftLabel} · ${team.name}`
+                                        : shiftFilter === 'all'
+                                            ? `${shiftLabel} · ${team.name}`
+                                            : team.name;
+                                    return <option key={team.id} value={team.id}>{label}</option>;
+                                })}
+                            </select>
+                        </label>
+                    </div>
+                </section>
+
                 <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <div className="min-w-0">
                             <h2 className="text-sm font-black">요일별 고정 휴무 인원</h2>
                             <p className="mt-0.5 text-xs leading-5 text-slate-500">격주 직원은 두 주 중 해당 요일이 고정 휴무인 경우 한 명으로 집계합니다.</p>
                         </div>
-                        <span className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-700">{fixedEmployees.length}명</span>
+                        <span className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-700">{scopedFixedEmployees.length}명</span>
                     </div>
                     <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">
                         {counts.map(({ day, index, count }) => {
@@ -278,27 +394,6 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                                 <Search size={15} className="shrink-0 text-slate-400" />
                                 <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="직원·팀·노선 검색" className="w-full min-w-0 bg-transparent text-xs font-medium outline-none placeholder:text-slate-400 sm:text-sm" />
                             </label>
-                            <div className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1 sm:w-56">
-                                <Filter size={14} className="shrink-0 text-slate-400" />
-                                <RegionTeamDropdown
-                                    teams={teams}
-                                    value={teamFilter}
-                                    onChange={setTeamFilter}
-                                    allLabel="전체 팀"
-                                    className="min-w-0 flex-1"
-                                    buttonClassName="border-0 bg-transparent px-1 py-1 shadow-none focus:ring-0"
-                                />
-                            </div>
-                            <select
-                                value={shiftFilter}
-                                onChange={(event) => setShiftFilter(event.target.value)}
-                                aria-label="근무조 필터"
-                                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]"
-                            >
-                                <option value="all">전체 근무조</option>
-                                <option value="day">주간</option>
-                                <option value="night">야간</option>
-                            </select>
                         </div>
                     </div>
                 </section>

@@ -40,7 +40,7 @@ export default function DayOffRequestsCenter({ onPendingCountChange }) {
     }, [teams, selectedTeamFilter]);
 
     const loadAllRequestsData = useCallback(async () => {
-        if (scope !== 'shared' || !organizationId || teams.length === 0) {
+        if (scope !== 'shared' || !organizationId) {
             setPendingRequests([]);
             setHistoryRows([]);
             if (onPendingCountChange) onPendingCountChange(0);
@@ -50,46 +50,43 @@ export default function DayOffRequestsCenter({ onPendingCountChange }) {
         setIsLoading(true);
         setErrorMessage('');
         try {
-            const pendingLists = await Promise.all(
-                teams.map(async (team) => {
-                    const { data, error } = await supabase.rpc(
-                        'list_pending_organization_extra_day_off_requests',
-                        { p_team_id: String(team.id) }
-                    );
-                    if (error) throw error;
-                    return (Array.isArray(data) ? data : []).map((row) => ({
-                        ...row,
-                        _teamId: String(team.id),
-                        _teamLabel: row.team_label || getTeamDisplayLabel(team)
-                    }));
-                })
+            // 팀 ID가 변경·삭제된 요청도 누락되지 않도록 조직 전체(p_team_id: null)를 한 번에 조회합니다.
+            const { data: pendingData, error: pendingError } = await supabase.rpc(
+                'list_pending_organization_extra_day_off_requests',
+                { p_team_id: null }
             );
+            if (pendingError) throw pendingError;
 
-            const mergedPending = pendingLists
-                .flat()
+            const mergedPending = (Array.isArray(pendingData) ? pendingData : [])
+                .map((row) => {
+                    const matchedTeam = teams.find((t) => String(t.id) === String(row.team_id));
+                    return {
+                        ...row,
+                        _teamId: String(row.team_id || ''),
+                        _teamLabel: row.team_label || getTeamDisplayLabel(matchedTeam)
+                    };
+                })
                 .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
             setPendingRequests(mergedPending);
             if (onPendingCountChange) onPendingCountChange(mergedPending.length);
 
-            const historyLists = await Promise.all(
-                teams.map(async (team) => {
-                    const { data, error } = await supabase.rpc(
-                        'list_my_organization_day_off_request_history',
-                        { p_team_id: String(team.id), p_limit: 40 }
-                    );
-                    if (error) throw error;
-                    return (Array.isArray(data) ? data : []).map((row) => ({
-                        ...row,
-                        _teamId: String(team.id),
-                        _teamLabel: row.team_label || getTeamDisplayLabel(team)
-                    }));
-                })
+            const { data: historyData, error: historyError } = await supabase.rpc(
+                'list_my_organization_day_off_request_history',
+                { p_team_id: null, p_limit: 80 }
             );
+            if (historyError) throw historyError;
 
             const seenKeys = new Set();
-            const mergedHistory = historyLists
-                .flat()
+            const mergedHistory = (Array.isArray(historyData) ? historyData : [])
+                .map((row) => {
+                    const matchedTeam = teams.find((t) => String(t.id) === String(row.team_id));
+                    return {
+                        ...row,
+                        _teamId: String(row.team_id || ''),
+                        _teamLabel: row.team_label || getTeamDisplayLabel(matchedTeam)
+                    };
+                })
                 .filter((row) => {
                     const key = `${row.request_type}:${row.id}`;
                     if (seenKeys.has(key)) return false;

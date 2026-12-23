@@ -72,28 +72,23 @@ function AdminDashboard({ onBack }) {
         };
     }, [user?.id, organizationId]);
 
-    // 전체 팀의 대기 중인 추가휴무 승인 요청 건수를 주기적으로 집계해 사이드바·상단 배지에 표시합니다.
+    // 전체 팀의 대기 중인 추가휴무 승인 요청 건수를 조직 전체 단위로 집계해 사이드바·상단 배지에 표시합니다.
     const refreshPendingRequestBadge = useCallback(async () => {
-        if (scope !== 'shared' || !organizationId || teams.length === 0) {
+        if (scope !== 'shared' || !organizationId) {
             setPendingRequestsCount(0);
             return;
         }
         try {
-            const counts = await Promise.all(
-                teams.map(async (team) => {
-                    const { data, error } = await supabase.rpc(
-                        'list_pending_organization_extra_day_off_requests',
-                        { p_team_id: String(team.id) }
-                    );
-                    if (error || !Array.isArray(data)) return 0;
-                    return data.length;
-                })
+            const { data, error } = await supabase.rpc(
+                'list_pending_organization_extra_day_off_requests',
+                { p_team_id: null }
             );
-            setPendingRequestsCount(counts.reduce((sum, val) => sum + val, 0));
+            if (error || !Array.isArray(data)) return;
+            setPendingRequestsCount(data.length);
         } catch (error) {
             // 네트워크 일시 오류 시 이전 배지 값을 유지합니다.
         }
-    }, [organizationId, scope, teams]);
+    }, [organizationId, scope]);
 
     useEffect(() => {
         refreshPendingRequestBadge();

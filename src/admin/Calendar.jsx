@@ -41,7 +41,7 @@ import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes } from './
 import { fetchMyOrganizationExcelSettings, fetchMyOrganizationMembersWithUsername } from '../services/organizationExcelSettingsService';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-const MONTH_WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
+const MONTH_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 /**
  * 셀 가로폭에 맞춰 줄바꿈이나 생략(...) 없이 글자 크기를 자동으로 축소해 꽉 채워 표시하는 컴포넌트입니다.
@@ -828,8 +828,8 @@ export default function Calendar({
     });
 
     const calendarDays = useMemo(function () {
-        // 월요일 시작 달력: 앞·뒤 달 날짜도 표시해 주간 근무 기록을 달력에서 이어서 확인합니다.
-        const firstDayOffset = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+        // 일요일 시작 달력: 앞·뒤 달 날짜도 표시해 주간 근무 기록(일~토)을 달력에서 이어서 확인합니다.
+        const firstDayOffset = new Date(year, month - 1, 1).getDay();
         const daysInMonth = new Date(year, month, 0).getDate();
         const totalCells = Math.ceil((firstDayOffset + daysInMonth) / 7) * 7;
         return Array.from({ length: totalCells }, function (_, index) {
@@ -3799,7 +3799,7 @@ export default function Calendar({
                                         <div
                                             key={weekday}
                                             className={'rounded-lg bg-slate-50 py-2 text-xs font-black ' + (
-                                                index === 5 ? 'text-blue-600' : index === 6 ? 'text-rose-600' : 'text-slate-600'
+                                                index === 0 ? 'text-rose-600' : index === 6 ? 'text-blue-600' : 'text-slate-600'
                                             )}
                                         >
                                             {weekday}

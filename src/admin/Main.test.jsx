@@ -188,7 +188,7 @@ describe('택배메이트 관리자 홈페이지(Shiftee 스타일 레이아웃)
         fireEvent.change(fileInput, { target: { files: [mockFile] } });
 
         expect(await screen.findByText('감지된 사업자등록번호')).toBeInTheDocument();
-        expect(screen.getByDisplayValue('천안1 주간팀')).toBeInTheDocument();
+        expect(screen.getByDisplayValue('1팀')).toBeInTheDocument();
         expect(screen.getByDisplayValue('016A, 016B')).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: /선택한 팀 · 노선 · 직원 일괄 등록/ }));

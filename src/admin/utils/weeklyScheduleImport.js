@@ -130,6 +130,19 @@ export function normalizeWaveInfo(rawWave) {
 }
 
 /**
+ * 캠프명에서 지역명 중복을 제거한 간결한 기본 팀 표시 이름을 생성합니다.
+ * 예: '천안1' -> '1팀', '청주2' -> '2팀', 숫자 없으면 '주간팀'/'야간팀'
+ */
+export function inferShortTeamNameFromCamp(campName, shiftLabel = '주간') {
+    const cleaned = String(campName ?? '').trim();
+    const numMatch = cleaned.match(/(\d+)$/);
+    if (numMatch) {
+        return `${numMatch[1]}팀`;
+    }
+    return `${shiftLabel}팀`;
+}
+
+/**
  * 캠프명에서 숫자 접미사를 제거하여 기본 지역명을 추론합니다. (예: '천안1' -> '천안', '청주1' -> '청주')
  */
 export function inferRegionFromCampName(campName) {
@@ -827,7 +840,7 @@ export function analyzeImportedScheduleRows(rows, options = {}) {
         const teamTempKey = matchedTeam ? String(matchedTeam.id) : `import_team_${campKey}`;
         const defaultTeamName = matchedTeam
             ? matchedTeam.name
-            : `${campEntry.campName} ${campEntry.shiftLabel}팀`;
+            : inferShortTeamNameFromCamp(campEntry.campName, campEntry.shiftLabel);
         const defaultRegion = matchedTeam?.region || campEntry.inferredRegion;
 
         const totalObservedCampDays = campEntry.dates.size;
@@ -1075,7 +1088,7 @@ export function applyImportedSchedulePlan(plan, currentState = {}, applyOptions 
 
     selectedTeamPlans.forEach((teamPlan) => {
         const cleanRegion = String(teamPlan.region || '').trim() || '기본 지역';
-        const cleanName = String(teamPlan.teamName || '').trim() || `${teamPlan.campName} ${teamPlan.shiftLabel}팀`;
+        const cleanName = String(teamPlan.teamName || '').trim() || inferShortTeamNameFromCamp(teamPlan.campName, teamPlan.shiftLabel);
         nextRegionsSet.add(cleanRegion);
 
         const existingIndex = teamPlan.existingTeamId != null

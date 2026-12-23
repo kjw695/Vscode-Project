@@ -90,6 +90,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
     const [editType, setEditType] = useState('base');
     const [editTeamId, setEditTeamId] = useState(teams[0]?.id || '');
     const [hasSupportTeams, setHasSupportTeams] = useState(false);
+    const [isSupportCampModalOpen, setIsSupportCampModalOpen] = useState(false);
     const [editSupportTeamIds, setEditSupportTeamIds] = useState([]);
     const [editIncludeSupportInAutoSchedule, setEditIncludeSupportInAutoSchedule] = useState(false);
     const [editRouteIds, setEditRouteIds] = useState([]);
@@ -187,8 +188,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                         (assignmentFilter === 'unassigned' && isUnassignedBase) ||
                         (assignmentFilter === 'assigned' && type === 'base' && assignedRoutes.length > 0) ||
                         (assignmentFilter === 'backup' && type === 'sub') ||
-                        (assignmentFilter === 'standby' && type === 'standby') ||
-                        (assignmentFilter === 'inactive' && isInactive));
+                        (assignmentFilter === 'standby' && type === 'standby'));
             })
             .sort((a, b) => {
                 if (sortField === 'default') {
@@ -287,6 +287,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
             : [];
         setEditSupportTeamIds(initialSupportIds);
         setHasSupportTeams(initialSupportIds.length > 0);
+        setIsSupportCampModalOpen(false);
         setEditIncludeSupportInAutoSchedule(Boolean(safeEmployee.includeSupportInAutoSchedule));
         const initialRotations = getExcelRotationOptions(teams.find((team) => String(team.id) === String(initialTeamId)));
         setExcelRotations(initialRotations.filter((rotation) => Array.isArray(safeEmployee.excelRotations) && safeEmployee.excelRotations.includes(rotation)));
@@ -342,6 +343,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         setFixedOffWeekdaysLongWeek([]);
         setEditSupportTeamIds([]);
         setHasSupportTeams(false);
+        setIsSupportCampModalOpen(false);
         setEditIncludeSupportInAutoSchedule(false);
         setEditType(defaultType);
         setEditTeamId(teams[0]?.id || '');
@@ -617,7 +619,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                             <option value="all">전체 직군</option><option value="base">고정</option><option value="sub">백업</option><option value="standby">예비</option>
                         </select>
                         <select value={assignmentFilter} onChange={(event) => setAssignmentFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994]">
-                            <option value="all">전체 상태</option><option value="unassigned">배정 필요</option><option value="assigned">배정 완료</option><option value="backup">백업</option><option value="standby">예비 인원</option><option value="inactive">비활성</option>
+                            <option value="all">전체 상태</option><option value="unassigned">배정 필요</option><option value="assigned">배정 완료</option><option value="backup">백업</option><option value="standby">예비 인원</option>
                         </select>
                         <div className="ml-auto flex items-center gap-2">
                             {sortField !== 'default' && (
@@ -768,7 +770,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                     ) : type === 'standby' ? (
                                                         <span className="text-slate-400">비상 투입 대기</span>
                                                     ) : (
-                                                        <span className="text-amber-700 font-semibold">백업 (대타 투입)</span>
+                                                        <span className="text-amber-700 font-semibold">백업</span>
                                                     )}
                                                 </td>
                                                 <td className="px-3 py-2.5 xl:px-4">
@@ -840,7 +842,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                             {String(employee.id) === String(profile?.id) && <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-black text-green-700">나</span>}
                                         </span>
                                         <span className="mt-1 block truncate text-xs text-slate-500">
-                                            {type === 'base' ? <><Truck size={12} className="mr-1 inline" />노선: {routeNames}</> : type === 'standby' ? '비상 투입 대기' : '백업 (대타 투입)'}
+                                            {type === 'base' ? <><Truck size={12} className="mr-1 inline" />노선: {routeNames}</> : type === 'standby' ? '비상 투입 대기' : '백업'}
                                         </span>
                                     </span>
                                 </span>
@@ -1052,7 +1054,10 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                             onClick={() => {
                                                                 const next = !hasSupportTeams;
                                                                 setHasSupportTeams(next);
-                                                                if (!next) {
+                                                                if (next) {
+                                                                    setIsSupportCampModalOpen(true);
+                                                                } else {
+                                                                    setIsSupportCampModalOpen(false);
                                                                     setEditSupportTeamIds([]);
                                                                     setEditIncludeSupportInAutoSchedule(false);
                                                                 }
@@ -1068,64 +1073,25 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                             />
                                                         </button>
                                                     </div>
-                                                    <p className="mt-2 truncate text-[11px] font-semibold text-slate-500">
-                                                        {hasSupportTeams
-                                                            ? `${editSupportTeamIds.length}개 캠프 선택됨`
-                                                            : '꺼짐 (필요 시 켜기)'}
-                                                    </p>
+                                                    {hasSupportTeams ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setIsSupportCampModalOpen(true)}
+                                                            className="mt-2 inline-flex w-full items-center justify-between gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50"
+                                                        >
+                                                            <span className="truncate">
+                                                                {editSupportTeamIds.length > 0 ? `${editSupportTeamIds.length}개 캠프 선택됨` : '겸직 캠프 선택'}
+                                                            </span>
+                                                            <span className="shrink-0 text-[10px] font-black">변경</span>
+                                                        </button>
+                                                    ) : (
+                                                        <p className="mt-2 truncate text-[11px] font-semibold text-slate-500">
+                                                            꺼짐 (켜면 캠프 선택)
+                                                        </p>
+                                                    )}
                                                 </section>
                                             )}
                                         </div>
-
-                                        {/* 겸직 토글 ON 시 펼쳐지는 캠프 선택 영역 */}
-                                        {hasSupportTeams && teams.filter((team) => String(team.id) !== String(editTeamId)).length > 0 && (
-                                            <section className="min-w-0 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
-                                                <p className="text-[11px] leading-4 text-slate-600">
-                                                    청주·천안 등 추가 지원하는 캠프를 체크하세요. 타 캠프 출근일과 주간 총 근무일수가 자동 연동됩니다.
-                                                </p>
-                                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                                    {teams
-                                                        .filter((team) => String(team.id) !== String(editTeamId))
-                                                        .map((team) => {
-                                                            const teamIdStr = String(team.id);
-                                                            const checked = editSupportTeamIds.includes(teamIdStr);
-                                                            return (
-                                                                <label
-                                                                    key={team.id}
-                                                                    className={`inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                                                                        checked
-                                                                            ? 'border-indigo-400 bg-white text-indigo-800 shadow-xs'
-                                                                            : 'border-slate-200 bg-white/80 text-slate-600 hover:border-slate-300'
-                                                                    }`}
-                                                                >
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        checked={checked}
-                                                                        onChange={() => setEditSupportTeamIds((prev) =>
-                                                                            checked
-                                                                                ? prev.filter((id) => id !== teamIdStr)
-                                                                                : [...prev, teamIdStr]
-                                                                        )}
-                                                                        className="h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-indigo-600"
-                                                                    />
-                                                                    <span className="truncate">{getTeamLabel(team)}</span>
-                                                                </label>
-                                                            );
-                                                        })}
-                                                </div>
-                                                {editSupportTeamIds.length > 0 && (
-                                                    <label className="mt-2.5 flex cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={editIncludeSupportInAutoSchedule}
-                                                            onChange={(e) => setEditIncludeSupportInAutoSchedule(e.target.checked)}
-                                                            className="h-4 w-4 rounded border-slate-300 text-[#1b4994]"
-                                                        />
-                                                        <span>겸직 팀 자동 근무표 생성 시 백업 후보에 자동 포함</span>
-                                                    </label>
-                                                )}
-                                            </section>
-                                        )}
 
                                         {/* 고정 직군 담당 노선 배정 (선택 목록은 본 화면을 밀지 않도록 별도 팝업으로 표시) */}
                                         {editType === 'base' && (
@@ -1355,6 +1321,99 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                             </div>
                         </form>
                     </div>
+
+                    {/* 타 캠프 겸직 · 지원 선택 전용 팝업 (본 설정 모달 레이아웃을 전혀 밀지 않음) */}
+                    {isSupportCampModalOpen && (
+                        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-3">
+                            <div className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                                    <div className="flex items-center gap-2">
+                                        <Users size={16} className="text-[#1b4994]" />
+                                        <h3 className="text-sm font-black text-slate-900">타 캠프 겸직 · 지원 선택</h3>
+                                        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-black text-indigo-700">{editSupportTeamIds.length}개 선택</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsSupportCampModalOpen(false);
+                                            if (editSupportTeamIds.length === 0) setHasSupportTeams(false);
+                                        }}
+                                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                        aria-label="겸직 선택 닫기"
+                                    >
+                                        <X size={18} />
+                                    </button>
+                                </div>
+
+                                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+                                    <p className="text-xs leading-5 text-slate-500">
+                                        청주·천안 등 추가 지원하는 캠프를 체크하세요. 타 캠프 출근일과 주간 총 근무일수가 자동 연동됩니다.
+                                    </p>
+
+                                    <div className="space-y-1.5">
+                                        {teams
+                                            .filter((team) => String(team.id) !== String(editTeamId))
+                                            .map((team) => {
+                                                const teamIdStr = String(team.id);
+                                                const checked = editSupportTeamIds.includes(teamIdStr);
+                                                return (
+                                                    <label
+                                                        key={team.id}
+                                                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                                                            checked
+                                                                ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                                        }`}
+                                                    >
+                                                        <span className="flex min-w-0 items-center gap-2">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={checked}
+                                                                onChange={() => setEditSupportTeamIds((prev) =>
+                                                                    checked
+                                                                        ? prev.filter((id) => id !== teamIdStr)
+                                                                        : [...prev, teamIdStr]
+                                                                )}
+                                                                className="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600"
+                                                            />
+                                                            <span className="truncate">{getTeamLabel(team)}</span>
+                                                        </span>
+                                                        {checked && (
+                                                            <span className="shrink-0 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-black text-white">선택됨</span>
+                                                        )}
+                                                    </label>
+                                                );
+                                            })}
+                                    </div>
+
+                                    {editSupportTeamIds.length > 0 && (
+                                        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2.5 text-xs font-bold text-slate-800">
+                                            <input
+                                                type="checkbox"
+                                                checked={editIncludeSupportInAutoSchedule}
+                                                onChange={(e) => setEditIncludeSupportInAutoSchedule(e.target.checked)}
+                                                className="h-4 w-4 shrink-0 rounded border-slate-300 text-[#1b4994]"
+                                            />
+                                            <span>겸직 팀 자동 근무표 생성 시 백업 후보에 자동 포함</span>
+                                        </label>
+                                    )}
+                                </div>
+
+                                <div className="border-t border-slate-100 bg-slate-50/70 p-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsSupportCampModalOpen(false);
+                                            if (editSupportTeamIds.length === 0) setHasSupportTeams(false);
+                                        }}
+                                        className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-black text-white hover:bg-indigo-700"
+                                    >
+                                        선택 완료 ({editSupportTeamIds.length}개)
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {/* 노선 선택 · 추가 전용 팝업 (본 설정 모달 레이아웃을 전혀 밀지 않음) */}
                     {isRouteListOpen && editType === 'base' && (
