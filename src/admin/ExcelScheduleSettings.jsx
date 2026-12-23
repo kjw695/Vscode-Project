@@ -14,6 +14,17 @@ function getTeamShift(team) {
     return shift === 'night' || shift === '야간' ? '야간' : '주간';
 }
 
+/**
+ * 사업자등록번호 숫자 10자리를 화면 표시용 '000-00-00000' 형식으로 변환합니다.
+ * (저장 및 엑셀 출력에는 항상 하이픈 없는 숫자 10자리만 사용합니다.)
+ */
+function formatBusinessNumberDisplay(rawDigits) {
+    const digits = String(rawDigits || '').replace(/[^0-9]/g, '').slice(0, 10);
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 5) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+    return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`;
+}
+
 export default function ExcelScheduleSettings({ onBack, embedded = false, onOpenImportModal = null }) {
     const { user, profile } = useAuth();
     const { teams = [], setTeams, scope } = useAdminData();
@@ -221,10 +232,10 @@ export default function ExcelScheduleSettings({ onBack, embedded = false, onOpen
                                     <input
                                         type="text"
                                         inputMode="numeric"
-                                        maxLength={10}
-                                        value={businessNumber}
+                                        maxLength={12}
+                                        value={formatBusinessNumberDisplay(businessNumber)}
                                         onChange={(event) => setBusinessNumber(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
-                                        placeholder="숫자 10자리"
+                                        placeholder="예: 801-14-00958"
                                         className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold tracking-wider outline-none focus:border-[#1b4994] focus:bg-white"
                                     />
                                     <button

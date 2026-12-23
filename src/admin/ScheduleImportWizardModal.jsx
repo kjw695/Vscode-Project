@@ -494,8 +494,8 @@ export default function ScheduleImportWizardModal({
                     </button>
                 </div>
 
-                {/* 본문 스크롤 영역 */}
-                <div ref={modalBodyRef} className="min-h-0 flex-1 overflow-y-auto bg-[#f4f6f9] p-4 sm:p-6">
+                {/* 본문 스크롤 영역 (스크롤바 유무와 무관하게 좌우 폭 고정) */}
+                <div ref={modalBodyRef} className="min-h-0 flex-1 overflow-y-auto bg-[#f4f6f9] p-4 sm:p-6 [scrollbar-gutter:stable]">
                     {errorMessage && (
                         <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold leading-5 text-rose-800">
                             <AlertCircle size={16} className="mt-0.5 shrink-0 text-rose-600" />
@@ -718,8 +718,8 @@ export default function ScheduleImportWizardModal({
                                 </div>
                             </section>
 
-                            {/* 감지된 직원 및 담당 노선 목록 */}
-                            <section ref={employeeSectionRef} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                            {/* 감지된 직원 및 담당 노선 목록 (소수 인원 탭 전환 시에도 스크롤이 맨 위로 튀지 않도록 최소 높이 유지) */}
+                            <section ref={employeeSectionRef} className="min-h-[65vh] rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                                 <div className="sticky -top-4 z-10 -mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white/95 px-4 py-3 backdrop-blur sm:-top-6">
                                     <div>
                                         <h3 className="flex items-center gap-1.5 text-sm font-black text-slate-900">
