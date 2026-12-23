@@ -15,6 +15,13 @@ import {
 } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
 import RoutePhotoPreviewModal from './RoutePhotoPreviewModal';
+import {
+    getRouteAssignedEmpIds,
+    getRouteAssignedEmployees,
+    getRouteSharedOffPolicy,
+    isEmployeeAssignedToRoute,
+    isRouteAssigned
+} from './utils/routeAssignment';
 
 const getTeamShift = (team) => {
     const shift = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
@@ -71,7 +78,14 @@ function compressRoutePhotoFile(file) {
 }
 
 export default function RouteManager({ onBack, embedded = false }) {
-    const { routes = [], setRoutes, employees = [], assignRoute, teams = [], regions: savedRegions = [] } = useAdminData();
+    const {
+        routes = [],
+        setRoutes,
+        employees = [],
+        assignRouteEmployees,
+        teams = [],
+        regions: savedRegions = []
+    } = useAdminData();
 
     // 지역 · 근무조 · 팀 3단 필터 (기본값: 전체 보기)
     const [selectedRegion, setSelectedRegion] = useState('all');
@@ -79,14 +93,16 @@ export default function RouteManager({ onBack, embedded = false }) {
     const [selectedTeam, setSelectedTeam] = useState('all');
 
     // 노선 추가/수정 모달 상태
-    const [routeFormModal, setRouteFormModal] = useState(null); // { mode: 'add' | 'edit', routeId?, teamId, name, description, photoUrl }
+    const [routeFormModal, setRouteFormModal] = useState(null); // { mode: 'add' | 'edit', routeId?, teamId, name, description, photoUrl, sharedOffPolicy?, approvedSharedCount?, assignedCount? }
     const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
 
     // 구역 사진 확대 보기 모달 상태
     const [previewPhotoRoute, setPreviewPhotoRoute] = useState(null);
 
-    // 직원 배치 모달 대상 노선 ID 및 모달 내부 검색어
+    // 직원 다중(공동) 배치 모달 상태
     const [assignModalRouteId, setAssignModalRouteId] = useState(null);
+    const [draftAssignedEmpIds, setDraftAssignedEmpIds] = useState([]);
+    const [draftSharedOffPolicy, setDraftSharedOffPolicy] = useState('backup_each');
     const [assignSearch, setAssignSearch] = useState('');
     const [notice, setNotice] = useState('');
     const [search, setSearch] = useState('');
@@ -143,9 +159,15 @@ export default function RouteManager({ onBack, embedded = false }) {
         return filteredRoutes
             .filter((route) => {
                 if (!keyword) return true;
-                const assignedEmployee = employees.find((employee) => String(employee.id) === String(route.assigned_emp_id));
+                const assignedEmployees = getRouteAssignedEmployees(route, employees);
                 const team = teams.find((t) => String(t.id) === String(route.team_id));
-                return [route.name, route.description, assignedEmployee?.name, team?.name, team?.region]
+                return [
+                    route.name,
+                    route.description,
+                    ...assignedEmployees.map((employee) => employee.name),
+                    team?.name,
+                    team?.region
+                ]
                     .filter(Boolean)
                     .some((value) => String(value).toLowerCase().includes(keyword));
             })
@@ -175,12 +197,26 @@ export default function RouteManager({ onBack, embedded = false }) {
         );
     }, [visibleRoutes, teams]);
 
-    const assignedRouteCount = filteredRoutes.filter((route) => route.assigned_emp_id != null && route.assigned_emp_id !== '').length;
+    const assignedRouteCount = filteredRoutes.filter((route) => isRouteAssigned(route)).length;
 
     const assignModalRoute = useMemo(
         () => routes.find((route) => String(route.id) === String(assignModalRouteId)) || null,
         [routes, assignModalRouteId]
     );
+
+    const openAssignModal = (route) => {
+        setAssignModalRouteId(route.id);
+        setDraftAssignedEmpIds(getRouteAssignedEmpIds(route).map((id) => String(id)));
+        setDraftSharedOffPolicy(getRouteSharedOffPolicy(route));
+        setAssignSearch('');
+    };
+
+    const closeAssignModal = () => {
+        setAssignModalRouteId(null);
+        setDraftAssignedEmpIds([]);
+        setDraftSharedOffPolicy('backup_each');
+        setAssignSearch('');
+    };
 
     // 배치 모달 대상 노선이 속한 팀의 고정 직원 목록
     const modalTeamEmployees = useMemo(() => {
@@ -197,12 +233,13 @@ export default function RouteManager({ onBack, embedded = false }) {
     const modalCandidates = useMemo(() => {
         if (!assignModalRoute) return [];
         const keyword = assignSearch.trim().toLowerCase();
+        const draftSet = new Set(draftAssignedEmpIds.map(String));
         return modalTeamEmployees
             .map((employee) => {
-                const empRoutes = routes.filter((r) => String(r.assigned_emp_id) === String(employee.id));
-                const isCurrent = String(assignModalRoute.assigned_emp_id) === String(employee.id);
+                const empRoutes = routes.filter((r) => isEmployeeAssignedToRoute(r, employee.id));
+                const isSelected = draftSet.has(String(employee.id));
                 const otherRoutes = empRoutes.filter((r) => String(r.id) !== String(assignModalRoute.id));
-                return { employee, empRoutes, otherRoutes, isCurrent };
+                return { employee, empRoutes, otherRoutes, isSelected };
             })
             .filter(({ employee, empRoutes }) => {
                 if (!keyword) return true;
@@ -211,35 +248,50 @@ export default function RouteManager({ onBack, embedded = false }) {
                     .some((v) => String(v).toLowerCase().includes(keyword));
             })
             .sort((a, b) => {
-                if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+                if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1;
                 const aFree = a.otherRoutes.length === 0 ? 0 : 1;
                 const bFree = b.otherRoutes.length === 0 ? 0 : 1;
                 if (aFree !== bFree) return aFree - bFree;
                 return String(a.employee.name || '').localeCompare(String(b.employee.name || ''), 'ko');
             });
-    }, [assignModalRoute, assignSearch, modalTeamEmployees, routes]);
+    }, [assignModalRoute, assignSearch, draftAssignedEmpIds, modalTeamEmployees, routes]);
 
-    const handleAssign = (routeId, employeeId) => {
-        const targetRoute = routes.find((route) => String(route.id) === String(routeId));
-        if (!targetRoute) return;
-        const finalEmpId = employeeId === '' ? null : employeeId;
-        if (finalEmpId !== null) {
-            const assignedElsewhere = routes.filter((route) =>
-                String(route.id) !== String(routeId) &&
-                String(route.assigned_emp_id) === String(finalEmpId)
-            );
-            if (assignedElsewhere.length > 0) {
-                const routeNames = assignedElsewhere.map((route) => route.name).join(', ');
-                if (!window.confirm('이 직원은 이미 ' + routeNames + ' 노선에 배정되어 있습니다. 추가로 배정할까요?')) return;
-            }
+    const toggleDraftEmployee = (employeeId) => {
+        const key = String(employeeId);
+        setDraftAssignedEmpIds((prev) => (
+            prev.includes(key)
+                ? prev.filter((id) => id !== key)
+                : [...prev, key]
+        ));
+    };
+
+    const handleSaveMultiAssign = () => {
+        if (!assignModalRoute) return;
+        const extraFields = {
+            sharedOffPolicy: draftAssignedEmpIds.length >= 2 ? draftSharedOffPolicy : 'backup_each'
+        };
+        assignRouteEmployees(assignModalRoute.id, draftAssignedEmpIds, extraFields);
+
+        if (draftAssignedEmpIds.length === 0) {
+            setNotice(assignModalRoute.name + ' 노선의 배정을 해제했습니다.');
+        } else {
+            const names = draftAssignedEmpIds
+                .map((id) => employees.find((emp) => String(emp.id) === String(id))?.name)
+                .filter(Boolean);
+            const suffix = names.length >= 2 ? ` (${names.length}명 공동 배치)` : '';
+            setNotice(`${assignModalRoute.name} → ${names.join(', ') || '직원'}${suffix} 저장 완료`);
         }
-        assignRoute(routeId, finalEmpId === null ? '' : String(finalEmpId));
-        const targetEmployee = employees.find((employee) => String(employee.id) === String(finalEmpId));
-        setNotice(finalEmpId === null
-            ? targetRoute.name + ' 노선의 배정을 해제했습니다.'
-            : targetRoute.name + ' → ' + (targetEmployee?.name || '직원') + ' 배정 완료');
-        setAssignModalRouteId(null);
-        setAssignSearch('');
+        closeAssignModal();
+    };
+
+    const handleResetApprovedSharedWarning = (route) => {
+        if (!route) return;
+        setRoutes((previous) => previous.map((item) => (
+            String(item.id) === String(route.id)
+                ? { ...item, approvedSharedCount: null }
+                : item
+        )));
+        setNotice(`${route.name} 노선의 중복 경고를 다시 활성화했습니다.`);
     };
 
     const handleOpenAddModal = () => {
@@ -260,13 +312,17 @@ export default function RouteManager({ onBack, embedded = false }) {
     };
 
     const handleOpenEditModal = (route) => {
+        const assignedCount = getRouteAssignedEmpIds(route).length;
         setRouteFormModal({
             mode: 'edit',
             routeId: route.id,
             teamId: String(route.team_id || ''),
             name: route.name || '',
             description: route.description || '',
-            photoUrl: route.photoUrl || ''
+            photoUrl: route.photoUrl || '',
+            sharedOffPolicy: getRouteSharedOffPolicy(route),
+            approvedSharedCount: route.approvedSharedCount || null,
+            assignedCount
         });
     };
 
@@ -308,7 +364,9 @@ export default function RouteManager({ onBack, embedded = false }) {
                 description: cleanDesc,
                 photoUrl,
                 team_id: matchedTeam ? matchedTeam.id : routeFormModal.teamId,
-                assigned_emp_id: null
+                assigned_emp_id: null,
+                assigned_emp_ids: [],
+                sharedOffPolicy: 'backup_each'
             };
             setRoutes((previous) => [...previous, newRoute]);
             setNotice(cleanName + ' 노선을 추가했습니다.');
@@ -321,7 +379,9 @@ export default function RouteManager({ onBack, embedded = false }) {
                         name: cleanName,
                         description: cleanDesc,
                         photoUrl,
-                        team_id: matchedTeam ? matchedTeam.id : item.team_id
+                        team_id: matchedTeam ? matchedTeam.id : item.team_id,
+                        sharedOffPolicy: routeFormModal.sharedOffPolicy === 'solo_cover' ? 'solo_cover' : 'backup_each',
+                        approvedSharedCount: routeFormModal.approvedSharedCount || null
                     }
                     : item
             )));
@@ -457,7 +517,7 @@ export default function RouteManager({ onBack, embedded = false }) {
                 {teams.length > 0 && groupedVisibleRoutes.length > 0 && (
                     <div className="space-y-5">
                         {groupedVisibleRoutes.map((group) => {
-                            const groupAssigned = group.routes.filter((r) => r.assigned_emp_id != null && r.assigned_emp_id !== '').length;
+                            const groupAssigned = group.routes.filter((r) => isRouteAssigned(r)).length;
                             return (
                                 <div key={group.teamId || group.label} className="space-y-2.5">
                                     {(selectedTeam === 'all' || groupedVisibleRoutes.length > 1) && (
@@ -474,20 +534,40 @@ export default function RouteManager({ onBack, embedded = false }) {
 
                                     <div className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                                         {group.routes.map((route) => {
-                                            const assignedEmployee = employees.find((employee) => String(employee.id) === String(route.assigned_emp_id));
+                                            const assignedEmployees = getRouteAssignedEmployees(route, employees);
+                                            const isAssigned = assignedEmployees.length > 0;
+                                            const isShared = assignedEmployees.length >= 2;
+                                            const sharedPolicy = getRouteSharedOffPolicy(route);
                                             const hasPhoto = Boolean(route.photoUrl);
+                                            const assignedLabel = isAssigned
+                                                ? (isShared
+                                                    ? `${assignedEmployees.map((emp) => emp.name).join(', ')} (${assignedEmployees.length}명)`
+                                                    : assignedEmployees[0].name)
+                                                : '미배정';
                                             return (
                                                 <section
                                                     key={route.id}
-                                                    className={'flex flex-col justify-between overflow-hidden rounded-xl border bg-white p-3 shadow-sm transition-colors ' + (assignedEmployee ? 'border-slate-200 hover:border-indigo-200' : 'border-amber-200 hover:border-amber-300')}
+                                                    className={'flex flex-col justify-between overflow-hidden rounded-xl border bg-white p-3 shadow-sm transition-colors ' + (isAssigned ? 'border-slate-200 hover:border-indigo-200' : 'border-amber-200 hover:border-amber-300')}
                                                 >
                                                     <div className="flex items-start justify-between gap-2">
                                                         <div className="flex min-w-0 items-start gap-2">
-                                                            <span className={'shrink-0 rounded-lg p-1.5 ' + (assignedEmployee ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600')}>
+                                                            <span className={'shrink-0 rounded-lg p-1.5 ' + (isAssigned ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600')}>
                                                                 <Truck size={16} />
                                                             </span>
                                                             <div className="min-w-0">
-                                                                <span className="block truncate text-sm font-black text-slate-900">{route.name}</span>
+                                                                <div className="flex flex-wrap items-center gap-1">
+                                                                    <span className="truncate text-sm font-black text-slate-900">{route.name}</span>
+                                                                    {isShared && (
+                                                                        <span className="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-black text-indigo-700">
+                                                                            공동 {assignedEmployees.length}명
+                                                                        </span>
+                                                                    )}
+                                                                    {isShared && sharedPolicy === 'solo_cover' && (
+                                                                        <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-800">
+                                                                            단독커버
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                                 <span className="mt-0.5 block truncate text-[11px] text-slate-500">{route.description || '구역 설명 없음'}</span>
                                                             </div>
                                                         </div>
@@ -496,7 +576,7 @@ export default function RouteManager({ onBack, embedded = false }) {
                                                                 type="button"
                                                                 onClick={() => handleOpenEditModal(route)}
                                                                 aria-label={route.name + ' 수정'}
-                                                                title="노선 설명·사진 수정"
+                                                                title="노선 설명·사진·공동 규칙 수정"
                                                                 className="rounded-lg p-1 text-slate-400 hover:bg-blue-50 hover:text-[#1b4994]"
                                                             >
                                                                 <Pencil size={14} />
@@ -535,20 +615,29 @@ export default function RouteManager({ onBack, embedded = false }) {
                                                     )}
 
                                                     <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-                                                        <span className={'inline-flex min-w-0 items-center gap-1 truncate rounded-full px-2.5 py-1 text-[11px] font-bold ' + (assignedEmployee ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>
+                                                        <span
+                                                            title={assignedLabel}
+                                                            className={'inline-flex min-w-0 items-center gap-1 truncate rounded-full px-2.5 py-1 text-[11px] font-bold ' + (
+                                                                isShared
+                                                                    ? 'bg-indigo-50 text-indigo-700'
+                                                                    : isAssigned
+                                                                        ? 'bg-emerald-50 text-emerald-700'
+                                                                        : 'bg-amber-50 text-amber-700'
+                                                            )}
+                                                        >
                                                             <UserRound size={12} className="shrink-0" />
-                                                            <span className="truncate">{assignedEmployee ? assignedEmployee.name : '미배정'}</span>
+                                                            <span className="truncate">{assignedLabel}</span>
                                                         </span>
                                                         <button
                                                             type="button"
-                                                            onClick={() => { setAssignModalRouteId(route.id); setAssignSearch(''); }}
+                                                            onClick={() => openAssignModal(route)}
                                                             className={'shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-black transition ' + (
-                                                                assignedEmployee
+                                                                isAssigned
                                                                     ? 'border border-slate-200 bg-white text-slate-700 hover:border-[#1b4994] hover:text-[#1b4994]'
                                                                     : 'bg-[#1b4994] text-white hover:bg-[#0d2a5c]'
                                                             )}
                                                         >
-                                                            {assignedEmployee ? '변경' : '배치'}
+                                                            {isAssigned ? '변경' : '배치'}
                                                         </button>
                                                     </div>
                                                 </section>
@@ -574,23 +663,23 @@ export default function RouteManager({ onBack, embedded = false }) {
                 onClose={() => setPreviewPhotoRoute(null)}
             />
 
-            {/* 검색 가능한 직원 배치 모달 */}
+            {/* 검색 가능한 직원 다중(공동) 배치 모달 */}
             {assignModalRoute && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
-                    <div className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+                    <div className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
                         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
                             <div className="min-w-0">
                                 <h2 className="flex items-center gap-1.5 text-base font-black text-slate-900">
                                     <Truck size={17} className="shrink-0 text-[#1b4994]" />
                                     <span className="truncate">{assignModalRoute.name} 담당 직원 배치</span>
                                 </h2>
-                                {assignModalRoute.description && (
-                                    <p className="mt-0.5 truncate text-xs text-slate-500">{assignModalRoute.description}</p>
-                                )}
+                                <p className="mt-0.5 truncate text-xs text-slate-500">
+                                    물량이 많은 노선은 2명 이상 체크해 공동 배치할 수 있습니다.
+                                </p>
                             </div>
                             <button
                                 type="button"
-                                onClick={() => { setAssignModalRouteId(null); setAssignSearch(''); }}
+                                onClick={closeAssignModal}
                                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
                                 aria-label="배치 모달 닫기"
                             >
@@ -599,7 +688,94 @@ export default function RouteManager({ onBack, embedded = false }) {
                         </div>
 
                         <div className="flex min-h-0 flex-1 flex-col p-4">
-                            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 focus-within:border-[#1b4994] focus-within:bg-white">
+                            {/* 선택된 담당자 칩 요약 */}
+                            <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+                                {draftAssignedEmpIds.length === 0 ? (
+                                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700">
+                                        선택된 담당자 없음 (저장 시 미배정)
+                                    </span>
+                                ) : (
+                                    <>
+                                        {draftAssignedEmpIds.map((empId) => {
+                                            const emp = employees.find((e) => String(e.id) === String(empId));
+                                            return (
+                                                <span
+                                                    key={empId}
+                                                    className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-black text-[#1b4994]"
+                                                >
+                                                    <span>{emp?.name || '직원'}</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleDraftEmployee(empId)}
+                                                        aria-label={(emp?.name || '직원') + ' 선택 해제'}
+                                                        className="rounded-full p-0.5 text-indigo-400 hover:bg-indigo-100 hover:text-indigo-700"
+                                                    >
+                                                        <X size={11} />
+                                                    </button>
+                                                </span>
+                                            );
+                                        })}
+                                        <button
+                                            type="button"
+                                            onClick={() => setDraftAssignedEmpIds([])}
+                                            className="rounded-full border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-black text-rose-600 hover:bg-rose-100"
+                                        >
+                                            전체 해제
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+
+                            {/* 2명 이상 공동 배치 시 휴무일 백업 규칙 선택 */}
+                            {draftAssignedEmpIds.length >= 2 && (
+                                <div className="mb-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                                    <p className="text-[11px] font-black text-[#0d2a5c]">
+                                        공동 노선({draftAssignedEmpIds.length}명) 1명 휴무 시 백업 규칙
+                                    </p>
+                                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setDraftSharedOffPolicy('backup_each')}
+                                            className={'rounded-lg border px-2.5 py-2 text-left transition ' + (
+                                                draftSharedOffPolicy === 'backup_each'
+                                                    ? 'border-[#1b4994] bg-white text-[#1b4994] shadow-sm'
+                                                    : 'border-slate-200 bg-white/70 text-slate-600 hover:border-slate-300'
+                                            )}
+                                        >
+                                            <span className="block text-xs font-black">각각 백업 배정</span>
+                                            <span className="mt-0.5 block text-[10px] text-slate-500">기본 · 휴무자 몫 백업 투입</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setDraftSharedOffPolicy('solo_cover')}
+                                            className={'rounded-lg border px-2.5 py-2 text-left transition ' + (
+                                                draftSharedOffPolicy === 'solo_cover'
+                                                    ? 'border-[#1b4994] bg-white text-[#1b4994] shadow-sm'
+                                                    : 'border-slate-200 bg-white/70 text-slate-600 hover:border-slate-300'
+                                            )}
+                                        >
+                                            <span className="block text-xs font-black">남은 1명 단독 커버</span>
+                                            <span className="mt-0.5 block text-[10px] text-slate-500">백업 생략 (전원 휴무 시 투입)</span>
+                                        </button>
+                                    </div>
+                                    {Number(assignModalRoute.approvedSharedCount || 0) >= 2 && (
+                                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-indigo-100 pt-2">
+                                            <span className="text-[10px] font-bold text-slate-500">
+                                                현재 {assignModalRoute.approvedSharedCount}명까지 중복 경고 숨김 중
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleResetApprovedSharedWarning(assignModalRoute)}
+                                                className="text-[10px] font-black text-rose-600 underline hover:text-rose-700"
+                                            >
+                                                경고 다시 켜기
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 focus-within:border-[#1b4994] focus-within:bg-white">
                                 <Search size={15} className="shrink-0 text-slate-400" />
                                 <input
                                     value={assignSearch}
@@ -610,56 +786,55 @@ export default function RouteManager({ onBack, embedded = false }) {
                                 />
                             </label>
 
-                            {assignModalRoute.assigned_emp_id != null && assignModalRoute.assigned_emp_id !== '' && (
-                                <button
-                                    type="button"
-                                    onClick={() => handleAssign(assignModalRoute.id, '')}
-                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-100"
-                                >
-                                    <X size={14} /> 현재 배정 해제 (미배정으로 변경)
-                                </button>
-                            )}
-
-                            <div className="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
-                                {modalCandidates.map(({ employee, otherRoutes, isCurrent }) => (
+                            <div className="mt-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+                                {modalCandidates.map(({ employee, otherRoutes, isSelected }) => (
                                     <button
                                         key={employee.id}
                                         type="button"
-                                        onClick={() => handleAssign(assignModalRoute.id, employee.id)}
+                                        onClick={() => toggleDraftEmployee(employee.id)}
                                         className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
-                                            isCurrent
+                                            isSelected
                                                 ? 'border-[#1b4994] bg-blue-50/70'
                                                 : 'border-slate-200 bg-white hover:border-[#1b4994] hover:bg-blue-50/30'
                                         }`}
                                     >
-                                        <div className="min-w-0">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="truncate text-sm font-black text-slate-900">{employee.name}</span>
-                                                {employee.accountUsername && (
-                                                    <code className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
-                                                        {employee.accountUsername}
-                                                    </code>
-                                                )}
-                                                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                                                    {employee.pattern || employee.work_pattern || '주 5일'}
-                                                </span>
+                                        <div className="flex min-w-0 items-center gap-2.5">
+                                            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                                isSelected
+                                                    ? 'border-[#1b4994] bg-[#1b4994] text-white'
+                                                    : 'border-slate-300 bg-white'
+                                            }`}>
+                                                {isSelected && <CheckCircle2 size={12} />}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="truncate text-sm font-black text-slate-900">{employee.name}</span>
+                                                    {employee.accountUsername && (
+                                                        <code className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                                                            {employee.accountUsername}
+                                                        </code>
+                                                    )}
+                                                    <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                                        {employee.pattern || employee.work_pattern || '주 5일'}
+                                                    </span>
+                                                </div>
+                                                <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                                    {otherRoutes.length > 0
+                                                        ? `다른 담당 노선: ${otherRoutes.map((r) => r.name).join(', ')}`
+                                                        : isSelected
+                                                            ? '이 노선 담당으로 선택됨'
+                                                            : '배정된 노선 없음 (바로 투입 가능)'}
+                                                </p>
                                             </div>
-                                            <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                                                {isCurrent
-                                                    ? '현재 이 노선 담당 중'
-                                                    : otherRoutes.length > 0
-                                                        ? `담당 중: ${otherRoutes.map((r) => r.name).join(', ')}`
-                                                        : '배정된 노선 없음 (바로 투입 가능)'}
-                                            </p>
                                         </div>
                                         <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
-                                            isCurrent
+                                            isSelected
                                                 ? 'bg-[#1b4994] text-white'
                                                 : otherRoutes.length === 0
                                                     ? 'bg-emerald-50 text-emerald-700'
                                                     : 'bg-slate-100 text-slate-500'
                                         }`}>
-                                            {isCurrent ? '현재 담당' : otherRoutes.length === 0 ? '미배정' : '추가 배정'}
+                                            {isSelected ? '선택됨' : otherRoutes.length === 0 ? '미배정' : '겸임 가능'}
                                         </span>
                                     </button>
                                 ))}
@@ -672,6 +847,26 @@ export default function RouteManager({ onBack, embedded = false }) {
                                     <p className="py-8 text-center text-xs text-slate-400">검색 결과가 없습니다.</p>
                                 )}
                             </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3">
+                            <button
+                                type="button"
+                                onClick={closeAssignModal}
+                                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                            >
+                                취소
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleSaveMultiAssign}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b4994] px-4 py-2 text-xs font-black text-white shadow-sm hover:bg-[#0d2a5c]"
+                            >
+                                <CheckCircle2 size={15} />
+                                {draftAssignedEmpIds.length === 0
+                                    ? '미배정으로 저장'
+                                    : `${draftAssignedEmpIds.length}명 배치 저장`}
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -760,6 +955,53 @@ export default function RouteManager({ onBack, embedded = false }) {
                                     </label>
                                 )}
                             </div>
+                            {routeFormModal.mode === 'edit' && Number(routeFormModal.assignedCount || 0) >= 2 && (
+                                <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 space-y-2">
+                                    <p className="text-xs font-black text-[#0d2a5c]">
+                                        공동 노선({routeFormModal.assignedCount}명) 1명 휴무 시 백업 규칙
+                                    </p>
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setRouteFormModal((prev) => ({ ...prev, sharedOffPolicy: 'backup_each' }))}
+                                            className={'rounded-lg border px-2.5 py-2 text-left transition ' + (
+                                                routeFormModal.sharedOffPolicy !== 'solo_cover'
+                                                    ? 'border-[#1b4994] bg-white text-[#1b4994] shadow-sm'
+                                                    : 'border-slate-200 bg-white/70 text-slate-600'
+                                            )}
+                                        >
+                                            <span className="block text-xs font-black">각각 백업 배정</span>
+                                            <span className="mt-0.5 block text-[10px] text-slate-500">기본 · 휴무자 몫 백업 투입</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setRouteFormModal((prev) => ({ ...prev, sharedOffPolicy: 'solo_cover' }))}
+                                            className={'rounded-lg border px-2.5 py-2 text-left transition ' + (
+                                                routeFormModal.sharedOffPolicy === 'solo_cover'
+                                                    ? 'border-[#1b4994] bg-white text-[#1b4994] shadow-sm'
+                                                    : 'border-slate-200 bg-white/70 text-slate-600'
+                                            )}
+                                        >
+                                            <span className="block text-xs font-black">남은 1명 단독 커버</span>
+                                            <span className="mt-0.5 block text-[10px] text-slate-500">백업 생략 (전원 휴무 시 투입)</span>
+                                        </button>
+                                    </div>
+                                    {Number(routeFormModal.approvedSharedCount || 0) >= 2 && (
+                                        <div className="flex items-center justify-between gap-2 border-t border-indigo-100 pt-2">
+                                            <span className="text-[11px] font-bold text-slate-500">
+                                                현재 {routeFormModal.approvedSharedCount}명까지 중복 경고 숨김 중
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setRouteFormModal((prev) => ({ ...prev, approvedSharedCount: null }))}
+                                                className="text-[11px] font-black text-rose-600 underline hover:text-rose-700"
+                                            >
+                                                경고 다시 켜기
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                             <button
                                 type="submit"
                                 disabled={isCompressingPhoto}

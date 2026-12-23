@@ -53,6 +53,7 @@ export function generateWeeklySchedule(options = {}) {
     return generateScheduleForWeeks({
         weeks: [weekDates],
         employees: options.employees || [],
+        routes: options.routes || [],
         substitutePermissions: options.substitutePermissions || [],
         fixedDaysOff: options.fixedDaysOff || [],
         substituteWorkHistory: options.substituteWorkHistory || [],
@@ -66,6 +67,7 @@ export function generateWeeklySchedule(options = {}) {
 function generateScheduleForWeeks(options) {
     const weeks = options.weeks || [];
     const employees = options.employees || [];
+    const routes = options.routes || [];
     const substitutePermissions = options.substitutePermissions || [];
     const fixedDaysOff = options.fixedDaysOff || [];
     const substituteWorkHistory = options.substituteWorkHistory || [];
@@ -283,6 +285,15 @@ function generateScheduleForWeeks(options) {
 
         baseOffEmployees.forEach(function (baseEmployee) {
             const assignedSubstitutes = scheduleResult[dateKey].subs;
+            const coverageNeed = getUncoveredRouteNamesForOffBase(
+                baseEmployee,
+                routes,
+                offIds,
+                assignedSubstitutes
+            );
+            if (!coverageNeed.needsBackup) {
+                return;
+            }
             const candidates = getValidSubstitutes(
                 baseEmployee,
                 dateKey,
@@ -322,7 +333,7 @@ function generateScheduleForWeeks(options) {
                     subName: bestSubstitute.name,
                     targetBaseId: baseEmployee.id,
                     targetBaseName: baseEmployee.name,
-                    routeName: getEmployeeRouteName(baseEmployee),
+                    routeName: coverageNeed.routeName || getEmployeeRouteName(baseEmployee),
                     score: highestScore
                 });
             }
@@ -458,6 +469,64 @@ function containsId(ids, targetId) {
 function getEmployeeRouteName(employee) {
     const route = employee.route || employee.routeName || employee.route_name || '';
     return String(route || '미지정');
+}
+
+/**
+ * 노선에 배정된 모든 직원 ID 목록을 반환합니다(assigned_emp_ids 우선, 없으면 assigned_emp_id).
+ */
+function getRouteAssignedIds(route) {
+    if (!route || typeof route !== 'object') return [];
+    const list = Array.isArray(route.assigned_emp_ids)
+        ? route.assigned_emp_ids
+        : (route.assigned_emp_id != null && route.assigned_emp_id !== '' ? [route.assigned_emp_id] : []);
+    return list.filter(function (id) { return id != null && String(id).trim() !== ''; });
+}
+
+/**
+ * 휴무 중인 고정 기사가 해당 날짜에 백업 투입이 필요한 노선 목록을 계산합니다.
+ * - 일반 노선 및 'backup_each' 공동 노선: 휴무한 기사마다 각각 백업 배정
+ * - 'solo_cover' 공동 노선: 같은 노선의 공동 담당자 중 출근 중인 기사가 있으면 백업 생략,
+ *   전원 휴무인 경우에도 이미 다른 백업이 해당 노선을 맡았다면 중복 배정하지 않음
+ */
+function getUncoveredRouteNamesForOffBase(baseEmployee, routes, offIds, assignedSubstitutes) {
+    const teamRoutes = (Array.isArray(routes) ? routes : []).filter(function (rt) {
+        if (!rt) return false;
+        if (baseEmployee.team_id != null && baseEmployee.team_id !== '' && rt.team_id != null && rt.team_id !== '') {
+            if (String(rt.team_id) !== String(baseEmployee.team_id)) return false;
+        }
+        return getRouteAssignedIds(rt).some(function (id) { return String(id) === String(baseEmployee.id); });
+    });
+
+    if (teamRoutes.length === 0) {
+        return { needsBackup: true, routeName: getEmployeeRouteName(baseEmployee) };
+    }
+
+    const neededRouteNames = [];
+    teamRoutes.forEach(function (rt) {
+        const rtName = String(rt.name || '').trim();
+        if (!rtName) return;
+        const assignedIds = getRouteAssignedIds(rt);
+        const isSoloCover = assignedIds.length >= 2 && rt.sharedOffPolicy === 'solo_cover';
+        if (isSoloCover) {
+            const hasWorkingCoDriver = assignedIds.some(function (coId) {
+                return String(coId) !== String(baseEmployee.id) && !containsId(offIds, coId);
+            });
+            if (hasWorkingCoDriver) return;
+
+            const alreadyCoveredByBackup = (Array.isArray(assignedSubstitutes) ? assignedSubstitutes : []).some(function (subItem) {
+                return String(subItem.routeName || '')
+                    .split(',')
+                    .some(function (part) { return part.trim() === rtName; });
+            });
+            if (alreadyCoveredByBackup) return;
+        }
+        neededRouteNames.push(rtName);
+    });
+
+    if (neededRouteNames.length === 0) {
+        return { needsBackup: false, routeName: '' };
+    }
+    return { needsBackup: true, routeName: neededRouteNames.join(', ') };
 }
 
 function parseDateInput(value) {

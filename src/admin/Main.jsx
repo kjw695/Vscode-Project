@@ -18,6 +18,7 @@ import AdminHomeOverview from './AdminHomeOverview';
 import DayOffRequestsCenter from './DayOffRequestsCenter';
 import ScheduleImportWizardModal from './ScheduleImportWizardModal';
 import { DataProvider, useAdminData } from './contexts/DataContext';
+import { getRouteAssignedEmpIds, isRouteAssigned } from './utils/routeAssignment';
 
 /**
  * Shiftee 스타일 네이비 사이드바·상단바 레이아웃을 적용한 관리자 홈페이지 메인 대시보드입니다.
@@ -150,13 +151,9 @@ function AdminDashboard({ onBack }) {
     }, [currentView, onBack]);
 
     const sidebarBadges = useMemo(() => {
-        const unassignedRoutes = routes.filter(
-            (route) => route.assigned_emp_id == null || route.assigned_emp_id === ''
-        ).length;
+        const unassignedRoutes = routes.filter((route) => !isRouteAssigned(route)).length;
         const assignedEmpIds = new Set(
-            routes
-                .filter((route) => route.assigned_emp_id != null && route.assigned_emp_id !== '')
-                .map((route) => String(route.assigned_emp_id))
+            routes.flatMap((route) => getRouteAssignedEmpIds(route).map(String))
         );
         const activeEmployees = employees.filter((emp) => emp.active !== false);
         const unassignedBase = activeEmployees.filter(

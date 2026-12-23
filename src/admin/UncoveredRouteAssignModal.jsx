@@ -12,6 +12,7 @@ import {
     X
 } from 'lucide-react';
 import RoutePhotoPreviewModal from './RoutePhotoPreviewModal';
+import { isEmployeeAssignedToRoute } from './utils/routeAssignment';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -121,7 +122,7 @@ export default function UncoveredRouteAssignModal({
 
         const ownedRoutes = (!emp._isSupportMember && emp.type !== 'standby')
             ? (allTeamRoutes || [])
-                .filter((r) => String(r.assigned_emp_id) === String(emp.id))
+                .filter((r) => isEmployeeAssignedToRoute(r, emp.id))
                 .map((r) => String(r.name || '').trim())
                 .filter(Boolean)
             : [];

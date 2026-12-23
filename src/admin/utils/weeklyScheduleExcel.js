@@ -75,6 +75,9 @@ function getEmployeeAssignment(record, employee) {
 function getEmployeeRoutes(employee, routes) {
     const assigned = routes
         .filter(function (route) {
+            if (Array.isArray(route.assigned_emp_ids)) {
+                return route.assigned_emp_ids.some(function (id) { return String(id) === String(employee.id); });
+            }
             return String(route.assigned_emp_id) === String(employee.id);
         })
         .map(function (route) { return route.name; });

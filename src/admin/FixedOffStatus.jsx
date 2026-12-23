@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Search, CalendarDays, Users, X, Plus, Pencil, Trash2, Check, SlidersHorizontal } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
 import { showToast } from '../utils/toast';
+import { isEmployeeAssignedToRoute } from './utils/routeAssignment';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -25,7 +26,7 @@ function getTeamName(employee, teams) {
 }
 
 function getRoutes(employee, routes) {
-    const assigned = routes.filter((route) => String(route.assigned_emp_id) === String(employee.id));
+    const assigned = routes.filter((route) => isEmployeeAssignedToRoute(route, employee.id));
     if (assigned.length) return assigned.map((route) => route.name).join(', ');
     return employee.route || employee.route_name || '미지정';
 }

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
 import { fetchMyOrganizationWeeklySchedules } from '../services/organizationScheduleService';
+import { getRouteAssignedEmpIds, isRouteAssigned } from './utils/routeAssignment';
 
 function pad2(val) {
     return String(val).padStart(2, '0');
@@ -98,14 +99,10 @@ export default function AdminHomeOverview({
         );
 
         const assignedRouteIdsByEmp = new Set(
-            routes
-                .filter((route) => route.assigned_emp_id != null && route.assigned_emp_id !== '')
-                .map((route) => String(route.assigned_emp_id))
+            routes.flatMap((route) => getRouteAssignedEmpIds(route).map(String))
         );
 
-        const unassignedRoutesCount = routes.filter(
-            (route) => route.assigned_emp_id == null || route.assigned_emp_id === ''
-        ).length;
+        const unassignedRoutesCount = routes.filter((route) => !isRouteAssigned(route)).length;
 
         const unassignedBaseEmployeesCount = baseEmployees.filter(
             (emp) => !emp.team_id || !assignedRouteIdsByEmp.has(String(emp.id))
@@ -135,9 +132,7 @@ export default function AdminHomeOverview({
                 (emp) => emp.active !== false && String(emp.team_id) === teamIdStr
             );
             const teamRoutes = routes.filter((route) => String(route.team_id) === teamIdStr);
-            const unassignedTeamRoutes = teamRoutes.filter(
-                (route) => route.assigned_emp_id == null || route.assigned_emp_id === ''
-            );
+            const unassignedTeamRoutes = teamRoutes.filter((route) => !isRouteAssigned(route));
 
             // 서버 또는 기기 로컬에서 이번 주 근무표 상태를 확인합니다.
             const remoteMatch = remoteWeeklyRows.find(

@@ -11,6 +11,7 @@ import {
     CalendarDays
 } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
+import { isEmployeeAssignedToRoute } from './utils/routeAssignment';
 
 const MAX_EXTRA_ROUTES = 30;
 
@@ -58,7 +59,7 @@ function formatDays(value) {
 function getRouteNames(employee, routes, teamId) {
     const assigned = routes.filter((route) =>
         String(route.team_id) === String(teamId) &&
-        String(route.assigned_emp_id) === String(employee.id)
+        isEmployeeAssignedToRoute(route, employee.id)
     ).map((route) => route.name).filter(Boolean);
     if (assigned.length > 0) return Array.from(new Set(assigned));
 

@@ -67,7 +67,10 @@ function getEmployeeRoute(emp: Record<string, unknown>, routes: Record<string, u
   if (emp._isSupportMember) return "겸직 지원";
   if (getEmployeeType(emp) === "standby") return "비상 대기";
   const assigned = (routes || []).filter((rt) => {
-    if (String(rt.assigned_emp_id) !== String(emp.id)) return false;
+    const assignedIds = Array.isArray(rt.assigned_emp_ids)
+      ? rt.assigned_emp_ids
+      : (rt.assigned_emp_id != null && rt.assigned_emp_id !== "" ? [rt.assigned_emp_id] : []);
+    if (!assignedIds.some((id) => String(id) === String(emp.id))) return false;
     if (emp.team_id != null && emp.team_id !== "" && rt.team_id != null && rt.team_id !== "") {
       return String(rt.team_id) === String(emp.team_id);
     }
@@ -245,6 +248,7 @@ async function processOrganization(
     const result = generateWeeklySchedule({
       weekStart: nextWeekStart,
       employees: teamEmployeesWithRoutes,
+      routes: routes.filter((rt) => String(rt.team_id) === String(teamObj.id)),
       substitutePermissions: [],
       fixedDaysOff: [],
       substituteWorkHistory: [],

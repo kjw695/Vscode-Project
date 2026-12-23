@@ -39,6 +39,13 @@ import ExtraDayOffRequestsPanel from './ExtraDayOffRequestsPanel';
 import UncoveredRouteAssignModal from './UncoveredRouteAssignModal';
 import RoutePhotoPreviewModal from './RoutePhotoPreviewModal';
 import { buildWeeklyScheduleExportRows, createWeeklyScheduleXlsxBytes } from './utils/weeklyScheduleExcel';
+import { showToast } from '../utils/toast';
+import {
+    getRouteAssignedEmpIds,
+    getRouteSharedOffPolicy,
+    isEmployeeAssignedToRoute,
+    isRouteAssigned
+} from './utils/routeAssignment';
 import { fetchMyOrganizationExcelSettings, fetchMyOrganizationMembersWithUsername } from '../services/organizationExcelSettingsService';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -183,7 +190,7 @@ function getEmployeeRoute(employee, routes) {
     if (employee._isSupportMember) return '겸직 지원';
     if (getEmployeeType(employee) === 'standby') return '비상 대기';
     const assignedRoutes = (routes || []).filter(function (route) {
-        if (String(route.assigned_emp_id) !== String(employee.id)) return false;
+        if (!isEmployeeAssignedToRoute(route, employee.id)) return false;
         // 타 캠프(겸직) 노선이 현재 팀 근무표에 섞여 나오지 않도록 소속 팀 기준으로 필터링합니다.
         if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
             return String(route.team_id) === String(employee.team_id);
@@ -200,7 +207,7 @@ function getEmployeeRoute(employee, routes) {
 function getEmployeeRouteList(employee, routes) {
     if (!employee || employee._isSupportMember || getEmployeeType(employee) === 'standby') return [];
     const assignedRoutes = (routes || []).filter(function (route) {
-        if (String(route.assigned_emp_id) !== String(employee.id)) return false;
+        if (!isEmployeeAssignedToRoute(route, employee.id)) return false;
         if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
             return String(route.team_id) === String(employee.team_id);
         }
@@ -344,6 +351,7 @@ export default function Calendar({
         employees = [],
         teams = [],
         routes = [],
+        setRoutes,
         substitutePermissions = [],
         fixedDaysOff = [],
         substituteWorkHistory = []
@@ -447,6 +455,19 @@ export default function Calendar({
     const [routeAssignTarget, setRouteAssignTarget] = useState(null);
     const [routeAuditModal, setRouteAuditModal] = useState(null); // 'uncovered' | 'duplicate' | null
     const [previewPhotoRoute, setPreviewPhotoRoute] = useState(null);
+
+    // 공동 노선(2명 이상) 중복 경고를 정상 운행으로 확인하여 해당 인원수까지 경고를 숨깁니다.
+    const handleApproveSharedDuplicateRoute = function (routeId, driverCount, routeName) {
+        if (!routeId || typeof setRoutes !== 'function') return;
+        const safeCount = Math.max(2, Number(driverCount) || 2);
+        setRoutes(function (previous) {
+            return previous.map(function (rt) {
+                if (String(rt.id) !== String(routeId)) return rt;
+                return Object.assign({}, rt, { approvedSharedCount: safeCount });
+            });
+        });
+        showToast(routeName + ' 노선을 ' + safeCount + '명 공동 운행으로 확인했습니다. (' + (safeCount + 1) + '명 이상 겹치면 다시 경고)');
+    };
     const [isScheduleSectionCollapsed, setIsScheduleSectionCollapsed] = useState(function () {
         try {
             const saved = localStorage.getItem('admin_schedule_section_collapsed');
@@ -826,7 +847,7 @@ export default function Calendar({
     }, [routes, selectedTeam]);
 
     const unassignedRoutes = teamRoutes.filter(function (route) {
-        return route.assigned_emp_id == null || route.assigned_emp_id === '';
+        return !isRouteAssigned(route);
     });
 
     const calendarDays = useMemo(function () {
@@ -991,14 +1012,35 @@ export default function Calendar({
                     const isRtCovered = extras.some(function (item) {
                         return String(item.routeName || '').trim() === rtName && Boolean(item.assigneeId);
                     });
-                    if (!isRtCovered) {
-                        uncoveredEntries.push({
-                            dateKey: dKey,
-                            dateLabel: dateLabel,
-                            routeName: rtName,
-                            employee: emp
+                    if (isRtCovered) return;
+
+                    // 공동 노선이 '남은 1명 단독 커버' 정책이면, 같은 노선의 공동 담당자 중 출근 중인 인원이 있거나
+                    // 이미 해당 노선에 백업·추가 지원이 들어가 있으면 미배정(빈) 노선으로 잡지 않습니다.
+                    const matchedRoute = teamRoutes.find(function (rt) {
+                        return String(rt.name || '').trim() === rtName;
+                    });
+                    if (matchedRoute && getRouteSharedOffPolicy(matchedRoute) === 'solo_cover') {
+                        const coDriverIds = getRouteAssignedEmpIds(matchedRoute);
+                        const hasWorkingCoDriver = coDriverIds.some(function (coId) {
+                            const coEmp = activeTeamEmployees.find(function (candidate) {
+                                return String(candidate.id) === String(coId);
+                            });
+                            return coEmp && !isOffRecord(dayRecord, coEmp);
                         });
+                        const coveredByAnySub = Array.isArray(dayRecord.subs) && dayRecord.subs.some(function (subItem) {
+                            return String(subItem.routeName || '')
+                                .split(',')
+                                .some(function (part) { return part.trim() === rtName; });
+                        });
+                        if (hasWorkingCoDriver || coveredByAnySub) return;
                     }
+
+                    uncoveredEntries.push({
+                        dateKey: dKey,
+                        dateLabel: dateLabel,
+                        routeName: rtName,
+                        employee: emp
+                    });
                 });
             });
 
@@ -1045,10 +1087,19 @@ export default function Calendar({
 
             driversByRoute.forEach(function (drivers, rtName) {
                 if (drivers.length >= 2) {
+                    const matchedRoute = teamRoutes.find(function (rt) {
+                        return String(rt.name || '').trim() === rtName;
+                    });
+                    const approvedCount = Number(matchedRoute?.approvedSharedCount || 0);
+                    if (approvedCount >= 2 && drivers.length <= approvedCount) {
+                        return;
+                    }
                     duplicateEntries.push({
                         dateKey: dKey,
                         dateLabel: dateLabel,
+                        routeId: matchedRoute ? matchedRoute.id : null,
                         routeName: rtName,
+                        approvedSharedCount: approvedCount,
                         drivers: drivers
                     });
                 }
@@ -1270,16 +1321,35 @@ export default function Calendar({
                             const isRtCovered = extras.some(function (item) {
                                 return String(item.routeName || '').trim() === rtName && Boolean(item.assigneeId);
                             });
-                            if (!isRtCovered) {
-                                uncoveredEntries.push({
-                                    teamId: teamObj.id,
-                                    teamName: teamDisplayName,
-                                    dateKey: dKey,
-                                    dateLabel: dateLabel,
-                                    routeName: rtName,
-                                    employee: emp
+                            if (isRtCovered) return;
+
+                            const matchedRoute = teamRoutesForTeam.find(function (rt) {
+                                return String(rt.name || '').trim() === rtName;
+                            });
+                            if (matchedRoute && getRouteSharedOffPolicy(matchedRoute) === 'solo_cover') {
+                                const coDriverIds = getRouteAssignedEmpIds(matchedRoute);
+                                const hasWorkingCoDriver = coDriverIds.some(function (coId) {
+                                    const coEmp = roster.find(function (candidate) {
+                                        return String(candidate.id) === String(coId);
+                                    });
+                                    return coEmp && !isOffRecord(dayRec, coEmp);
                                 });
+                                const coveredByAnySub = Array.isArray(dayRec.subs) && dayRec.subs.some(function (subItem) {
+                                    return String(subItem.routeName || '')
+                                        .split(',')
+                                        .some(function (part) { return part.trim() === rtName; });
+                                });
+                                if (hasWorkingCoDriver || coveredByAnySub) return;
                             }
+
+                            uncoveredEntries.push({
+                                teamId: teamObj.id,
+                                teamName: teamDisplayName,
+                                dateKey: dKey,
+                                dateLabel: dateLabel,
+                                routeName: rtName,
+                                employee: emp
+                            });
                         });
                     });
 
@@ -1310,12 +1380,21 @@ export default function Calendar({
                     });
                     driversByRoute.forEach(function (drivers, rtName) {
                         if (drivers.length >= 2) {
+                            const matchedRoute = teamRoutesForTeam.find(function (rt) {
+                                return String(rt.name || '').trim() === rtName;
+                            });
+                            const approvedCount = Number(matchedRoute?.approvedSharedCount || 0);
+                            if (approvedCount >= 2 && drivers.length <= approvedCount) {
+                                return;
+                            }
                             duplicateEntries.push({
                                 teamId: teamObj.id,
                                 teamName: teamDisplayName,
                                 dateKey: dKey,
                                 dateLabel: dateLabel,
+                                routeId: matchedRoute ? matchedRoute.id : null,
                                 routeName: rtName,
+                                approvedSharedCount: approvedCount,
                                 drivers: drivers
                             });
                         }
@@ -1517,6 +1596,7 @@ export default function Calendar({
                 const result = generateWeeklySchedule({
                     weekStart: formatDate(weekDates[0]),
                     employees: teamEmployeesWithRoutes,
+                    routes: routes.filter(function (rt) { return String(rt.team_id) === String(teamObj.id); }),
                     substitutePermissions: substitutePermissions || [],
                     fixedDaysOff: fixedDaysOff || [],
                     substituteWorkHistory: substituteWorkHistory || [],
@@ -1734,6 +1814,7 @@ export default function Calendar({
             const result = generateWeeklySchedule({
                 weekStart: formatDate(weekDates[0]),
                 employees: teamEmployeesWithRoutes,
+                routes: teamRoutes,
                 substitutePermissions: substitutePermissions || [],
                 fixedDaysOff: fixedDaysOff || [],
                 substituteWorkHistory: substituteWorkHistory || [],
@@ -2412,7 +2493,7 @@ export default function Calendar({
                 const y = cursorY;
                 cursorY += rowHeight;
 
-                const isBackupEmployee = !routes.some(function (route) { return String(route.assigned_emp_id) === String(employee.id); });
+                const isBackupEmployee = !routes.some(function (route) { return isEmployeeAssignedToRoute(route, employee.id); });
                 ctx.fillStyle = isBackupEmployee ? '#fffbeb' : '#ffffff';
                 ctx.fillRect(tableX, y, tableWidth, rowHeight);
                 ctx.strokeStyle = '#e2e8f0'; ctx.strokeRect(tableX, y, tableWidth, rowHeight);
@@ -3733,7 +3814,7 @@ export default function Calendar({
                                                                                 )}
                                                                                 {(function () {
                                                                                     const photoRt = routes.find(function (rt) {
-                                                                                        return String(rt.assigned_emp_id) === String(employee.id) && Boolean(rt.photoUrl);
+                                                                                        return isEmployeeAssignedToRoute(rt, employee.id) && Boolean(rt.photoUrl);
                                                                                     });
                                                                                     if (!photoRt) return null;
                                                                                     return (
@@ -3841,7 +3922,7 @@ export default function Calendar({
                                                                 )}
                                                                 {(function () {
                                                                     const photoRt = routes.find(function (rt) {
-                                                                        return String(rt.assigned_emp_id) === String(employee.id) && Boolean(rt.photoUrl);
+                                                                        return isEmployeeAssignedToRoute(rt, employee.id) && Boolean(rt.photoUrl);
                                                                     });
                                                                     if (!photoRt) return null;
                                                                     return (
@@ -4082,7 +4163,7 @@ export default function Calendar({
                                 </h3>
                                 <p className="mt-0.5 text-xs text-white/80">
                                     {routeAuditModal === 'duplicate'
-                                        ? '같은 날짜에 2명 이상이 동일 노선에 배정된 항목입니다.'
+                                        ? '정상 공동 노선은 [문제없음 · 공동 확인]을 누르면 해당 인원수까지 경고가 숨겨집니다.'
                                         : '항목을 누르면 바로 빈 노선 배정 창으로 이동합니다.'}
                                 </p>
                             </div>
@@ -4154,17 +4235,31 @@ export default function Calendar({
                                             key={(item.teamId || '') + '-' + item.dateKey + '-' + item.routeName + '-' + idx}
                                             className="rounded-xl border border-rose-200 bg-rose-50/60 px-3.5 py-3"
                                         >
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                {item.teamName && (
-                                                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-extrabold text-[#1b4994]">
-                                                        {item.teamName}
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {item.teamName && (
+                                                        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-extrabold text-[#1b4994]">
+                                                            {item.teamName}
+                                                        </span>
+                                                    )}
+                                                    <span className="rounded bg-rose-600 px-2 py-0.5 text-xs font-black text-white">
+                                                        {item.routeName}
                                                     </span>
+                                                    <span className="text-xs font-black text-slate-800">{item.dateLabel}</span>
+                                                    <span className="text-[11px] font-bold text-rose-700">({item.drivers.length}명 중복)</span>
+                                                </div>
+                                                {item.routeId && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={function () {
+                                                            handleApproveSharedDuplicateRoute(item.routeId, item.drivers.length, item.routeName);
+                                                        }}
+                                                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-black text-emerald-700 transition hover:bg-emerald-100"
+                                                    >
+                                                        <CheckCircle2 size={12} />
+                                                        문제없음 · {item.drivers.length}명 공동 확인
+                                                    </button>
                                                 )}
-                                                <span className="rounded bg-rose-600 px-2 py-0.5 text-xs font-black text-white">
-                                                    {item.routeName}
-                                                </span>
-                                                <span className="text-xs font-black text-slate-800">{item.dateLabel}</span>
-                                                <span className="text-[11px] font-bold text-rose-700">({item.drivers.length}명 중복)</span>
                                             </div>
                                             <div className="mt-2 flex flex-wrap gap-1.5">
                                                 {item.drivers.map(function (drv) {

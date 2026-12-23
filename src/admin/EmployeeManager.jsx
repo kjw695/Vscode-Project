@@ -8,6 +8,13 @@ import BiweeklyPairManager from './BiweeklyPairManager';
 import RegionTeamDropdown from './RegionTeamDropdown';
 import { useAuth } from '../contexts/AuthContext';
 import { useAdminData } from './contexts/DataContext';
+import {
+    getRouteAssignedEmpIds,
+    getRouteAssignedEmployees,
+    isEmployeeAssignedToRoute,
+    isRouteAssigned,
+    withRouteAssignedEmpIds
+} from './utils/routeAssignment';
 
 const DEFAULT_PATTERN = '주 5일';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -130,7 +137,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
     const standbyEmployees = employees.filter((employee) => getNormalizedEmployeeType(employee) === 'standby');
     const employeeRows = useMemo(() => employees.map((employee) => {
         const type = getNormalizedEmployeeType(employee);
-        const assignedRoutes = routes.filter((route) => String(route.assigned_emp_id) === String(employee.id));
+        const assignedRoutes = routes.filter((route) => isEmployeeAssignedToRoute(route, employee.id));
         const supportTeamNames = (Array.isArray(employee.supportTeamIds) ? employee.supportTeamIds : [])
             .map((supId) => teams.find((team) => String(team.id) === String(supId)))
             .filter(Boolean)
@@ -293,7 +300,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         setExcelRotations(initialRotations.filter((rotation) => Array.isArray(safeEmployee.excelRotations) && safeEmployee.excelRotations.includes(rotation)));
         const assignedRouteIds = routes
             .filter((route) =>
-                String(route.assigned_emp_id) === String(safeEmployee.id) &&
+                isEmployeeAssignedToRoute(route, safeEmployee.id) &&
                 String(route.team_id) === String(safeEmployee.team_id)
             )
             .map((route) => String(route.id));
@@ -432,19 +439,18 @@ export default function EmployeeManager({ onBack, embedded = false }) {
             routeIds.includes(String(route.id)) &&
             String(route.team_id) === String(newTeamId)
         );
-        const conflictingRoutes = selectedRoutesForTeam.filter((route) =>
-            route.assigned_emp_id != null &&
-            route.assigned_emp_id !== '' &&
-            String(route.assigned_emp_id) !== String(employeeId)
-        );
-        if (conflictingRoutes.length > 0) {
-            const conflictDetails = conflictingRoutes.map((route) => {
-                const currentDriver = employees.find((employee) =>
-                    String(employee.id) === String(route.assigned_emp_id)
-                );
-                return route.name + ' (' + (currentDriver?.name || '다른 직원') + ')';
+        const newlySharedRoutes = selectedRoutesForTeam.filter((route) => {
+            const currentIds = getRouteAssignedEmpIds(route);
+            const alreadyAssigned = isEmployeeAssignedToRoute(route, employeeId);
+            return !alreadyAssigned && currentIds.length > 0;
+        });
+        if (newlySharedRoutes.length > 0) {
+            const sharedDetails = newlySharedRoutes.map((route) => {
+                const currentDrivers = getRouteAssignedEmployees(route, employees);
+                const driverNames = currentDrivers.map((emp) => emp.name).join(', ') || '다른 직원';
+                return route.name + ' (' + driverNames + ')';
             }).join(', ');
-            if (!window.confirm(conflictDetails + ' 노선은 다른 직원에게 배정되어 있습니다. 선택한 노선을 이 직원에게 옮길까요?')) return;
+            if (!window.confirm(sharedDetails + ' 노선은 이미 다른 직원이 담당 중입니다. 이 직원도 공동 배치로 함께 추가할까요?')) return;
         }
 
         if (editingNewEmployee) {
@@ -461,7 +467,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
         }
 
         // 저장 시 이 직원의 노선 배정을 선택 목록과 일치시킵니다.
-        // 체크를 해제한 노선은 미배정으로 되돌리고, 다른 직원의 노선은 확인 후 넘깁니다.
+        // 공동 배치된 다른 직원은 유지하면서 이 직원만 추가하거나 해제합니다.
         const selectedRouteIdSet = new Set(selectedRoutesForTeam.map((route) => String(route.id)));
         const normalizedEmployeeId = String(employeeId).trim() !== '' && Number.isFinite(Number(employeeId))
             ? Number(employeeId)
@@ -473,18 +479,23 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                 String(route.team_id) === String(newTeamId);
 
             if (isSelectedForThisTeam) {
-                return { ...route, assigned_emp_id: normalizedEmployeeId };
+                const currentIds = getRouteAssignedEmpIds(route);
+                if (currentIds.some((id) => String(id) === String(employeeId))) {
+                    return route;
+                }
+                return withRouteAssignedEmpIds(route, [...currentIds, normalizedEmployeeId]);
             }
 
-            const assignedToThisEmployee =
-                route.assigned_emp_id != null &&
-                String(route.assigned_emp_id) === String(employeeId);
+            const assignedToThisEmployee = isEmployeeAssignedToRoute(route, employeeId);
             const belongsToEditedTeam =
                 String(route.team_id) === String(newTeamId) ||
                 String(route.team_id) === String(selectedEmployee.team_id);
 
             if (assignedToThisEmployee && (newType === 'sub' || newType === 'standby' || belongsToEditedTeam)) {
-                return { ...route, assigned_emp_id: null };
+                const remainingIds = getRouteAssignedEmpIds(route).filter(
+                    (id) => String(id) !== String(employeeId)
+                );
+                return withRouteAssignedEmpIds(route, remainingIds);
             }
             return route;
         }));
@@ -1472,13 +1483,20 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                         </button>
                                     )}
                                     {teamRoutes.filter((route) => {
-                                        const matchesTab = routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '');
+                                        const matchesTab = routeListFilter === 'all' || (routeListFilter === 'assigned' ? isRouteAssigned(route) : !isRouteAssigned(route));
                                         const kw = routeSearch.trim().toLowerCase();
                                         const matchesKw = !kw || String(route.name || '').toLowerCase().includes(kw);
                                         return matchesTab && matchesKw;
                                     }).map((route) => {
                                         const selected = editRouteIds.includes(String(route.id));
-                                        const assignedEmployee = employees.find((employee) => String(employee.id) === String(route.assigned_emp_id));
+                                        const assignedEmployees = getRouteAssignedEmployees(route, employees);
+                                        const assignedToMe = isEmployeeAssignedToRoute(route, selectedEmployee?.id);
+                                        const otherDrivers = assignedEmployees.filter((emp) => String(emp.id) !== String(selectedEmployee?.id));
+                                        const statusLabel = assignedEmployees.length === 0
+                                            ? '미배정'
+                                            : assignedToMe
+                                                ? (otherDrivers.length > 0 ? `현재 담당 · 공동(${otherDrivers.map((e) => e.name).join(', ')})` : '현재 담당')
+                                                : `담당: ${assignedEmployees.map((e) => e.name).join(', ')}`;
                                         return (
                                             <button
                                                 key={route.id}
@@ -1492,14 +1510,14 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                     </span>
                                                     <span className="truncate">{route.name}</span>
                                                 </span>
-                                                <span className={'shrink-0 text-[10px] ' + (!assignedEmployee ? 'text-emerald-600' : String(route.assigned_emp_id) === String(selectedEmployee?.id) ? 'text-indigo-600' : 'text-slate-400')}>
-                                                    {!assignedEmployee ? '미배정' : String(route.assigned_emp_id) === String(selectedEmployee?.id) ? '현재 담당' : '담당: ' + assignedEmployee.name}
+                                                <span className={'shrink-0 text-[10px] ' + (assignedEmployees.length === 0 ? 'text-emerald-600' : assignedToMe ? 'text-indigo-600' : 'text-slate-400')}>
+                                                    {statusLabel}
                                                 </span>
                                             </button>
                                         );
                                     })}
                                     {teamRoutes.filter((route) => {
-                                        const matchesTab = routeListFilter === 'all' || (routeListFilter === 'assigned' ? route.assigned_emp_id != null && route.assigned_emp_id !== '' : route.assigned_emp_id == null || route.assigned_emp_id === '');
+                                        const matchesTab = routeListFilter === 'all' || (routeListFilter === 'assigned' ? isRouteAssigned(route) : !isRouteAssigned(route));
                                         const kw = routeSearch.trim().toLowerCase();
                                         const matchesKw = !kw || String(route.name || '').toLowerCase().includes(kw);
                                         return matchesTab && matchesKw;

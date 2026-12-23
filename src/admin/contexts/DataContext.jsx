@@ -15,6 +15,11 @@ import {
     saveMyOrganizationAdminState,
     subscribeToOrganizationAdminState
 } from '../../services/teamService';
+import {
+    getRouteAssignedEmpIds,
+    isEmployeeAssignedToRoute,
+    withRouteAssignedEmpIds
+} from '../utils/routeAssignment';
 
 const DataContext = createContext(null);
 const LEGACY_KEYS = {
@@ -561,25 +566,38 @@ export function DataProvider({ children }) {
             updatedEmployee.type === 'sub' ||
             updatedEmployee.type === 'standby'
         ) {
-            updateRoutes((previous) => previous.map((route) =>
-                String(route.assigned_emp_id) === String(updatedEmployee.id)
-                    ? { ...route, assigned_emp_id: null }
-                    : route
-            ));
+            updateRoutes((previous) => previous.map((route) => {
+                if (!isEmployeeAssignedToRoute(route, updatedEmployee.id)) return route;
+                const remainingIds = getRouteAssignedEmpIds(route).filter(
+                    (id) => String(id) !== String(updatedEmployee.id)
+                );
+                return withRouteAssignedEmpIds(route, remainingIds);
+            }));
         }
     }, [employees, updateEmployees, updateRoutes]);
 
     const assignRoute = useCallback((routeId, empId) => {
-        const finalEmpId = empId === '' ? null : (isNaN(Number(empId)) ? empId : Number(empId));
+        const finalEmpId = empId === '' || empId == null ? null : (isNaN(Number(empId)) ? empId : Number(empId));
         updateRoutes((previous) => previous.map((route) =>
-            String(route.id) === String(routeId) ? { ...route, assigned_emp_id: finalEmpId } : route
+            String(route.id) === String(routeId)
+                ? withRouteAssignedEmpIds(route, finalEmpId === null ? [] : [finalEmpId])
+                : route
+        ));
+    }, [updateRoutes]);
+
+    const assignRouteEmployees = useCallback((routeId, empIds, extraFields = {}) => {
+        const normalizedIds = (Array.isArray(empIds) ? empIds : [])
+            .filter((id) => id !== '' && id != null)
+            .map((id) => (isNaN(Number(id)) ? id : Number(id)));
+        updateRoutes((previous) => previous.map((route) =>
+            String(route.id) === String(routeId)
+                ? withRouteAssignedEmpIds(route, normalizedIds, extraFields)
+                : route
         ));
     }, [updateRoutes]);
 
     const getEmployeeRouteNames = useCallback((employeeId) => {
-        const assigned = routes.filter((route) =>
-            String(route.assigned_emp_id) === String(employeeId)
-        );
+        const assigned = routes.filter((route) => isEmployeeAssignedToRoute(route, employeeId));
         return assigned.length > 0 ? assigned.map((route) => route.name).join(', ') : '미지정';
     }, [routes]);
 
@@ -601,6 +619,7 @@ export function DataProvider({ children }) {
         routes,
         setRoutes: updateRoutes,
         assignRoute,
+        assignRouteEmployees,
         getEmployeeRouteNames,
         scope,
         syncStatus,
