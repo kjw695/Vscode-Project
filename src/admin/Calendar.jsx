@@ -2562,18 +2562,23 @@ export default function Calendar({
     };
 
     const handleDownloadWeeklyExcel = async function () {
-        // 전체 팀 / 지역 전체 보기에서는 생성된 모든 팀의 행을 하나의 엑셀 시트로 통합해 다운로드합니다.
+        // 전체 팀 / 지역 전체 보기에서는 생성된 모든 팀의 행(겸직 지원자 포함)을 하나의 엑셀 시트로 통합해 다운로드합니다.
+        const skippedUnscheduledTeams = isMultiTeamView
+            ? multiTeamSections
+                .filter(function (sec) { return !sec.hasSchedule && sec.team; })
+                .map(function (sec) { return sec.teamDisplayName; })
+            : [];
+
         const exportTargets = isMultiTeamView
             ? multiTeamSections
                 .filter(function (sec) { return sec.hasSchedule && sec.team; })
                 .map(function (sec) {
-                    const secEmployees = employees.filter(function (emp) {
-                        return emp.active !== false && String(emp.team_id) === String(sec.team.id);
-                    });
                     return {
                         team: sec.team,
-                        employees: secEmployees,
-                        routes: routes.filter(function (rt) { return String(rt.team_id) === String(sec.team.id); }),
+                        employees: Array.isArray(sec.roster) ? sec.roster : [],
+                        routes: Array.isArray(sec.teamRoutes)
+                            ? sec.teamRoutes
+                            : routes.filter(function (rt) { return String(rt.team_id) === String(sec.team.id); }),
                         schedule: sec.schedule
                     };
                 })
@@ -2589,6 +2594,15 @@ export default function Calendar({
         if (exportTargets.length === 0) {
             window.alert('먼저 자동 생성으로 주간 근무표를 만들어주세요.');
             return;
+        }
+
+        if (skippedUnscheduledTeams.length > 0) {
+            const proceed = window.confirm(
+                '아래 팀은 이번 주 근무표가 아직 생성되지 않아 엑셀에서 제외됩니다.\n' +
+                '• ' + skippedUnscheduledTeams.join('\n• ') + '\n\n' +
+                '생성된 ' + exportTargets.length + '개 팀만 먼저 다운로드할까요?'
+            );
+            if (!proceed) return;
         }
 
         try {
