@@ -66,18 +66,21 @@ function getEmployeeRoute(emp: Record<string, unknown>, routes: Record<string, u
   if (!emp) return "미지정";
   if (emp._isSupportMember) return "겸직 지원";
   if (getEmployeeType(emp) === "standby") return "비상 대기";
-  const assigned = (routes || []).filter((rt) => {
-    const assignedIds = Array.isArray(rt.assigned_emp_ids)
-      ? rt.assigned_emp_ids
-      : (rt.assigned_emp_id != null && rt.assigned_emp_id !== "" ? [rt.assigned_emp_id] : []);
-    if (!assignedIds.some((id) => String(id) === String(emp.id))) return false;
+  const teamScopedRoutes = (routes || []).filter((rt) => {
     if (emp.team_id != null && emp.team_id !== "" && rt.team_id != null && rt.team_id !== "") {
       return String(rt.team_id) === String(emp.team_id);
     }
     return true;
   });
+  const assigned = teamScopedRoutes.filter((rt) => {
+    const assignedIds = Array.isArray(rt.assigned_emp_ids)
+      ? rt.assigned_emp_ids
+      : (rt.assigned_emp_id != null && rt.assigned_emp_id !== "" ? [rt.assigned_emp_id] : []);
+    return assignedIds.some((id) => String(id) === String(emp.id));
+  });
   if (assigned.length > 0) return assigned.map((r) => String(r.name || "")).filter(Boolean).join(", ");
   if (getEmployeeType(emp) === "sub") return "백업";
+  if (teamScopedRoutes.length > 0) return "미지정";
   return String(emp.route || emp.routeName || emp.route_name || "미지정");
 }
 

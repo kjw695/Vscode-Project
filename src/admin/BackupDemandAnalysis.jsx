@@ -57,11 +57,13 @@ function formatDays(value) {
 }
 
 function getRouteNames(employee, routes, teamId) {
-    const assigned = routes.filter((route) =>
-        String(route.team_id) === String(teamId) &&
-        isEmployeeAssignedToRoute(route, employee.id)
-    ).map((route) => route.name).filter(Boolean);
+    const teamScopedRoutes = routes.filter((route) => String(route.team_id) === String(teamId));
+    const assigned = teamScopedRoutes
+        .filter((route) => isEmployeeAssignedToRoute(route, employee.id))
+        .map((route) => route.name)
+        .filter(Boolean);
     if (assigned.length > 0) return Array.from(new Set(assigned));
+    if (teamScopedRoutes.length > 0) return [];
 
     const legacyRoute = employee.route || employee.routeName || employee.route_name;
     if (legacyRoute && String(legacyRoute).trim() && String(legacyRoute).trim() !== '미지정') {

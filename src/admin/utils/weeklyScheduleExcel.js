@@ -73,7 +73,13 @@ function getEmployeeAssignment(record, employee) {
 }
 
 function getEmployeeRoutes(employee, routes) {
-    const assigned = routes
+    const teamScopedRoutes = (Array.isArray(routes) ? routes : []).filter(function (route) {
+        if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
+            return String(route.team_id) === String(employee.team_id);
+        }
+        return true;
+    });
+    const assigned = teamScopedRoutes
         .filter(function (route) {
             if (Array.isArray(route.assigned_emp_ids)) {
                 return route.assigned_emp_ids.some(function (id) { return String(id) === String(employee.id); });
@@ -82,6 +88,7 @@ function getEmployeeRoutes(employee, routes) {
         })
         .map(function (route) { return route.name; });
     if (assigned.length > 0) return normalizeCommaList(assigned);
+    if (teamScopedRoutes.length > 0) return '';
     return normalizeCommaList(employee.route || employee.routeName || employee.route_name || '');
 }
 

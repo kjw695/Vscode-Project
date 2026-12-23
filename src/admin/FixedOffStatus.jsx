@@ -26,8 +26,15 @@ function getTeamName(employee, teams) {
 }
 
 function getRoutes(employee, routes) {
-    const assigned = routes.filter((route) => isEmployeeAssignedToRoute(route, employee.id));
+    const teamScopedRoutes = (routes || []).filter((route) => {
+        if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
+            return String(route.team_id) === String(employee.team_id);
+        }
+        return true;
+    });
+    const assigned = teamScopedRoutes.filter((route) => isEmployeeAssignedToRoute(route, employee.id));
     if (assigned.length) return assigned.map((route) => route.name).join(', ');
+    if (teamScopedRoutes.length > 0) return '미지정';
     return employee.route || employee.route_name || '미지정';
 }
 

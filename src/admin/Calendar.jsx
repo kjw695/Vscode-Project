@@ -189,31 +189,39 @@ function getEmployeeRoute(employee, routes) {
     if (!employee) return '미지정';
     if (employee._isSupportMember) return '겸직 지원';
     if (getEmployeeType(employee) === 'standby') return '비상 대기';
-    const assignedRoutes = (routes || []).filter(function (route) {
-        if (!isEmployeeAssignedToRoute(route, employee.id)) return false;
+    const teamScopedRoutes = (routes || []).filter(function (route) {
         // 타 캠프(겸직) 노선이 현재 팀 근무표에 섞여 나오지 않도록 소속 팀 기준으로 필터링합니다.
         if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
             return String(route.team_id) === String(employee.team_id);
         }
         return true;
     });
+    const assignedRoutes = teamScopedRoutes.filter(function (route) {
+        return isEmployeeAssignedToRoute(route, employee.id);
+    });
     if (assignedRoutes.length > 0) {
         return assignedRoutes.map(function (route) { return route.name; }).join(', ');
     }
     if (getEmployeeType(employee) === 'sub') return '백업';
+    // 팀에 노선이 등록되어 있다면 노선 배치가 단일 기준이므로, 배정 해제 시 예전 employee.route가 되살아나지 않게 막습니다.
+    if (teamScopedRoutes.length > 0) return '미지정';
     return employee.route || employee.routeName || employee.route_name || '미지정';
 }
 
 function getEmployeeRouteList(employee, routes) {
     if (!employee || employee._isSupportMember || getEmployeeType(employee) === 'standby') return [];
-    const assignedRoutes = (routes || []).filter(function (route) {
-        if (!isEmployeeAssignedToRoute(route, employee.id)) return false;
+    const teamScopedRoutes = (routes || []).filter(function (route) {
         if (employee.team_id != null && employee.team_id !== '' && route.team_id != null && route.team_id !== '') {
             return String(route.team_id) === String(employee.team_id);
         }
         return true;
-    }).map(function (route) { return String(route.name || '').trim(); }).filter(Boolean);
+    });
+    const assignedRoutes = teamScopedRoutes
+        .filter(function (route) { return isEmployeeAssignedToRoute(route, employee.id); })
+        .map(function (route) { return String(route.name || '').trim(); })
+        .filter(Boolean);
     if (assignedRoutes.length > 0) return assignedRoutes;
+    if (teamScopedRoutes.length > 0) return [];
     return String(employee.route || employee.routeName || employee.route_name || '')
         .split(',')
         .map(function (item) { return item.trim(); })
