@@ -34,6 +34,7 @@ import { useAuth } from '../contexts/AuthContext';
 export default function AdminLayoutShell({
     currentView,
     scheduleSubMode,
+    offSubMode = 'fixed',
     onNavigate,
     onBack,
     profile,
@@ -60,6 +61,7 @@ export default function AdminLayoutShell({
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
     const [isScheduleGroupOpen, setIsScheduleGroupOpen] = useState(true);
+    const [isOffGroupOpen, setIsOffGroupOpen] = useState(true);
     const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
     const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
     const [loginTab, setLoginTab] = useState('otp'); // 'otp' | 'password' | 'social'
@@ -215,8 +217,12 @@ export default function AdminLayoutShell({
         },
         {
             key: 'fixedOff',
-            label: '고정 휴무',
-            icon: CalendarDays
+            label: '휴무 설정',
+            icon: CalendarDays,
+            children: [
+                { subKey: 'fixed', label: '고정 휴무' },
+                { subKey: 'preferred', label: '선호 휴무' }
+            ]
         },
         {
             key: 'requests',
@@ -291,6 +297,8 @@ export default function AdminLayoutShell({
                         const Icon = item.icon;
                         const isActive = currentView === item.key;
                         const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+                        const isGroupOpen = item.key === 'schedule' ? isScheduleGroupOpen : isOffGroupOpen;
+                        const activeSubMode = item.key === 'schedule' ? (scheduleSubMode || 'weekly') : (offSubMode || 'fixed');
 
                         return (
                             <li key={item.key}>
@@ -299,13 +307,14 @@ export default function AdminLayoutShell({
                                     title={collapsed ? item.label : undefined}
                                     onClick={() => {
                                         if (hasChildren) {
+                                            const setGroupOpen = item.key === 'schedule' ? setIsScheduleGroupOpen : setIsOffGroupOpen;
                                             if (collapsed) {
-                                                handleSelectMenu('schedule', scheduleSubMode || 'weekly');
-                                            } else if (currentView === 'schedule') {
-                                                setIsScheduleGroupOpen((open) => !open);
+                                                handleSelectMenu(item.key, activeSubMode);
+                                            } else if (currentView === item.key) {
+                                                setGroupOpen((open) => !open);
                                             } else {
-                                                setIsScheduleGroupOpen(true);
-                                                handleSelectMenu('schedule', scheduleSubMode || 'weekly');
+                                                setGroupOpen(true);
+                                                handleSelectMenu(item.key, activeSubMode);
                                             }
                                         } else {
                                             handleSelectMenu(item.key);
@@ -324,7 +333,7 @@ export default function AdminLayoutShell({
                                             {renderBadge(item.badge, item.badgeTone, false)}
                                             {hasChildren && (
                                                 <span className="ml-auto text-blue-200/80">
-                                                    {isScheduleGroupOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                                                    {isGroupOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                                                 </span>
                                             )}
                                         </>
@@ -332,15 +341,15 @@ export default function AdminLayoutShell({
                                     {collapsed && renderBadge(item.badge, item.badgeTone, true)}
                                 </button>
 
-                                {hasChildren && !collapsed && isScheduleGroupOpen && (
+                                {hasChildren && !collapsed && isGroupOpen && (
                                     <ul className="mt-0.5 space-y-0.5 pl-9 pr-1">
                                         {item.children.map((sub) => {
-                                            const isSubActive = currentView === 'schedule' && scheduleSubMode === sub.subKey;
+                                            const isSubActive = currentView === item.key && activeSubMode === sub.subKey;
                                             return (
                                                 <li key={sub.subKey}>
                                                     <button
                                                         type="button"
-                                                        onClick={() => handleSelectMenu('schedule', sub.subKey)}
+                                                        onClick={() => handleSelectMenu(item.key, sub.subKey)}
                                                         className={`flex w-full items-center rounded-md px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
                                                             isSubActive
                                                                 ? 'bg-white/15 font-bold text-sky-200'

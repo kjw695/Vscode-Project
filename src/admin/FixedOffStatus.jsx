@@ -49,6 +49,12 @@ function getFixedDays(employee, week = 'common') {
     return days.filter((day) => Number.isInteger(Number(day)) && Number(day) >= 0 && Number(day) <= 6).map(Number);
 }
 
+function getPreferredDays(employee) {
+    const days = Array.isArray(employee?.preferredOffWeekdays) ? employee.preferredOffWeekdays : [];
+    return [...new Set(days.filter((day) => Number.isInteger(Number(day)) && Number(day) >= 0 && Number(day) <= 6).map(Number))]
+        .sort((a, b) => a - b);
+}
+
 function hasFixedOffOnDay(employee, dayIndex) {
     if (getPattern(employee).includes('격주')) {
         return getFixedDays(employee, 'short').includes(dayIndex) ||
@@ -57,7 +63,9 @@ function hasFixedOffOnDay(employee, dayIndex) {
     return getFixedDays(employee, 'common').includes(dayIndex);
 }
 
-export default function FixedOffStatus({ onBack, embedded = false }) {
+export default function FixedOffStatus({ onBack, embedded = false, mode = 'fixed' }) {
+    const isPreferredMode = mode === 'preferred';
+    const modeLabel = isPreferredMode ? '선호 휴무' : '고정 휴무';
     const { employees = [], setEmployees, teams = [], routes = [], regions: savedRegions = [] } = useAdminData();
     const [search, setSearch] = useState('');
     const [regionFilter, setRegionFilter] = useState('all');
@@ -116,13 +124,16 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
         () => employees.filter((employee) => employee.active !== false),
         [employees]
     );
-    const fixedEmployees = useMemo(() => activeEmployees.filter((employee) =>
-        employee.hasFixedOffDays && (
+    const fixedEmployees = useMemo(() => activeEmployees.filter((employee) => {
+        if (isPreferredMode) {
+            return getPreferredDays(employee).length > 0;
+        }
+        return employee.hasFixedOffDays && (
             getFixedDays(employee, 'short').length > 0 ||
             getFixedDays(employee, 'long').length > 0 ||
             getFixedDays(employee, 'common').length > 0
-        )
-    ), [activeEmployees]);
+        );
+    }), [activeEmployees, isPreferredMode]);
 
     const editingEmployee = useMemo(
         () => activeEmployees.find((emp) => String(emp.id) === String(editingEmployeeId)) || null,
@@ -155,7 +166,7 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
             return;
         }
         setEditingEmployeeId(employee.id);
-        setDraftCommonDays(getFixedDays(employee, 'common'));
+        setDraftCommonDays(isPreferredMode ? getPreferredDays(employee) : getFixedDays(employee, 'common'));
         setDraftShortDays(getFixedDays(employee, 'short'));
         setDraftLongDays(getFixedDays(employee, 'long'));
         setIsEditModalOpen(true);
@@ -169,18 +180,20 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
 
     const handleClearFixedOff = (employee, closeModal = false) => {
         if (!employee) return;
-        if (!window.confirm(`${employee.name || '직원'}님의 고정 휴무 설정을 해제할까요?`)) return;
-        setEmployees((prev) => prev.map((emp) => (
-            String(emp.id) === String(employee.id)
-                ? {
-                    ...emp,
-                    hasFixedOffDays: false,
-                    fixedOffWeekdays: [],
-                    fixedOffWeekdaysByWeek: null
-                }
-                : emp
-        )));
-        showToast(`${employee.name || '직원'}님의 고정 휴무가 해제되었습니다.`);
+        if (!window.confirm(`${employee.name || '직원'}님의 ${modeLabel} 설정을 해제할까요?`)) return;
+        setEmployees((prev) => prev.map((emp) => {
+            if (String(emp.id) !== String(employee.id)) return emp;
+            if (isPreferredMode) {
+                return { ...emp, preferredOffWeekdays: [] };
+            }
+            return {
+                ...emp,
+                hasFixedOffDays: false,
+                fixedOffWeekdays: [],
+                fixedOffWeekdaysByWeek: null
+            };
+        }));
+        showToast(`${employee.name || '직원'}님의 ${modeLabel}가 해제되었습니다.`);
         if (closeModal) {
             setIsEditModalOpen(false);
             setEditingEmployeeId(null);
@@ -189,6 +202,21 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
 
     const handleSaveFixedOff = () => {
         if (!editingEmployee) return;
+        if (isPreferredMode) {
+            const nextPreferred = [...draftCommonDays].sort((a, b) => a - b);
+            setEmployees((prev) => prev.map((emp) => (
+                String(emp.id) === String(editingEmployee.id)
+                    ? { ...emp, preferredOffWeekdays: nextPreferred }
+                    : emp
+            )));
+            showToast(nextPreferred.length > 0
+                ? `${editingEmployee.name || '직원'}님의 선호 휴무를 저장했습니다.`
+                : `${editingEmployee.name || '직원'}님의 선호 휴무가 해제되었습니다.`);
+            setIsEditModalOpen(false);
+            setEditingEmployeeId(null);
+            return;
+        }
+
         const isBiweekly = getPattern(editingEmployee).includes('격주');
         const hasAny = isBiweekly
             ? (draftShortDays.length > 0 || draftLongDays.length > 0)
@@ -223,7 +251,7 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
         setEditingEmployeeId(null);
     };
 
-    // 지역 · 근무조 · 팀 필터가 적용된 고정 휴무 직원 목록 (요일별 집계에도 반영)
+    // 지역 · 근무조 · 팀 필터가 적용된 고정/선호 휴무 직원 목록 (요일별 집계에도 반영)
     const scopedFixedEmployees = useMemo(() => fixedEmployees.filter((employee) => {
         if (regionFilter !== 'all' && getTeamRegionName(employee, teams) !== regionFilter) return false;
         if (shiftFilter !== 'all' && getTeamShiftKey(employee, teams) !== shiftFilter) return false;
@@ -234,8 +262,12 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
     const counts = useMemo(() => WEEKDAYS.map((day, index) => ({
         day,
         index,
-        count: scopedFixedEmployees.filter((employee) => hasFixedOffOnDay(employee, index)).length
-    })), [scopedFixedEmployees]);
+        count: scopedFixedEmployees.filter((employee) => (
+            isPreferredMode
+                ? getPreferredDays(employee).includes(index)
+                : hasFixedOffOnDay(employee, index)
+        )).length
+    })), [scopedFixedEmployees, isPreferredMode]);
 
     const filtered = useMemo(() => {
         const keyword = search.trim().toLowerCase();
@@ -244,10 +276,14 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
             const routesText = getRoutes(employee, routes);
             const matchesSearch = !keyword ||
                 [employee.name, teamName, routesText].some((value) => String(value).toLowerCase().includes(keyword));
-            const matchesWeekday = selectedWeekday === null || hasFixedOffOnDay(employee, selectedWeekday);
+            const matchesWeekday = selectedWeekday === null || (
+                isPreferredMode
+                    ? getPreferredDays(employee).includes(selectedWeekday)
+                    : hasFixedOffOnDay(employee, selectedWeekday)
+            );
             return matchesSearch && matchesWeekday;
         }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko'));
-    }, [scopedFixedEmployees, search, selectedWeekday, teams, routes]);
+    }, [scopedFixedEmployees, search, selectedWeekday, teams, routes, isPreferredMode]);
 
     return (
         <div className={`${embedded ? 'w-full px-4 py-4 sm:px-6 sm:py-5 ' : 'admin-safe-top min-h-screen '}flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800`}>
@@ -258,15 +294,19 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                     </button>
                 )}
                 <div className="min-w-0 flex-1">
-                    <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">고정 휴무 현황</h1>
-                    <p className="text-xs text-gray-500">요일 카드로 필터링하고, 여기서 바로 직원의 고정 휴무를 설정하거나 해제할 수 있습니다.</p>
+                    <h1 className="truncate text-lg font-black text-slate-900 sm:text-xl">{modeLabel} 현황</h1>
+                    <p className="text-xs text-gray-500">
+                        {isPreferredMode
+                            ? '자동 근무표 생성 시 배정 확률을 높여주는 직원별 선호 휴무 요일을 확인하고 직접 설정·해제할 수 있습니다.'
+                            : '요일 카드로 필터링하고, 여기서 바로 직원의 고정 휴무를 설정하거나 해제할 수 있습니다.'}
+                    </p>
                 </div>
                 <button
                     type="button"
                     onClick={() => openEditModalForEmployee(null)}
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1b4994] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0d2a5c]"
                 >
-                    <Plus size={15} /> 고정 휴무 설정
+                    <Plus size={15} /> {modeLabel} 설정
                 </button>
             </header>
 
@@ -340,8 +380,12 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                 <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                     <div className="mb-3 flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                            <h2 className="text-sm font-black">요일별 고정 휴무 인원</h2>
-                            <p className="mt-0.5 text-xs leading-5 text-slate-500">격주 직원은 두 주 중 해당 요일이 고정 휴무인 경우 한 명으로 집계합니다.</p>
+                            <h2 className="text-sm font-black">요일별 {modeLabel} 인원</h2>
+                            <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                                {isPreferredMode
+                                    ? '같은 요일에 단독 선호 시 우선 배정되며, 여러 명이 겹치면 균등 확률로 배정됩니다.'
+                                    : '격주 직원은 두 주 중 해당 요일이 고정 휴무인 경우 한 명으로 집계합니다.'}
+                            </p>
                         </div>
                         <span className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-700">{scopedFixedEmployees.length}명</span>
                     </div>
@@ -375,7 +419,7 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                         <div className="flex items-center gap-2">
                             <Users size={17} className="shrink-0 text-[#1b4994]" />
                             <h2 className="text-sm font-black text-slate-900">
-                                {selectedWeekday === null ? '직원별 고정 휴무' : WEEKDAYS[selectedWeekday] + '요일 고정 휴무 직원'}
+                                {selectedWeekday === null ? `직원별 ${modeLabel}` : `${WEEKDAYS[selectedWeekday]}요일 ${modeLabel} 직원`}
                             </h2>
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600">{filtered.length}명</span>
                             {selectedWeekday !== null && (
@@ -402,15 +446,15 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                     <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center">
                         <CalendarDays size={30} className="mx-auto text-slate-300" />
                         <p className="mt-3 text-sm font-bold text-slate-700">
-                            {selectedWeekday === null ? '표시할 고정 휴무 직원이 없습니다.' : WEEKDAYS[selectedWeekday] + '요일에 고정 휴무가 설정된 직원이 없습니다.'}
+                            {selectedWeekday === null ? `표시할 ${modeLabel} 직원이 없습니다.` : `${WEEKDAYS[selectedWeekday]}요일에 ${modeLabel}가 설정된 직원이 없습니다.`}
                         </p>
-                        <p className="mt-1 text-xs text-slate-500">우측 상단의 [고정 휴무 설정] 버튼으로 바로 등록할 수 있습니다.</p>
+                        <p className="mt-1 text-xs text-slate-500">우측 상단의 [{modeLabel} 설정] 버튼으로 바로 등록할 수 있습니다.</p>
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                         {filtered.map((employee) => {
-                            const isBiweekly = getPattern(employee).includes('격주');
-                            const commonDays = getFixedDays(employee, 'common');
+                            const isBiweekly = !isPreferredMode && getPattern(employee).includes('격주');
+                            const commonDays = isPreferredMode ? getPreferredDays(employee) : getFixedDays(employee, 'common');
                             const shortDays = getFixedDays(employee, 'short');
                             const longDays = getFixedDays(employee, 'long');
                             return (
@@ -469,7 +513,7 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                     <div className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
                         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
                             <h2 className="text-base font-black text-slate-900">
-                                {editingEmployee ? `${editingEmployee.name} 고정 휴무 설정` : '고정 휴무 설정할 직원 선택'}
+                                {editingEmployee ? `${editingEmployee.name} ${modeLabel} 설정` : `${modeLabel} 설정할 직원 선택`}
                             </h2>
                             <button
                                 type="button"
@@ -495,11 +539,13 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                                 </label>
                                 <div className="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
                                     {modalCandidateEmployees.map((emp) => {
-                                        const isSet = Boolean(emp.hasFixedOffDays && (
-                                            getFixedDays(emp, 'common').length > 0 ||
-                                            getFixedDays(emp, 'short').length > 0 ||
-                                            getFixedDays(emp, 'long').length > 0
-                                        ));
+                                        const isSet = isPreferredMode
+                                            ? getPreferredDays(emp).length > 0
+                                            : Boolean(emp.hasFixedOffDays && (
+                                                getFixedDays(emp, 'common').length > 0 ||
+                                                getFixedDays(emp, 'short').length > 0 ||
+                                                getFixedDays(emp, 'long').length > 0
+                                            ));
                                         return (
                                             <button
                                                 key={emp.id}
@@ -549,7 +595,7 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                                     </button>
                                 </div>
 
-                                {getPattern(editingEmployee).includes('격주') ? (
+                                {!isPreferredMode && getPattern(editingEmployee).includes('격주') ? (
                                     <div className="space-y-3">
                                         <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                                             <p className="mb-2 text-xs font-black text-indigo-800">
@@ -602,7 +648,9 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                                     </div>
                                 ) : (
                                     <div>
-                                        <p className="mb-2 text-xs font-black text-slate-700">매주 고정 휴무 요일 선택</p>
+                                        <p className="mb-2 text-xs font-black text-slate-700">
+                                            {isPreferredMode ? '선호하는 휴무 요일 선택' : '매주 고정 휴무 요일 선택'}
+                                        </p>
                                         <div className="grid grid-cols-7 gap-1.5">
                                             {WEEKDAYS.map((day, idx) => {
                                                 const selected = draftCommonDays.includes(idx);
@@ -613,7 +661,7 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                                                         onClick={() => toggleDayInList(setDraftCommonDays, idx)}
                                                         className={`rounded-xl py-2.5 text-sm font-black transition ${
                                                             selected
-                                                                ? 'bg-[#1b4994] text-white shadow-sm'
+                                                                ? (isPreferredMode ? 'bg-sky-600 text-white shadow-sm' : 'bg-[#1b4994] text-white shadow-sm')
                                                                 : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-[#1b4994]'
                                                         }`}
                                                     >
@@ -623,19 +671,19 @@ export default function FixedOffStatus({ onBack, embedded = false }) {
                                             })}
                                         </div>
                                         <p className="mt-2 text-[11px] text-slate-400">
-                                            모든 요일 선택을 해제하고 저장하면 고정 휴무가 해제됩니다.
+                                            모든 요일 선택을 해제하고 저장하면 {modeLabel}가 해제됩니다.
                                         </p>
                                     </div>
                                 )}
 
                                 <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                                    {editingEmployee.hasFixedOffDays ? (
+                                    {(isPreferredMode ? getPreferredDays(editingEmployee).length > 0 : editingEmployee.hasFixedOffDays) ? (
                                         <button
                                             type="button"
                                             onClick={() => handleClearFixedOff(editingEmployee, true)}
                                             className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-100"
                                         >
-                                            <Trash2 size={13} /> 고정 휴무 해제
+                                            <Trash2 size={13} /> {modeLabel} 해제
                                         </button>
                                     ) : <span />}
                                     <div className="flex items-center gap-2">

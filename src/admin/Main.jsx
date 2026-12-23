@@ -26,6 +26,7 @@ function AdminDashboard({ onBack }) {
     const { user, profile } = useAuth();
     const [currentView, setCurrentView] = useState('home');
     const [scheduleSubMode, setScheduleSubMode] = useState('weekly');
+    const [offSubMode, setOffSubMode] = useState('fixed');
     const [focusedScheduleTeamId, setFocusedScheduleTeamId] = useState(null);
     const [focusedScheduleWeekStart, setFocusedScheduleWeekStart] = useState(null);
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -176,6 +177,9 @@ function AdminDashboard({ onBack }) {
         setCurrentView(nextView);
         if (nextView === 'schedule' && subMode) {
             setScheduleSubMode(subMode);
+        }
+        if (nextView === 'fixedOff' && subMode) {
+            setOffSubMode(subMode);
         }
     }, []);
 
@@ -370,6 +374,7 @@ function AdminDashboard({ onBack }) {
         <AdminLayoutShell
             currentView={currentView}
             scheduleSubMode={scheduleSubMode}
+            offSubMode={offSubMode}
             onNavigate={handleNavigate}
             onBack={onBack}
             profile={profile}
@@ -425,7 +430,11 @@ function AdminDashboard({ onBack }) {
             )}
 
             {currentView === 'fixedOff' && (
-                <FixedOffStatus embedded onBack={() => setCurrentView('home')} />
+                <FixedOffStatus
+                    embedded
+                    mode={offSubMode}
+                    onBack={() => setCurrentView('home')}
+                />
             )}
 
             {currentView === 'backupDemand' && (
