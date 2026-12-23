@@ -770,7 +770,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                     ) : type === 'standby' ? (
                                                         <span className="text-slate-400">비상 투입 대기</span>
                                                     ) : (
-                                                        <span className="text-amber-700 font-semibold">백업</span>
+                                                        <span className="text-slate-400">—</span>
                                                     )}
                                                 </td>
                                                 <td className="px-3 py-2.5 xl:px-4">
@@ -1077,7 +1077,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                         <button
                                                             type="button"
                                                             onClick={() => setIsSupportCampModalOpen(true)}
-                                                            className="mt-2 inline-flex w-full items-center justify-between gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50"
+                                                            className="mt-2 flex h-7 w-full items-center justify-between gap-1 rounded-lg border border-indigo-200 bg-white px-2 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50"
                                                         >
                                                             <span className="truncate">
                                                                 {editSupportTeamIds.length > 0 ? `${editSupportTeamIds.length}개 캠프 선택됨` : '겸직 캠프 선택'}
@@ -1085,7 +1085,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                             <span className="shrink-0 text-[10px] font-black">변경</span>
                                                         </button>
                                                     ) : (
-                                                        <p className="mt-2 truncate text-[11px] font-semibold text-slate-500">
+                                                        <p className="mt-2 flex h-7 items-center truncate text-[11px] font-semibold text-slate-500">
                                                             꺼짐 (켜면 캠프 선택)
                                                         </p>
                                                     )}

@@ -594,7 +594,7 @@ export default function AdminLayoutShell({
                 {/* 우측 메인 콘텐츠 스크롤 영역 */}
                 <div
                     ref={workspaceScrollRef}
-                    className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-[#f4f6f9]"
+                    className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-[#f4f6f9] [scrollbar-gutter:stable]"
                 >
                     {children}
                 </div>
