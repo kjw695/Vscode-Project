@@ -984,6 +984,7 @@ export default function Calendar({
                         offs: [],
                         subOffs: [],
                         subs: [],
+                        extraRouteAssignments: [],
                         status: rec.status || 'ok'
                     };
                 }
@@ -1005,6 +1006,16 @@ export default function Calendar({
                         return String(s.subId) === String(subItem.subId) && String(s.targetBaseId) === String(subItem.targetBaseId);
                     });
                     if (!dup) bucket.subs.push(subItem);
+                });
+
+                (Array.isArray(rec.extraRouteAssignments) ? rec.extraRouteAssignments : []).forEach(function (exItem) {
+                    if (!exItem) return;
+                    const dupEx = bucket.extraRouteAssignments.some(function (x) {
+                        return String(x.assigneeId) === String(exItem.assigneeId) &&
+                            String(x.targetBaseId) === String(exItem.targetBaseId) &&
+                            String(x.routeName) === String(exItem.routeName);
+                    });
+                    if (!dupEx) bucket.extraRouteAssignments.push(exItem);
                 });
             });
         });
@@ -4422,8 +4433,26 @@ export default function Calendar({
                                     const isCurrentMonth = calendarDay.isCurrentMonth;
                                     const dayRecord = getDayRecord(monthSchedule, date, year, month);
                                     const isSelected = isCurrentMonth && selectedDay === day;
-                                    const isError = dayRecord && dayRecord.status === 'error';
-                                    const count = getRecordOffCount(dayRecord);
+
+                                    // 월간 달력 셀의 휴무 수와 미배정(인력 확인) 건수를 실제 배정 기준으로 실시간 계산합니다.
+                                    const scopeTeamIdSetForMonth = new Set(
+                                        (isMultiTeamView ? scopeTeams.map(function (t) { return String(t.id); }) : (selectedTeam ? [String(selectedTeam)] : []))
+                                    );
+                                    const scopedMonthEmployees = employees.filter(function (emp) {
+                                        return emp && emp.active !== false && emp.type !== 'standby' && scopeTeamIdSetForMonth.has(String(emp.team_id));
+                                    });
+                                    const dayOffEmps = dayRecord
+                                        ? scopedMonthEmployees.filter(function (emp) { return isOffRecord(dayRecord, emp); })
+                                        : [];
+                                    const count = dayRecord ? dayOffEmps.length : 0;
+                                    const uncoveredBaseCount = dayRecord
+                                        ? dayOffEmps.filter(function (emp) {
+                                            if (getEmployeeType(emp) !== 'base') return false;
+                                            const empTeamRoutes = routes.filter(function (rt) { return String(rt.team_id) === String(emp.team_id); });
+                                            return !isBaseEmployeeCoveredOnDate(dayRecord, emp, empTeamRoutes);
+                                        }).length
+                                        : 0;
+                                    const isError = Boolean(dayRecord) && uncoveredBaseCount > 0;
                                     return (
                                         <button
                                             key={formatDate(date)}
@@ -4454,7 +4483,11 @@ export default function Calendar({
                                                             백업 {dayRecord.subs.length}
                                                         </span>
                                                     )}
-                                                    {isError && <span className="mt-1 whitespace-nowrap text-[9px] font-bold text-rose-600">인력 확인</span>}
+                                                    {isError && (
+                                                        <span className="mt-1 whitespace-nowrap text-[9px] font-bold text-rose-600">
+                                                            인력 확인 ({uncoveredBaseCount})
+                                                        </span>
+                                                    )}
                                                 </>
                                             ) : (
                                                 isCurrentMonth && <span className="mt-auto text-[10px] text-slate-300">미생성</span>
