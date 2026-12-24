@@ -745,7 +745,9 @@ export default function Calendar({
         };
 
         refreshConfirmedSchedule();
-        const timer = window.setInterval(refreshConfirmedSchedule, 15000);
+        const timer = window.setInterval(function () {
+            if (document.visibilityState === 'visible') refreshConfirmedSchedule();
+        }, 60000);
         return function () {
             isActive = false;
             window.clearInterval(timer);

@@ -41,31 +41,18 @@ export default function ExtraDayOffRequestsPanel({ teamId, scopedTeamIds = null,
 
     useEffect(() => {
         loadRequests();
-        // 15초 주기 안전 폴링 + 탭 포커스 복귀 즉시 갱신
-        const timer = window.setInterval(loadRequests, 15000);
+        // 서버 CPU 부하를 줄이기 위해 화면이 보일 때만 60초 주기로 갱신하고, 탭 복귀 시 즉시 갱신합니다.
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === 'visible') loadRequests();
+        }, 60000);
         const handleVisibility = () => {
             if (document.visibilityState === 'visible') loadRequests();
         };
         document.addEventListener('visibilitychange', handleVisibility);
 
-        // Supabase Realtime 구독으로 앱 요청 발생 시 즉시 반영 (추가 서버 비용 없음)
-        let channel = null;
-        if (typeof supabase?.channel === 'function') {
-            channel = supabase
-                .channel('extra-day-off-panel-live')
-                .on(
-                    'postgres_changes',
-                    { event: '*', schema: 'public', table: 'organization_extra_day_off_requests' },
-                    () => { loadRequests(); }
-                )
-                .subscribe();
-        }
         return () => {
             window.clearInterval(timer);
             document.removeEventListener('visibilitychange', handleVisibility);
-            if (channel && typeof supabase?.removeChannel === 'function') {
-                supabase.removeChannel(channel);
-            }
         };
     }, [loadRequests]);
 

@@ -497,7 +497,9 @@ export function DataProvider({ children }) {
 
         setMemberSyncStatus('loading');
         syncOrganizationMembers();
-        timerId = window.setInterval(syncOrganizationMembers, 60000);
+        timerId = window.setInterval(() => {
+            if (document.visibilityState === 'visible') syncOrganizationMembers();
+        }, 60000);
 
         return () => {
             active = false;

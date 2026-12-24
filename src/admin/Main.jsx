@@ -94,31 +94,20 @@ function AdminDashboard({ onBack }) {
 
     useEffect(() => {
         refreshPendingRequestBadge();
-        const timer = window.setInterval(refreshPendingRequestBadge, 15000);
+        // 서버 CPU 부하를 줄이기 위해 화면이 보이는 상태에서만 60초 주기로 갱신하고, 탭 복귀 시 즉시 갱신합니다.
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === 'visible') refreshPendingRequestBadge();
+        }, 60000);
         const handleVisibility = () => {
             if (document.visibilityState === 'visible') refreshPendingRequestBadge();
         };
         document.addEventListener('visibilitychange', handleVisibility);
 
-        let channel = null;
-        if (scope === 'shared' && organizationId && typeof supabase?.channel === 'function') {
-            channel = supabase
-                .channel(`admin-pending-badge-${organizationId}`)
-                .on(
-                    'postgres_changes',
-                    { event: '*', schema: 'public', table: 'organization_extra_day_off_requests' },
-                    () => { refreshPendingRequestBadge(); }
-                )
-                .subscribe();
-        }
         return () => {
             window.clearInterval(timer);
             document.removeEventListener('visibilitychange', handleVisibility);
-            if (channel && typeof supabase?.removeChannel === 'function') {
-                supabase.removeChannel(channel);
-            }
         };
-    }, [refreshPendingRequestBadge, scope, organizationId]);
+    }, [refreshPendingRequestBadge]);
 
     // Android 시스템 뒤로가기 시 오버레이 닫기 → 홈 복귀 → 앱 복귀 순서로 동작합니다.
     useEffect(() => {
