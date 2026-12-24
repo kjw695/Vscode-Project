@@ -12,8 +12,7 @@ import {
     fetchMyOrganizationAdminState,
     fetchMyOrganizationMembers,
     fetchMyVendorInfo,
-    saveMyOrganizationAdminState,
-    subscribeToOrganizationAdminState
+    saveMyOrganizationAdminState
 } from '../../services/teamService';
 import {
     getRouteAssignedEmpIds,
@@ -236,16 +235,15 @@ export function DataProvider({ children }) {
                     return;
                 }
 
-                // Subscribe before the first read so another device's first initialization
-                // cannot be missed between fetching and subscribing.
-                subscriptionCleanupRef.current = subscribeToOrganizationAdminState(orgId, async () => {
-                    if (!active || savingRef.current) return;
+                // DB CPU 부하를 유발하는 Realtime WAL 상시 구독 대신,
+                // 사용자가 탭으로 돌아올 때(visibilitychange) 최신 버전을 1회 확인해 동기화합니다.
+                const handleVisibilitySync = async () => {
+                    if (document.visibilityState !== 'visible' || !active || savingRef.current) return;
                     try {
                         const latest = await fetchMyOrganizationAdminState();
                         if (!active || !latest) return;
 
-                        // 본인이 방금 저장한 버전의 에코 알림(latest.version <= versionRef.current)은
-                        // 다른 기기 변경으로 오인하지 않도록 먼저 무시합니다.
+                        // 본인이 방금 저장한 버전 이하는 다른 기기 변경으로 오인하지 않도록 무시합니다.
                         if (Number(latest.version || 0) <= Number(versionRef.current || 0)) {
                             return;
                         }
@@ -263,9 +261,13 @@ export function DataProvider({ children }) {
 
                         applyData(latest, latest.version, 'ready');
                     } catch (error) {
-                        console.warn('[DataContext] 공용 데이터 실시간 갱신 실패:', error);
+                        console.warn('[DataContext] 공용 데이터 탭 복귀 갱신 실패:', error);
                     }
-                });
+                };
+                document.addEventListener('visibilitychange', handleVisibilitySync);
+                subscriptionCleanupRef.current = () => {
+                    document.removeEventListener('visibilitychange', handleVisibilitySync);
+                };
 
                 const remote = await fetchMyOrganizationAdminState();
                 if (!active) return;
@@ -400,6 +402,24 @@ export function DataProvider({ children }) {
             }
         };
     }, [employees, regions, routes, scope, setStatus, syncStatus, teams]);
+
+    // 저장 대기(0.65초 디바운스) 또는 서버 저장 진행 중일 때 탭 닫기·새로고침으로 데이터가 유실되지 않도록 경고합니다.
+    useEffect(() => {
+        if (scope !== 'shared') return undefined;
+        const handleBeforeUnload = (event) => {
+            const hasPendingLocalChanges =
+                lastPersistedSignatureRef.current !== null &&
+                serializeAdminData(latestDataRef.current) !== lastPersistedSignatureRef.current;
+            if (savingRef.current || hasPendingLocalChanges) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        };
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => {
+            window.removeEventListener('beforeunload', handleBeforeUnload);
+        };
+    }, [scope]);
 
     // Sync employee accounts into the shared roster. Existing manual employee settings are retained.
     useEffect(() => {
