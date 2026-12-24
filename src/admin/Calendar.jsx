@@ -1756,7 +1756,24 @@ export default function Calendar({
                 });
             });
 
+            // 기존 서버 근무표의 최신 version을 먼저 확보해야 재성성 시 버전 충돌(40001) 없이 정상 덮어쓰기됩니다.
+            let latestRemoteRows = Array.isArray(remoteWeekRows) ? remoteWeekRows : [];
+            if (user?.id && organizationId) {
+                try {
+                    const freshRows = await fetchMyOrganizationWeeklySchedules(
+                        formatDate(weekDates[0]),
+                        formatDate(weekDates[6])
+                    );
+                    if (Array.isArray(freshRows)) {
+                        latestRemoteRows = freshRows;
+                    }
+                } catch (err) {
+                    console.warn('일괄 자동 생성 전 최신 서버 근무표 조회 실패:', err);
+                }
+            }
+
             let generatedCount = 0;
+            const failedServerTeams = [];
             for (let idx = 0; idx < orderedTeams.length; idx += 1) {
                 const teamObj = orderedTeams[idx];
                 const teamIdStr = String(teamObj.id);
@@ -1853,6 +1870,11 @@ export default function Calendar({
                     };
                 });
 
+                const existingRemote = latestRemoteRows.find(function (row) {
+                    return String(row.team_id) === teamIdStr && String(row.week_start) === weekStartKey;
+                });
+                const expectedVersion = existingRemote ? Number(existingRemote.version || 0) : 0;
+
                 const teamLabel = getTeamDisplayName(teamObj);
                 const draftRecord = {
                     teamId: teamObj.id,
@@ -1861,22 +1883,18 @@ export default function Calendar({
                     month: month,
                     weekStart: weekStartKey,
                     weekEnd: formatDate(weekDates[6]),
-                    status: 'saved',
+                    status: 'draft',
+                    version: expectedVersion + 1,
                     updatedAt: new Date().toISOString(),
+                    confirmedAt: null,
                     schedule: cleanedSchedule,
                     employeeDetails: employeeDetails,
                     warnings: result.warnings || []
                 };
 
-                try {
-                    localStorage.setItem('my_schedule_' + teamIdStr + '_' + weekStartKey, JSON.stringify(draftRecord));
-                } catch (err) {
-                    console.warn('로컬 근무표 임시 저장 실패:', err);
-                }
-
                 if (user?.id && organizationId) {
                     try {
-                        await saveMyOrganizationWeeklySchedule({
+                        const savedShared = await saveMyOrganizationWeeklySchedule({
                             teamId: teamObj.id,
                             teamLabel: teamLabel,
                             weekStart: weekStartKey,
@@ -1884,11 +1902,25 @@ export default function Calendar({
                             status: 'draft',
                             schedule: cleanedSchedule,
                             employeeDetails: employeeDetails,
-                            warnings: result.warnings || []
+                            warnings: result.warnings || [],
+                            expectedVersion: expectedVersion,
+                            changeReason: null
                         });
+                        if (savedShared) {
+                            draftRecord.version = Number(savedShared.version || draftRecord.version);
+                            draftRecord.sharedScheduleId = savedShared.id || null;
+                            draftRecord.updatedAt = savedShared.updated_at || draftRecord.updatedAt;
+                        }
                     } catch (err) {
                         console.warn('서버 근무표 일괄 임시 저장 실패:', err);
+                        failedServerTeams.push(teamLabel);
                     }
+                }
+
+                try {
+                    localStorage.setItem('my_schedule_' + teamIdStr + '_' + weekStartKey, JSON.stringify(draftRecord));
+                } catch (err) {
+                    console.warn('로컬 근무표 임시 저장 실패:', err);
                 }
                 generatedCount += 1;
             }
@@ -1907,7 +1939,8 @@ export default function Calendar({
             setLocalRefreshTick(function (prev) { return prev + 1; });
             window.alert(
                 '총 ' + generatedCount + '개 팀의 주간 근무표가 자동 생성 및 임시 저장되었습니다.' +
-                (confirmedIds.size > 0 ? '\n(확정된 ' + confirmedIds.size + '개 팀은 유지되었습니다.)' : '')
+                (confirmedIds.size > 0 ? '\n(확정된 ' + confirmedIds.size + '개 팀은 유지되었습니다.)' : '') +
+                (failedServerTeams.length > 0 ? '\n⚠ 서버 저장에 실패한 팀: ' + failedServerTeams.join(', ') + ' (새로고침 후 다시 시도해 주세요.)' : '')
             );
         } catch (error) {
             console.error('일괄 자동 생성 중 오류가 발생했습니다.', error);
@@ -2105,6 +2138,35 @@ export default function Calendar({
                     record.version = Number(shared?.version || record.version);
                     record.sharedScheduleId = shared?.id || null;
                     record.updatedAt = shared?.updated_at || now;
+                    // 개별 팀에서 자동 생성한 최신 결과를 전체/지역 보기 캐시(remoteWeekRows)에도 즉시 동기화합니다.
+                    setRemoteWeekRows(function (previous) {
+                        const list = Array.isArray(previous) ? previous.slice() : [];
+                        const teamIdStr = String(selectedTeam);
+                        const idx = list.findIndex(function (r) {
+                            return String(r.team_id) === teamIdStr && String(r.week_start) === record.weekStart;
+                        });
+                        const nextRow = {
+                            ...(idx >= 0 ? list[idx] : {}),
+                            id: shared?.id || (idx >= 0 ? list[idx].id : null),
+                            team_id: selectedTeam,
+                            team_label: getTeamDisplayName(selectedTeamRecord),
+                            week_start: record.weekStart,
+                            week_end: record.weekEnd,
+                            status: 'draft',
+                            version: record.version,
+                            updated_at: record.updatedAt,
+                            confirmed_at: null,
+                            schedule: cleanedSchedule,
+                            employee_details: freshEmployeeDetails,
+                            warnings: nextWarnings
+                        };
+                        if (idx >= 0) {
+                            list[idx] = nextRow;
+                        } else {
+                            list.push(nextRow);
+                        }
+                        return list;
+                    });
                 } catch (saveError) {
                     autoSaved = false;
                     console.warn('자동 생성 직후 서버 임시 저장 실패:', saveError);
