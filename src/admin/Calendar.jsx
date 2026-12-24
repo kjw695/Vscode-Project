@@ -4481,12 +4481,17 @@ export default function Calendar({
                                     </button>
                                 </div>
                                 {(function () {
-                                    const visibleOffList = selectedOffEmployees
-                                        .filter(function (emp) { return emp.type !== 'standby'; })
+                                    const visibleOffList = selectedOffEmployees.filter(function (emp) {
+                                        return emp.type !== 'standby';
+                                    });
+                                    const baseOffList = visibleOffList
+                                        .filter(function (emp) { return getEmployeeType(emp) !== 'sub'; })
                                         .sort(function (a, b) {
-                                            const aSub = getEmployeeType(a) === 'sub' ? 1 : 0;
-                                            const bSub = getEmployeeType(b) === 'sub' ? 1 : 0;
-                                            if (aSub !== bSub) return aSub - bSub;
+                                            return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
+                                        });
+                                    const subOffList = visibleOffList
+                                        .filter(function (emp) { return getEmployeeType(emp) === 'sub'; })
+                                        .sort(function (a, b) {
                                             return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
                                         });
                                     const extraList = Array.isArray(selectedRecord?.extraRouteAssignments)
@@ -4502,70 +4507,111 @@ export default function Calendar({
                                     }
 
                                     return (
-                                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                            {visibleOffList.map(function (employee) {
-                                                const isSubEmp = getEmployeeType(employee) === 'sub';
-                                                const matchedSub = !isSubEmp
-                                                    ? selectedAssignments.find(function (asg) {
-                                                        return String(asg.targetBaseId || '') === String(employee.id) ||
-                                                            (asg.targetBaseName && String(asg.targetBaseName) === String(employee.name));
-                                                    })
-                                                    : null;
-                                                const matchedExtras = !isSubEmp
-                                                    ? extraList.filter(function (ex) {
-                                                        return ex && String(ex.targetBaseId || '') === String(employee.id) && ex.assigneeId;
-                                                    })
-                                                    : [];
-                                                const teamObj = teams.find(function (team) { return String(team.id) === String(employee.team_id); }) || null;
-                                                const routeSummary = (matchedSub && matchedSub.routeName)
-                                                    ? matchedSub.routeName
-                                                    : getEmployeeRoute(employee, routes);
+                                        <div className="space-y-3">
+                                            {baseOffList.length > 0 && (
+                                                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                                    {baseOffList.map(function (employee) {
+                                                        const matchedSub = selectedAssignments.find(function (asg) {
+                                                            return String(asg.targetBaseId || '') === String(employee.id) ||
+                                                                (asg.targetBaseName && String(asg.targetBaseName) === String(employee.name));
+                                                        }) || null;
+                                                        const matchedExtras = extraList.filter(function (ex) {
+                                                            return ex && String(ex.targetBaseId || '') === String(employee.id) && ex.assigneeId;
+                                                        });
+                                                        const teamObj = teams.find(function (team) { return String(team.id) === String(employee.team_id); }) || null;
+                                                        const routeSummary = (matchedSub && matchedSub.routeName)
+                                                            ? matchedSub.routeName
+                                                            : getEmployeeRoute(employee, routes);
 
-                                                return (
-                                                    <div
-                                                        key={employee.id}
-                                                        className={'flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border bg-white px-3 py-2.5 ' + (
-                                                            matchedSub
-                                                                ? 'border-orange-200'
-                                                                : matchedExtras.length > 0
-                                                                    ? 'border-emerald-200'
-                                                                    : !isSubEmp
-                                                                        ? 'border-rose-200 bg-rose-50/30'
-                                                                        : 'border-slate-200'
-                                                        )}
-                                                    >
-                                                        <div className="flex items-center justify-between gap-2">
-                                                            <div className="flex min-w-0 items-center gap-1.5">
-                                                                <span className="truncate text-sm font-black text-slate-900">{employee.name}</span>
-                                                                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                                                                    {isSubEmp ? '백업 휴무' : '휴무'}
-                                                                </span>
+                                                        const rightBoxClass = matchedSub
+                                                            ? 'border-orange-200 bg-orange-50/90 text-orange-900'
+                                                            : matchedExtras.length > 0
+                                                                ? 'border-emerald-200 bg-emerald-50/90 text-emerald-900'
+                                                                : 'border-rose-200 bg-rose-50/90 text-rose-800';
+                                                        const rightLabelClass = matchedSub
+                                                            ? 'text-orange-600'
+                                                            : matchedExtras.length > 0
+                                                                ? 'text-emerald-600'
+                                                                : 'text-rose-600';
+                                                        const rightLabel = matchedSub
+                                                            ? '대신 근무'
+                                                            : matchedExtras.length > 0
+                                                                ? '추가 지원'
+                                                                : '미배정';
+                                                        const rightName = matchedSub
+                                                            ? matchedSub.subName
+                                                            : matchedExtras.length > 0
+                                                                ? matchedExtras.map(function (ex) {
+                                                                    const assignee = employees.find(function (e) { return String(e.id) === String(ex.assigneeId); });
+                                                                    return assignee?.name || ex.assigneeName || '지원';
+                                                                }).join(', ')
+                                                                : '확인 필요';
+
+                                                        return (
+                                                            <div
+                                                                key={employee.id}
+                                                                className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
+                                                            >
+                                                                {/* 상단 헤더: 소속 팀(좌) · 담당 노선(우) */}
+                                                                <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-1.5">
+                                                                    <span className="truncate text-[11px] font-bold text-slate-500">
+                                                                        {getTeamDisplayName(teamObj)}
+                                                                    </span>
+                                                                    <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-black text-[#1b4994]">
+                                                                        {routeSummary}
+                                                                    </span>
+                                                                </div>
+
+                                                                {/* 하단 본문: 좌우 50:50 대칭 + 중앙 › 화살표 */}
+                                                                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 p-2.5">
+                                                                    <div className="min-w-0 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-2 text-center">
+                                                                        <div className="text-[10px] font-bold text-slate-400">휴무</div>
+                                                                        <div className="mt-0.5 truncate text-sm font-black text-slate-800">
+                                                                            {employee.name}
+                                                                        </div>
+                                                                    </div>
+
+                                                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                                                                        <ChevronRight size={14} />
+                                                                    </span>
+
+                                                                    <div className={'min-w-0 rounded-lg border px-2.5 py-2 text-center ' + rightBoxClass}>
+                                                                        <div className={'text-[10px] font-bold ' + rightLabelClass}>
+                                                                            {rightLabel}
+                                                                        </div>
+                                                                        <div className="mt-0.5 truncate text-sm font-black">
+                                                                            {rightName}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
                                                             </div>
-                                                            {!isSubEmp && (
-                                                                matchedSub ? (
-                                                                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 text-[11px] font-black text-orange-800">
-                                                                        → {matchedSub.subName}
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+
+                                            {/* 백업 기사 휴무는 아래에 컴팩트한 한 줄 칩으로 분리해 위 카드 정렬을 깔끔하게 유지합니다. */}
+                                            {subOffList.length > 0 && (
+                                                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2">
+                                                    <span className="mr-1 text-[11px] font-black text-slate-500">백업 휴무</span>
+                                                    {subOffList.map(function (subEmp) {
+                                                        const subTeam = teams.find(function (team) { return String(team.id) === String(subEmp.team_id); }) || null;
+                                                        return (
+                                                            <span
+                                                                key={subEmp.id}
+                                                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-bold text-slate-700"
+                                                            >
+                                                                <span>{subEmp.name}</span>
+                                                                {subTeam && (
+                                                                    <span className="text-[10px] font-medium text-slate-400">
+                                                                        ({subTeam.name})
                                                                     </span>
-                                                                ) : matchedExtras.length > 0 ? (
-                                                                    <span className="inline-flex max-w-[55%] shrink-0 items-center truncate rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-black text-emerald-800">
-                                                                        → {matchedExtras.map(function (ex) {
-                                                                            const assignee = employees.find(function (e) { return String(e.id) === String(ex.assigneeId); });
-                                                                            return (assignee?.name || ex.assigneeName || '지원') + '(' + ex.routeName + ')';
-                                                                        }).join(', ')}
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="inline-flex shrink-0 items-center rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-black text-rose-700">
-                                                                        백업 미배정
-                                                                    </span>
-                                                                )
-                                                            )}
-                                                        </div>
-                                                        <div className="truncate text-[11px] text-slate-500">
-                                                            {getTeamDisplayName(teamObj)} · {routeSummary}
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
+                                                                )}
+                                                            </span>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
                                         </div>
                                     );
                                 })()}
