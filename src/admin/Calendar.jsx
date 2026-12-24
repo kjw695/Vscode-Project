@@ -1814,7 +1814,7 @@ export default function Calendar({
         }
     };
 
-    const handleStartAutoSchedule = function () {
+    const handleStartAutoSchedule = async function () {
         if (isMultiTeamView) {
             handleBatchAutoSchedule();
             return;
@@ -1826,6 +1826,10 @@ export default function Calendar({
         }
         if (activeTeamEmployees.length === 0) {
             window.alert('선택한 팀에 등록된 직원이 없습니다.');
+            return;
+        }
+        if (scheduleStatus === 'confirmed' || savedRecord?.status === 'confirmed') {
+            window.alert('이미 확정된 주간 근무표입니다. 다시 생성하려면 먼저 [확정 해제]를 눌러주세요.');
             return;
         }
         if (scheduleStatus === 'confirmed' && !window.confirm('이미 확정된 근무표입니다. 새 초안을 생성하면 현재 화면의 일정이 새 초안으로 바뀝니다. 계속할까요?')) {
@@ -1961,17 +1965,84 @@ export default function Calendar({
                 });
             }
 
+            // 자동 생성 시점의 최신 노선 배치를 스냅샷으로 고정하고 즉시 임시 저장합니다.
+            const freshEmployeeDetails = buildEmployeeDetails(true);
+            const nextWarnings = result.warnings || [];
+            const now = new Date().toISOString();
+            const record = {
+                teamId: selectedTeam,
+                year: year,
+                month: month,
+                weekStart: formatDate(weekDates[0]),
+                weekEnd: formatDate(weekDates[6]),
+                status: 'draft',
+                version: (savedRecord && savedRecord.version ? savedRecord.version : 0) + 1,
+                updatedAt: now,
+                confirmedAt: null,
+                schedule: cleanedSchedule,
+                employeeDetails: freshEmployeeDetails,
+                warnings: nextWarnings
+            };
+
+            let autoSaved = true;
+            if (organizationId && (!user?.id || organizationLookupStatus === 'ready')) {
+                try {
+                    const shared = await saveMyOrganizationWeeklySchedule({
+                        teamId: selectedTeam,
+                        teamLabel: getTeamDisplayName(selectedTeamRecord),
+                        weekStart: record.weekStart,
+                        weekEnd: record.weekEnd,
+                        status: 'draft',
+                        schedule: cleanedSchedule,
+                        employeeDetails: freshEmployeeDetails,
+                        warnings: nextWarnings,
+                        expectedVersion: Number(savedRecord?.version || 0),
+                        changeReason: null
+                    });
+                    record.version = Number(shared?.version || record.version);
+                    record.sharedScheduleId = shared?.id || null;
+                    record.updatedAt = shared?.updated_at || now;
+                } catch (saveError) {
+                    autoSaved = false;
+                    console.warn('자동 생성 직후 서버 임시 저장 실패:', saveError);
+                }
+            }
+
+            try {
+                localStorage.setItem(scheduleKey, JSON.stringify(record));
+            } catch (storageError) {
+                console.warn('기기 저장소에 자동 생성 근무표 사본을 저장하지 못했습니다.', storageError);
+            }
+
             setGeneratedSchedule(cleanedSchedule);
-            // 자동 생성 시점의 최신 노선 배치를 이 주간 근무표의 스냅샷(employeeDetails)으로 고정합니다.
-            setScheduleEmployeeDetails(buildEmployeeDetails(true));
-            setWarnings(result.warnings || []);
+            setScheduleEmployeeDetails(freshEmployeeDetails);
+            setWarnings(nextWarnings);
             setWarningsAcknowledged(false);
-            setScheduleStatus('generated');
+            if (autoSaved) {
+                setSavedRecord(record);
+                setScheduleStatus('saved');
+                showToast('주간 근무표를 자동 생성하고 임시 저장했습니다.');
+            } else {
+                setScheduleStatus('generated');
+                showToast('자동 생성은 완료되었으나 서버 저장이 보류되었습니다. [변경 저장]을 눌러주세요.');
+            }
         } catch (error) {
             console.error('자동 근무표 생성에 실패했습니다.', error);
             setScheduleStatus('ready');
             window.alert('근무표 생성 중 오류가 발생했습니다. 직원의 근무 패턴과 팀 설정을 확인해주세요.');
         }
+    };
+
+    // 수동 수정 중인 근무표를 직전에 저장된 상태(savedRecord)로 되돌립니다.
+    const handleRevertManualChanges = function () {
+        if (!savedRecord || !savedRecord.schedule) return;
+        if (!window.confirm('수동으로 변경한 내용을 취소하고 직전에 저장된 근무표로 되돌릴까요?')) return;
+        setGeneratedSchedule(savedRecord.schedule);
+        setScheduleEmployeeDetails(savedRecord.employeeDetails || null);
+        setWarnings(savedRecord.warnings || []);
+        setWarningsAcknowledged(false);
+        setScheduleStatus(savedRecord.status === 'confirmed' ? 'confirmed' : 'saved');
+        showToast('저장된 기존 근무표로 되돌렸습니다.');
     };
 
     const handleSaveDraft = async function () {
@@ -3670,15 +3741,29 @@ export default function Calendar({
                                 {isMultiTeamView ? '일괄 자동 생성' : '자동 생성'}
                             </button>
 
-                            <button
-                                type="button"
-                                onClick={handleSaveDraft}
-                                disabled={isMultiTeamView || !isScheduleGenerated || scheduleStatus === 'confirmed'}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
-                            >
-                                <Save size={15} />
-                                임시 저장
-                            </button>
+                            {!isMultiTeamView && scheduleStatus === 'generated' && (
+                                <>
+                                    {savedRecord && savedRecord.schedule && (
+                                        <button
+                                            type="button"
+                                            onClick={handleRevertManualChanges}
+                                            title="수동 수정 내용을 취소하고 직전 저장 상태로 복구합니다."
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 sm:text-sm"
+                                        >
+                                            <RotateCcw size={14} />
+                                            되돌리기
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={handleSaveDraft}
+                                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 sm:text-sm"
+                                    >
+                                        <Save size={15} />
+                                        변경 저장
+                                    </button>
+                                </>
+                            )}
 
                             {!isMultiTeamView && scheduleStatus === 'confirmed' ? (
                                 <button
