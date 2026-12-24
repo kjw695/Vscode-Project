@@ -1449,6 +1449,14 @@ export default function Calendar({
                 });
             }
 
+            const duplicateRoutesByDate = new Map();
+            duplicateEntries.forEach(function (entry) {
+                if (!duplicateRoutesByDate.has(entry.dateKey)) {
+                    duplicateRoutesByDate.set(entry.dateKey, new Set());
+                }
+                duplicateRoutesByDate.get(entry.dateKey).add(String(entry.routeName || '').trim());
+            });
+
             const todayRec = getDayRecord(teamSchedule, currentDate, year, month);
             return {
                 team: teamObj,
@@ -1463,6 +1471,7 @@ export default function Calendar({
                 externalLabelMap: externalLabelMap,
                 uncoveredEntries: uncoveredEntries,
                 duplicateEntries: duplicateEntries,
+                duplicateRoutesByDate: duplicateRoutesByDate,
                 todayOffCount: getRecordOffCount(todayRec)
             };
         });
@@ -1479,6 +1488,18 @@ export default function Calendar({
         });
         return { uncoveredEntries, duplicateEntries };
     }, [isMultiTeamView, multiTeamSections, weeklyRouteAudit]);
+
+    // 개별 팀 보기에서 날짜별 미확인 중복 노선 집합(Set)을 빠르게 조회하기 위한 맵입니다.
+    const singleTeamDuplicateRoutesByDate = useMemo(function () {
+        const map = new Map();
+        (weeklyRouteAudit.duplicateEntries || []).forEach(function (entry) {
+            if (!map.has(entry.dateKey)) {
+                map.set(entry.dateKey, new Set());
+            }
+            map.get(entry.dateKey).add(String(entry.routeName || '').trim());
+        });
+        return map;
+    }, [weeklyRouteAudit.duplicateEntries]);
 
     const multiTeamTotalEmployees = useMemo(function () {
         if (!isMultiTeamView) return activeTeamEmployees.length;
@@ -3391,6 +3412,8 @@ export default function Calendar({
             );
         }
 
+        const dKeySingle = formatDate(date);
+        const dayDupSetSingle = singleTeamDuplicateRoutesByDate.get(dKeySingle) || null;
         const extraAssigned = getExtraAssignmentsForAssignee(info.record, employee);
         const extraRouteNames = extraAssigned.map(function (item) { return item.routeName; });
         // 초록색(추가 지원) 셀 클릭 시 휴무 전환 대신 해당 빈 노선 배정 모달을 바로 열어 수정·해제할 수 있게 합니다.
@@ -3428,12 +3451,7 @@ export default function Calendar({
                         hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
                     )}
                 >
-                    <AutoFitText
-                        text={combinedRouteText || targetBase}
-                        maxSize={12}
-                        minSize={6.5}
-                        className="font-black"
-                    />
+                    {renderRouteTokens(combinedRouteText || targetBase, dayDupSetSingle, false)}
                 </button>
             );
         }
@@ -3453,12 +3471,7 @@ export default function Calendar({
                     title={(targetNames.length > 0 ? targetNames.join(', ') + ' · ' : '') + '추가 지원(' + extraRoutesLabel + ') · 클릭하여 수정/해제'}
                     className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px]"
                 >
-                    <AutoFitText
-                        text={extraRoutesLabel}
-                        maxSize={12}
-                        minSize={6.5}
-                        className="font-black"
-                    />
+                    {renderRouteTokens(extraRoutesLabel, dayDupSetSingle, false)}
                 </button>
             );
         }
@@ -3489,12 +3502,11 @@ export default function Calendar({
                         : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
             >
-                <AutoFitText
-                    text={isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel}
-                    maxSize={12}
-                    minSize={6.5}
-                    className="font-black"
-                />
+                {renderRouteTokens(
+                    isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel,
+                    dayDupSetSingle,
+                    false
+                )}
                 {isSharedFixedRoute && (
                     <span className="mt-0.5 rounded bg-white/20 px-1 py-0 text-[8px] font-black leading-tight text-white">
                         공동
@@ -3527,10 +3539,54 @@ export default function Calendar({
         });
     };
 
+    // 셀이나 병합 막대 안에서 여러 노선 중 '중복된 노선'만 빨간색 배지로 강조해 렌더링합니다.
+    const renderRouteTokens = function (routeText, dupSet, isMergedBar) {
+        const tokens = String(routeText || '')
+            .split(',')
+            .map(function (t) { return t.trim(); })
+            .filter(Boolean);
+        const hasDupToken = dupSet && dupSet.size > 0 && tokens.some(function (t) {
+            const clean = t.replace(/^\+\s*/, '').trim();
+            return dupSet.has(clean);
+        });
+        if (!hasDupToken) {
+            return isMergedBar ? (
+                <span className="truncate text-[11px] font-black tracking-tight text-white sm:text-xs xl:text-[13px]">
+                    {routeText}
+                </span>
+            ) : (
+                <AutoFitText
+                    text={routeText}
+                    maxSize={12}
+                    minSize={6.5}
+                    className="font-black"
+                />
+            );
+        }
+        return (
+            <span className="flex flex-wrap items-center justify-center gap-1 leading-tight">
+                {tokens.map(function (token, idx) {
+                    const clean = token.replace(/^\+\s*/, '').trim();
+                    const isDup = dupSet.has(clean);
+                    return (
+                        <span
+                            key={token + '-' + idx}
+                            className={isDup
+                                ? 'rounded bg-rose-600 px-1 py-0.5 text-[10px] font-black leading-none text-white ring-1 ring-white/85 shadow-xs sm:text-[11px]'
+                                : 'text-[10px] font-black text-white sm:text-[11px]'}
+                        >
+                            {token}
+                        </span>
+                    );
+                })}
+            </span>
+        );
+    };
+
     // 연속된 요일에 동일한 고정 노선(파랑) 또는 동일한 백업 대타 노선(주황)으로 출근하는 구간을
     // 시프티 스타일 가로 막대(colSpan)로 묶습니다.
     // 휴무·추가 지원·타 캠프·미생성은 기존처럼 1칸씩 독립 표시합니다.
-    const buildWeeklyRowSegments = function (employee, dates, scheduleMap, scopeTeamRoutes, snapshotDetails) {
+    const buildWeeklyRowSegments = function (employee, dates, scheduleMap, scopeTeamRoutes, snapshotDetails, dupRoutesByDate) {
         const isBaseFixed = !employee._isSupportMember && getEmployeeType(employee) === 'base';
         const routeLabel = getEmployeeRoute(employee, routes, snapshotDetails);
         const primaryDisplay = routeLabel && routeLabel !== '미지정' ? routeLabel : '근무';
@@ -3538,6 +3594,8 @@ export default function Calendar({
         const segments = [];
 
         dates.forEach(function (date) {
+            const dKey = formatDate(date);
+            const dayDupSet = dupRoutesByDate ? (dupRoutesByDate.get(dKey) || null) : null;
             const info = getCellStatus(employee, date, scheduleMap, year, month);
             const hasExtra = info.record ? getExtraAssignmentsForAssignee(info.record, employee).length > 0 : false;
             const isMergeableWork = isBaseFixed && info.status === 'work' && !hasExtra;
@@ -3552,12 +3610,18 @@ export default function Calendar({
             let sharedFlag = isShared;
 
             if (isMergeableWork) {
-                mergeKey = 'work::' + primaryDisplay;
+                const dupMatched = dayDupSet
+                    ? primaryDisplay.split(',').map(function (t) { return t.trim(); }).filter(function (t) { return dayDupSet.has(t); }).sort().join(',')
+                    : '';
+                mergeKey = 'work::' + primaryDisplay + '::dup=' + dupMatched;
                 barKind = 'work';
                 display = primaryDisplay;
                 sharedFlag = isShared;
             } else if (isMergeableBackup) {
-                mergeKey = 'backup::' + backupRouteDisplay;
+                const dupMatched = dayDupSet
+                    ? backupRouteDisplay.split(',').map(function (t) { return t.trim(); }).filter(function (t) { return dayDupSet.has(t); }).sort().join(',')
+                    : '';
+                mergeKey = 'backup::' + backupRouteDisplay + '::dup=' + dupMatched;
                 barKind = 'backup';
                 display = backupRouteDisplay;
                 sharedFlag = false;
@@ -3575,7 +3639,8 @@ export default function Calendar({
                     span: 1,
                     dates: [date],
                     routeDisplay: display,
-                    isSharedRoute: sharedFlag
+                    isSharedRoute: sharedFlag,
+                    dupSet: dayDupSet
                 });
             }
         });
@@ -3618,11 +3683,9 @@ export default function Calendar({
                     })}
                 </div>
 
-                {/* 중앙 고정/백업 노선명 + 공동 배지 (클릭은 아래 요일 버튼으로 통과) */}
+                {/* 중앙 고정/백업 노선명 + 중복 노선 빨간 배지 + 공동 배지 (클릭은 아래 요일 버튼으로 통과) */}
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 px-2 text-center">
-                    <span className="truncate text-[11px] font-black tracking-tight text-white sm:text-xs xl:text-[13px]">
-                        {segment.routeDisplay}
-                    </span>
+                    {renderRouteTokens(segment.routeDisplay, segment.dupSet, true)}
                     {segment.isSharedRoute && (
                         <span className="shrink-0 rounded bg-white/20 px-1.5 py-0.5 text-[9px] font-black leading-none text-white">
                             공동
@@ -3639,6 +3702,7 @@ export default function Calendar({
         const isDetailed = cellDisplayMode === 'detailed';
         const routeLabel = getEmployeeRoute(employee, routes, sec.employeeDetails);
         const dKeyStr = formatDate(date);
+        const dayDupSetMulti = sec.duplicateRoutesByDate ? (sec.duplicateRoutesByDate.get(dKeyStr) || null) : null;
         const onClickToggle = function () { handleMultiTeamToggleOff(sec, employee, date); };
 
         if (info.status === 'outside') {
@@ -3753,12 +3817,7 @@ export default function Calendar({
                         hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
                     )}
                 >
-                    <AutoFitText
-                        text={combinedRouteText || targetBase}
-                        maxSize={12}
-                        minSize={6.5}
-                        className="font-black"
-                    />
+                    {renderRouteTokens(combinedRouteText || targetBase, dayDupSetMulti, false)}
                 </button>
             );
         }
@@ -3775,12 +3834,7 @@ export default function Calendar({
                     title={(targetNames.length > 0 ? targetNames.join(', ') + ' · ' : '') + '추가 지원(' + extraRoutesLabel + ') · 클릭하여 수정/해제'}
                     className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px]"
                 >
-                    <AutoFitText
-                        text={extraRoutesLabel}
-                        maxSize={12}
-                        minSize={6.5}
-                        className="font-black"
-                    />
+                    {renderRouteTokens(extraRoutesLabel, dayDupSetMulti, false)}
                 </button>
             );
         }
@@ -3806,12 +3860,11 @@ export default function Calendar({
                     hasExtraSupport ? 'bg-emerald-600' : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
             >
-                <AutoFitText
-                    text={isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel}
-                    maxSize={12}
-                    minSize={6.5}
-                    className="font-black"
-                />
+                {renderRouteTokens(
+                    isDetailed ? (isBackupStandby ? '대기/근무' : primaryRouteDisplay) : compactWorkLabel,
+                    dayDupSetMulti,
+                    false
+                )}
                 {isSharedFixedRoute && (
                     <span className="mt-0.5 rounded bg-white/20 px-1 py-0 text-[8px] font-black leading-tight text-white">
                         공동
@@ -4507,7 +4560,7 @@ export default function Calendar({
                                                                             />
                                                                         </div>
                                                                     </th>
-                                                                    {buildWeeklyRowSegments(employee, weekDates, sec.schedule, sec.teamRoutes, sec.employeeDetails).map(function (segment) {
+                                                                    {buildWeeklyRowSegments(employee, weekDates, sec.schedule, sec.teamRoutes, sec.employeeDetails, sec.duplicateRoutesByDate).map(function (segment) {
                                                                         const firstKey = formatDate(segment.dates[0]);
                                                                         const hasTodayInSeg = segment.dates.some(function (d) { return formatDate(d) === todayKey; });
                                                                         if (segment.span >= 2) {
@@ -4637,7 +4690,7 @@ export default function Calendar({
                                                         </div>
                                                     </th>
 
-                                                    {buildWeeklyRowSegments(employee, weekDates, generatedSchedule, teamRoutes, scheduleEmployeeDetails).map(function (segment) {
+                                                    {buildWeeklyRowSegments(employee, weekDates, generatedSchedule, teamRoutes, scheduleEmployeeDetails, singleTeamDuplicateRoutesByDate).map(function (segment) {
                                                         const firstKey = formatDate(segment.dates[0]);
                                                         const hasTodayInSeg = segment.dates.some(function (d) { return formatDate(d) === todayKey; });
                                                         if (segment.span >= 2) {
