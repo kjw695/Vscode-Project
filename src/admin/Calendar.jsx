@@ -3081,6 +3081,7 @@ export default function Calendar({
 
         const hasExtraSupport = extraRouteNames.length > 0;
         const primaryRouteDisplay = routeLabel && routeLabel !== '미지정' ? routeLabel : '근무';
+        const isSharedFixedRoute = !isBackupStandby && !hasExtraSupport && isEmployeeOnSharedRoute(employee, teamRoutes, scheduleEmployeeDetails);
         const compactWorkLabel = isBackupStandby
             ? '대기'
             : (hasExtraSupport ? primaryRouteDisplay + ' +' + extraRouteNames.join(',') : primaryRouteDisplay);
@@ -3097,7 +3098,7 @@ export default function Calendar({
                 }}
                 title={hasExtraSupport
                     ? ('기본 노선(' + routeLabel + ') + 추가 지원(' + extraRouteNames.join(', ') + ') · 클릭하여 추가 지원 수정/해제')
-                    : (primaryRouteDisplay + ' · 누르면 휴무 지정')}
+                    : (primaryRouteDisplay + (isSharedFixedRoute ? ' (공동 노선)' : '') + ' · 누르면 휴무 지정')}
                 className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] ' + (
                     hasExtraSupport
                         ? 'bg-emerald-600'
@@ -3110,6 +3111,11 @@ export default function Calendar({
                     minSize={6.5}
                     className="font-black"
                 />
+                {isSharedFixedRoute && (
+                    <span className="mt-0.5 rounded bg-white/20 px-1 py-0 text-[8px] font-black leading-tight text-white">
+                        공동
+                    </span>
+                )}
                 {isDetailed && hasExtraSupport && (
                     <span className="mt-0.5 flex w-full items-center justify-center rounded bg-white/95 px-1 py-0.5 text-emerald-800">
                         <AutoFitText
@@ -3121,6 +3127,105 @@ export default function Calendar({
                     </span>
                 )}
             </button>
+        );
+    };
+
+    // 직원이 2명 이상 공동 배치된 노선을 담당하고 있는지 확인합니다.
+    const isEmployeeOnSharedRoute = function (employee, scopeTeamRoutes, snapshotDetails) {
+        if (!employee || employee._isSupportMember || getEmployeeType(employee) !== 'base') return false;
+        const empRouteNames = getEmployeeRouteList(employee, scopeTeamRoutes, snapshotDetails);
+        if (empRouteNames.length === 0) return false;
+        return empRouteNames.some(function (rtName) {
+            const matched = (scopeTeamRoutes || []).find(function (rt) {
+                return String(rt.name || '').trim() === rtName;
+            });
+            return matched && getRouteAssignedEmpIds(matched).length >= 2;
+        });
+    };
+
+    // 연속된 요일에 동일한 고정 노선으로 출근하는 구간을 시프티 스타일 가로 막대(colSpan)로 묶습니다.
+    // 휴무·백업 대타·추가 지원·타 캠프·미생성은 기존처럼 1칸씩 독립 표시합니다.
+    const buildWeeklyRowSegments = function (employee, dates, scheduleMap, scopeTeamRoutes, snapshotDetails) {
+        const isBaseFixed = !employee._isSupportMember && getEmployeeType(employee) === 'base';
+        const routeLabel = getEmployeeRoute(employee, routes, snapshotDetails);
+        const primaryDisplay = routeLabel && routeLabel !== '미지정' ? routeLabel : '근무';
+        const isShared = isBaseFixed && isEmployeeOnSharedRoute(employee, scopeTeamRoutes, snapshotDetails);
+        const segments = [];
+
+        dates.forEach(function (date) {
+            const info = getCellStatus(employee, date, scheduleMap, year, month);
+            const hasExtra = info.record ? getExtraAssignmentsForAssignee(info.record, employee).length > 0 : false;
+            const isMergeableWork = isBaseFixed && info.status === 'work' && !hasExtra;
+            const mergeKey = isMergeableWork ? ('work::' + primaryDisplay) : null;
+            const prev = segments.length > 0 ? segments[segments.length - 1] : null;
+
+            if (mergeKey && prev && prev.mergeKey === mergeKey) {
+                prev.dates.push(date);
+                prev.span += 1;
+            } else {
+                segments.push({
+                    mergeKey: mergeKey,
+                    span: 1,
+                    dates: [date],
+                    routeDisplay: primaryDisplay,
+                    isSharedRoute: isShared
+                });
+            }
+        });
+
+        return segments;
+    };
+
+    // 2일 이상 연속되는 동일 고정 노선을 하나의 긴 파란 가로 막대로 그리되,
+    // 내부에 요일별 클릭 영역을 두어 원하는 날짜 하루만 클릭해 휴무·수정할 수 있게 합니다.
+    const renderMergedWorkBar = function (employee, segment, onClickDay, readOnlyHint) {
+        const firstDate = segment.dates[0];
+        const lastDate = segment.dates[segment.dates.length - 1];
+        const rangeLabel = WEEKDAYS[firstDate.getDay()] + '~' + WEEKDAYS[lastDate.getDay()];
+
+        return (
+            <div className="relative flex min-h-[34px] w-full overflow-hidden rounded-md bg-[#2563eb] text-white shadow-sm sm:min-h-[38px] xl:min-h-[42px]">
+                {/* 요일별 개별 클릭 영역 (은은한 세로 구분선 + 호버 하이라이트) */}
+                <div
+                    className="grid w-full"
+                    style={{ gridTemplateColumns: 'repeat(' + segment.span + ', minmax(0, 1fr))' }}
+                >
+                    {segment.dates.map(function (dayDate, idx) {
+                        const dayLabel = (dayDate.getMonth() + 1) + '/' + dayDate.getDate() + ' (' + WEEKDAYS[dayDate.getDay()] + ')';
+                        return (
+                            <button
+                                key={formatDate(dayDate)}
+                                type="button"
+                                onClick={function () { onClickDay(dayDate); }}
+                                title={
+                                    dayLabel + ' · ' + segment.routeDisplay +
+                                    (segment.isSharedRoute ? ' (공동 노선)' : '') +
+                                    (readOnlyHint ? ' · 클릭하여 이 팀 편집으로 이동' : ' · 클릭하여 휴무 지정')
+                                }
+                                aria-label={employee.name + ' ' + dayLabel + ' ' + segment.routeDisplay}
+                                className={'h-full min-h-[34px] w-full transition hover:bg-white/15 focus:bg-white/20 focus:outline-none sm:min-h-[38px] xl:min-h-[42px] ' + (
+                                    idx > 0 ? 'border-l border-white/15' : ''
+                                )}
+                            />
+                        );
+                    })}
+                </div>
+
+                {/* 중앙 고정 노선명 + 공동 배지 + 연속 요일 표시 (클릭은 아래 요일 버튼으로 통과) */}
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 px-2 text-center">
+                    <span className="truncate text-[11px] font-black tracking-tight text-white sm:text-xs xl:text-[13px]">
+                        {segment.routeDisplay}
+                    </span>
+                    {segment.isSharedRoute && (
+                        <span className="shrink-0 rounded bg-white/20 px-1.5 py-0.5 text-[9px] font-black leading-none text-white">
+                            공동
+                        </span>
+                    )}
+                    <span className="hidden shrink-0 text-[10px] font-bold text-blue-100/90 xl:inline">
+                        ({rangeLabel})
+                    </span>
+                </div>
+            </div>
         );
     };
 
@@ -3249,6 +3354,7 @@ export default function Calendar({
         }
 
         const primaryRouteDisplay = routeLabel && routeLabel !== '미지정' ? routeLabel : '근무';
+        const isSharedFixedRoute = !isBackupStandby && !hasExtraSupport && isEmployeeOnSharedRoute(employee, sec.teamRoutes, sec.employeeDetails);
         const compactWorkLabel = isBackupStandby
             ? '대기'
             : (hasExtraSupport ? primaryRouteDisplay + ' +' + extraRouteNames.join(',') : primaryRouteDisplay);
@@ -3257,7 +3363,7 @@ export default function Calendar({
             <button
                 type="button"
                 onClick={onClickCell}
-                title="클릭하여 이 팀 편집으로 이동"
+                title={primaryRouteDisplay + (isSharedFixedRoute ? ' (공동 노선)' : '') + ' · 클릭하여 이 팀 편집으로 이동'}
                 className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] ' + (
                     hasExtraSupport ? 'bg-emerald-600' : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
@@ -3268,6 +3374,11 @@ export default function Calendar({
                     minSize={6.5}
                     className="font-black"
                 />
+                {isSharedFixedRoute && (
+                    <span className="mt-0.5 rounded bg-white/20 px-1 py-0 text-[8px] font-black leading-tight text-white">
+                        공동
+                    </span>
+                )}
                 {isDetailed && hasExtraSupport && (
                     <span className="mt-0.5 flex w-full items-center justify-center rounded bg-white/95 px-1 py-0.5 text-emerald-800">
                         <AutoFitText
@@ -3944,11 +4055,32 @@ export default function Calendar({
                                                                             />
                                                                         </div>
                                                                     </th>
-                                                                    {weekDates.map(function (date) {
+                                                                    {buildWeeklyRowSegments(employee, weekDates, sec.schedule, sec.teamRoutes, sec.employeeDetails).map(function (segment) {
+                                                                        const firstKey = formatDate(segment.dates[0]);
+                                                                        const hasTodayInSeg = segment.dates.some(function (d) { return formatDate(d) === todayKey; });
+                                                                        if (segment.span >= 2) {
+                                                                            return (
+                                                                                <td
+                                                                                    key={firstKey + '-span-' + segment.span}
+                                                                                    colSpan={segment.span}
+                                                                                    className={'border-b border-r border-slate-100 p-1 align-middle md:p-1.5 ' + (
+                                                                                        hasTodayInSeg ? 'bg-blue-50/35' : ''
+                                                                                    )}
+                                                                                >
+                                                                                    {renderMergedWorkBar(
+                                                                                        employee,
+                                                                                        segment,
+                                                                                        function () { handleTeamChange(sec.team.id); },
+                                                                                        true
+                                                                                    )}
+                                                                                </td>
+                                                                            );
+                                                                        }
+                                                                        const date = segment.dates[0];
                                                                         const isTodayCell = formatDate(date) === todayKey;
                                                                         return (
                                                                             <td
-                                                                                key={formatDate(date)}
+                                                                                key={firstKey}
                                                                                 className={'border-b border-r border-slate-100 p-1 md:p-1.5 ' + (
                                                                                     isTodayCell ? 'bg-blue-50/35' : ''
                                                                                 )}
@@ -4053,7 +4185,28 @@ export default function Calendar({
                                                         </div>
                                                     </th>
 
-                                                    {weekDates.map(function (date) {
+                                                    {buildWeeklyRowSegments(employee, weekDates, generatedSchedule, teamRoutes, scheduleEmployeeDetails).map(function (segment) {
+                                                        const firstKey = formatDate(segment.dates[0]);
+                                                        const hasTodayInSeg = segment.dates.some(function (d) { return formatDate(d) === todayKey; });
+                                                        if (segment.span >= 2) {
+                                                            return (
+                                                                <td
+                                                                    key={firstKey + '-span-' + segment.span}
+                                                                    colSpan={segment.span}
+                                                                    className={'border-b border-r border-slate-100 p-1 align-middle md:p-1.5 ' + (
+                                                                        hasTodayInSeg ? 'bg-blue-50/30' : ''
+                                                                    )}
+                                                                >
+                                                                    {renderMergedWorkBar(
+                                                                        employee,
+                                                                        segment,
+                                                                        function (dayDate) { handleToggleOff(employee, dayDate); },
+                                                                        false
+                                                                    )}
+                                                                </td>
+                                                            );
+                                                        }
+                                                        const date = segment.dates[0];
                                                         const dateKeyStr = formatDate(date);
                                                         const isTodayCol = dateKeyStr === todayKey;
                                                         return (
