@@ -3143,8 +3143,9 @@ export default function Calendar({
         });
     };
 
-    // 연속된 요일에 동일한 고정 노선으로 출근하는 구간을 시프티 스타일 가로 막대(colSpan)로 묶습니다.
-    // 휴무·백업 대타·추가 지원·타 캠프·미생성은 기존처럼 1칸씩 독립 표시합니다.
+    // 연속된 요일에 동일한 고정 노선(파랑) 또는 동일한 백업 대타 노선(주황)으로 출근하는 구간을
+    // 시프티 스타일 가로 막대(colSpan)로 묶습니다.
+    // 휴무·추가 지원·타 캠프·미생성은 기존처럼 1칸씩 독립 표시합니다.
     const buildWeeklyRowSegments = function (employee, dates, scheduleMap, scopeTeamRoutes, snapshotDetails) {
         const isBaseFixed = !employee._isSupportMember && getEmployeeType(employee) === 'base';
         const routeLabel = getEmployeeRoute(employee, routes, snapshotDetails);
@@ -3156,7 +3157,28 @@ export default function Calendar({
             const info = getCellStatus(employee, date, scheduleMap, year, month);
             const hasExtra = info.record ? getExtraAssignmentsForAssignee(info.record, employee).length > 0 : false;
             const isMergeableWork = isBaseFixed && info.status === 'work' && !hasExtra;
-            const mergeKey = isMergeableWork ? ('work::' + primaryDisplay) : null;
+            const backupRouteDisplay = info.status === 'backup'
+                ? String((info.assignment && info.assignment.routeName) || (info.assignment && info.assignment.targetBaseName) || '').trim()
+                : '';
+            const isMergeableBackup = info.status === 'backup' && !hasExtra && Boolean(backupRouteDisplay);
+
+            let mergeKey = null;
+            let barKind = 'work';
+            let display = primaryDisplay;
+            let sharedFlag = isShared;
+
+            if (isMergeableWork) {
+                mergeKey = 'work::' + primaryDisplay;
+                barKind = 'work';
+                display = primaryDisplay;
+                sharedFlag = isShared;
+            } else if (isMergeableBackup) {
+                mergeKey = 'backup::' + backupRouteDisplay;
+                barKind = 'backup';
+                display = backupRouteDisplay;
+                sharedFlag = false;
+            }
+
             const prev = segments.length > 0 ? segments[segments.length - 1] : null;
 
             if (mergeKey && prev && prev.mergeKey === mergeKey) {
@@ -3165,10 +3187,11 @@ export default function Calendar({
             } else {
                 segments.push({
                     mergeKey: mergeKey,
+                    barKind: barKind,
                     span: 1,
                     dates: [date],
-                    routeDisplay: primaryDisplay,
-                    isSharedRoute: isShared
+                    routeDisplay: display,
+                    isSharedRoute: sharedFlag
                 });
             }
         });
@@ -3176,15 +3199,18 @@ export default function Calendar({
         return segments;
     };
 
-    // 2일 이상 연속되는 동일 고정 노선을 하나의 긴 파란 가로 막대로 그리되,
+    // 2일 이상 연속되는 동일 고정 노선(파랑) 또는 동일 백업 대타 노선(주황)을 하나의 긴 가로 막대로 그리되,
     // 내부에 요일별 클릭 영역을 두어 원하는 날짜 하루만 클릭해 휴무·수정할 수 있게 합니다.
     const renderMergedWorkBar = function (employee, segment, onClickDay, readOnlyHint) {
         const firstDate = segment.dates[0];
         const lastDate = segment.dates[segment.dates.length - 1];
         const rangeLabel = WEEKDAYS[firstDate.getDay()] + '~' + WEEKDAYS[lastDate.getDay()];
+        const isBackupBar = segment.barKind === 'backup';
 
         return (
-            <div className="relative flex min-h-[34px] w-full overflow-hidden rounded-md bg-[#2563eb] text-white shadow-sm sm:min-h-[38px] xl:min-h-[42px]">
+            <div className={'relative flex min-h-[34px] w-full overflow-hidden rounded-md text-white shadow-sm sm:min-h-[38px] xl:min-h-[42px] ' + (
+                isBackupBar ? 'bg-[#ea580c]' : 'bg-[#2563eb]'
+            )}>
                 {/* 요일별 개별 클릭 영역 (은은한 세로 구분선 + 호버 하이라이트) */}
                 <div
                     className="grid w-full"
@@ -3199,7 +3225,7 @@ export default function Calendar({
                                 onClick={function () { onClickDay(dayDate); }}
                                 title={
                                     dayLabel + ' · ' + segment.routeDisplay +
-                                    (segment.isSharedRoute ? ' (공동 노선)' : '') +
+                                    (isBackupBar ? ' (백업 대타)' : (segment.isSharedRoute ? ' (공동 노선)' : '')) +
                                     (readOnlyHint ? ' · 클릭하여 이 팀 편집으로 이동' : ' · 클릭하여 휴무 지정')
                                 }
                                 aria-label={employee.name + ' ' + dayLabel + ' ' + segment.routeDisplay}
@@ -3211,7 +3237,7 @@ export default function Calendar({
                     })}
                 </div>
 
-                {/* 중앙 고정 노선명 + 공동 배지 + 연속 요일 표시 (클릭은 아래 요일 버튼으로 통과) */}
+                {/* 중앙 고정/백업 노선명 + 공동 배지 + 연속 요일 표시 (클릭은 아래 요일 버튼으로 통과) */}
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 px-2 text-center">
                     <span className="truncate text-[11px] font-black tracking-tight text-white sm:text-xs xl:text-[13px]">
                         {segment.routeDisplay}
@@ -3221,7 +3247,9 @@ export default function Calendar({
                             공동
                         </span>
                     )}
-                    <span className="hidden shrink-0 text-[10px] font-bold text-blue-100/90 xl:inline">
+                    <span className={'hidden shrink-0 text-[10px] font-bold xl:inline ' + (
+                        isBackupBar ? 'text-orange-100/90' : 'text-blue-100/90'
+                    )}>
                         ({rangeLabel})
                     </span>
                 </div>
