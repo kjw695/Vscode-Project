@@ -2593,10 +2593,99 @@ export default function Calendar({
                 ctx.fillStyle = '#64748b'; ctx.font = '12px sans-serif';
                 const routeLabel = getEmployeeRoute(employee, routes, item.employeeDetails);
                 ctx.fillText(routeLabel.length > 16 ? routeLabel.slice(0, 15) + '…' : routeLabel, tableX + nameWidth + routeWidth / 2, y + 32);
+                // 7일 기본 배경 격자를 먼저 그려 세로 요일 구분선이 유지되도록 합니다.
+                weekDates.forEach(function (_, index) {
+                    const gx = tableX + nameWidth + routeWidth + index * dayWidth;
+                    ctx.fillStyle = isBackupEmployee ? '#fffbeb' : '#ffffff';
+                    ctx.fillRect(gx, y, dayWidth, rowHeight);
+                    ctx.strokeStyle = '#e2e8f0';
+                    ctx.strokeRect(gx, y, dayWidth, rowHeight);
+                });
+
+                // 화면과 동일하게 연속 동일 고정 노선(파랑) · 연속 동일 백업 대타 노선(주황)은 긴 가로 막대로 병합해 그립니다.
+                const isBaseFixedRow = !employee._isSupportMember && getEmployeeType(employee) === 'base';
+                const primaryDisplayRow = routeLabel && routeLabel !== '미지정' ? routeLabel : '근무';
+                const empRouteNamesRow = isBaseFixedRow ? getEmployeeRouteList(employee, rowTeamRoutes, item.employeeDetails) : [];
+                const isSharedRow = isBaseFixedRow && empRouteNamesRow.some(function (rtName) {
+                    const matched = (rowTeamRoutes || []).find(function (rt) { return String(rt.name || '').trim() === rtName; });
+                    return matched && getRouteAssignedEmpIds(matched).length >= 2;
+                });
+
+                const pngSegments = [];
                 weekDates.forEach(function (date, index) {
-                    const x = tableX + nameWidth + routeWidth + index * dayWidth;
-                    ctx.fillStyle = isBackupEmployee ? '#fffbeb' : '#ffffff'; ctx.fillRect(x, y, dayWidth, rowHeight);
-                    ctx.strokeStyle = '#e2e8f0'; ctx.strokeRect(x, y, dayWidth, rowHeight);
+                    const info = getCellStatus(employee, date, rowSchedule, year, month);
+                    const hasExtra = info.record ? getExtraAssignmentsForAssignee(info.record, employee).length > 0 : false;
+                    const isMergeableWork = isBaseFixedRow && info.status === 'work' && !hasExtra;
+                    const backupRouteText = info.status === 'backup'
+                        ? String((info.assignment && info.assignment.routeName) || (info.assignment && info.assignment.targetBaseName) || '').trim()
+                        : '';
+                    const isMergeableBackup = info.status === 'backup' && !hasExtra && Boolean(backupRouteText);
+
+                    let mergeKey = null;
+                    let barKind = 'work';
+                    let display = primaryDisplayRow;
+                    let sharedFlag = isSharedRow;
+                    if (isMergeableWork) {
+                        mergeKey = 'work::' + primaryDisplayRow;
+                    } else if (isMergeableBackup) {
+                        mergeKey = 'backup::' + backupRouteText;
+                        barKind = 'backup';
+                        display = backupRouteText;
+                        sharedFlag = false;
+                    }
+
+                    const prev = pngSegments.length > 0 ? pngSegments[pngSegments.length - 1] : null;
+                    if (mergeKey && prev && prev.mergeKey === mergeKey) {
+                        prev.dates.push(date);
+                        prev.span += 1;
+                    } else {
+                        pngSegments.push({
+                            startIndex: index,
+                            mergeKey: mergeKey,
+                            barKind: barKind,
+                            span: 1,
+                            dates: [date],
+                            routeDisplay: display,
+                            isSharedRoute: sharedFlag
+                        });
+                    }
+                });
+
+                pngSegments.forEach(function (seg) {
+                    const x = tableX + nameWidth + routeWidth + seg.startIndex * dayWidth;
+                    if (seg.span >= 2) {
+                        const isBackupBar = seg.barKind === 'backup';
+                        const barX = x + 6;
+                        const barW = seg.span * dayWidth - 12;
+                        const barFill = isBackupBar ? '#ea580c' : '#2563eb';
+                        const barStroke = isBackupBar ? '#c2410c' : '#1d4ed8';
+                        roundRect(barX, y + 7, barW, rowHeight - 14, 8, barFill, barStroke);
+
+                        // 긴 막대 내부에 요일 경계를 은은한 세로선으로 표시합니다.
+                        ctx.save();
+                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+                        ctx.lineWidth = 1;
+                        for (let s = 1; s < seg.span; s += 1) {
+                            const divX = x + s * dayWidth;
+                            ctx.beginPath();
+                            ctx.moveTo(divX, y + 9);
+                            ctx.lineTo(divX, y + rowHeight - 9);
+                            ctx.stroke();
+                        }
+                        ctx.restore();
+
+                        const firstDt = seg.dates[0];
+                        const lastDt = seg.dates[seg.dates.length - 1];
+                        const rangeText = WEEKDAYS[firstDt.getDay()] + '~' + WEEKDAYS[lastDt.getDay()];
+                        const fullLabel = seg.routeDisplay + (seg.isSharedRoute ? ' [공동]' : '') + ' (' + rangeText + ')';
+                        ctx.textAlign = 'center';
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = 'bold 13px sans-serif';
+                        ctx.fillText(fullLabel, barX + barW / 2, y + 32);
+                        return;
+                    }
+
+                    const date = seg.dates[0];
                     const info = getCellStatus(employee, date, rowSchedule, year, month);
                     const dKey = formatDate(date);
                     const externalCampName = rowExternalMap[String(employee.id) + '__' + dKey] || '';
@@ -2640,8 +2729,8 @@ export default function Calendar({
                         const targetBase = (info.assignment && info.assignment.targetBaseName) || '백업';
                         const targetRoute = (info.assignment && info.assignment.routeName) || '';
                         const combinedRt = [targetRoute].concat(extraRouteNames).filter(Boolean).join(', ');
-                        line1 = targetBase;
-                        line2 = combinedRt;
+                        line1 = combinedRt || targetBase;
+                        line2 = '';
                         badgeFill = hasExtraSupport ? '#059669' : '#ea580c';
                         badgeStroke = hasExtraSupport ? '#047857' : '#c2410c';
                         text1Color = '#ffffff';
@@ -2654,7 +2743,7 @@ export default function Calendar({
                             const targetNames = Array.from(new Set(extraAssigned.map(function (ex) { return ex.targetBaseName; }).filter(Boolean)));
                             line1 = (isBackupStandby || isOffDaySupportOnly || employee.type === 'standby' || employee._isSupportMember)
                                 ? (targetNames.join(', ') || '추가 지원')
-                                : '근무·지원';
+                                : (routeLabel !== '미지정' ? routeLabel : '근무');
                             line2 = (isBackupStandby || isOffDaySupportOnly || employee.type === 'standby' || employee._isSupportMember)
                                 ? extraRouteNames.join(', ')
                                 : '+' + extraRouteNames.join(', ');
@@ -2670,8 +2759,8 @@ export default function Calendar({
                             text1Color = '#ffffff';
                             text2Color = '#ccfbf1';
                         } else {
-                            line1 = '근무';
-                            line2 = routeLabel !== '미지정' ? routeLabel : '';
+                            line1 = routeLabel !== '미지정' ? routeLabel : '근무';
+                            line2 = isSharedRow ? '공동' : '';
                             badgeFill = '#2563eb';
                             badgeStroke = '#1d4ed8';
                             text1Color = '#ffffff';
