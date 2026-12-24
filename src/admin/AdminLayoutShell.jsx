@@ -22,7 +22,8 @@ import {
     Copy,
     Check,
     X,
-    ShieldCheck
+    ShieldCheck,
+    Smartphone
 } from 'lucide-react';
 import logoImage from '../logo.png';
 import { showToast } from '../utils/toast';
@@ -76,7 +77,78 @@ export default function AdminLayoutShell({
     const [oauthFallbackUrl, setOauthFallbackUrl] = useState('');
     const [copiedAdminUrl, setCopiedAdminUrl] = useState(false);
     const [copiedCode, setCopiedCode] = useState(false);
+    const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+    const [isPwaInstalled, setIsPwaInstalled] = useState(false);
+    const [isInstallGuideOpen, setIsInstallGuideOpen] = useState(false);
     const workspaceScrollRef = useRef(null);
+
+    // 웹 브라우저에서 관리자 PWA 서비스 워커를 등록하고, 안드로이드/PC 원클릭 설치 이벤트를 감지합니다.
+    useEffect(() => {
+        if (isNative || typeof window === 'undefined') return undefined;
+
+        const checkStandalone = () => {
+            const standaloneMedia = typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
+            const iosStandalone = window.navigator && window.navigator.standalone === true;
+            setIsPwaInstalled(Boolean(standaloneMedia || iosStandalone));
+        };
+        checkStandalone();
+
+        if (window.__adminDeferredInstallPrompt) {
+            setDeferredInstallPrompt(window.__adminDeferredInstallPrompt);
+        }
+
+        const handleReady = () => {
+            if (window.__adminDeferredInstallPrompt) {
+                setDeferredInstallPrompt(window.__adminDeferredInstallPrompt);
+            }
+        };
+        const handleBeforeInstall = (event) => {
+            event.preventDefault();
+            window.__adminDeferredInstallPrompt = event;
+            setDeferredInstallPrompt(event);
+        };
+        const handleAppInstalled = () => {
+            window.__adminDeferredInstallPrompt = null;
+            setDeferredInstallPrompt(null);
+            setIsPwaInstalled(true);
+            setIsInstallGuideOpen(false);
+            showToast('택배메이트 관리자 앱이 홈 화면에 설치되었습니다!');
+        };
+
+        window.addEventListener('admin-pwa-install-ready', handleReady);
+        window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+        window.addEventListener('appinstalled', handleAppInstalled);
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw-admin.js').catch(() => {
+                // 로컬 HTTP 등 서비스 워커 미지원 환경에서는 조용히 건너뜁니다.
+            });
+        }
+
+        return () => {
+            window.removeEventListener('admin-pwa-install-ready', handleReady);
+            window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+            window.removeEventListener('appinstalled', handleAppInstalled);
+        };
+    }, [isNative]);
+
+    const handleClickInstallApp = async () => {
+        const promptEvent = deferredInstallPrompt || (typeof window !== 'undefined' ? window.__adminDeferredInstallPrompt : null);
+        if (promptEvent && typeof promptEvent.prompt === 'function') {
+            try {
+                await promptEvent.prompt();
+                const choice = await promptEvent.userChoice;
+                if (choice?.outcome === 'accepted') {
+                    window.__adminDeferredInstallPrompt = null;
+                    setDeferredInstallPrompt(null);
+                }
+                return;
+            } catch (err) {
+                // 네이티브 설치 프롬프트 실패 시 안내 모달을 띄웁니다.
+            }
+        }
+        setIsInstallGuideOpen(true);
+    };
 
     // Supabase 영어 인증 오류 메시지를 한국어 안내 문구로 변환합니다.
     const formatAuthErrorMessage = (err, fallback) => {
@@ -502,6 +574,18 @@ export default function AdminLayoutShell({
                                     : '로컬 모드'}
                         </span>
                     </div>
+
+                    {!isNative && !isPwaInstalled && (
+                        <button
+                            type="button"
+                            onClick={handleClickInstallApp}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1.5 text-xs font-black text-[#1b4994] transition-colors hover:bg-blue-100"
+                            title="휴대폰·PC 홈 화면에 관리자 앱으로 설치"
+                        >
+                            <Smartphone size={14} />
+                            <span>앱 설치</span>
+                        </button>
+                    )}
 
                     {badges.pendingRequests > 0 && (
                         <button
@@ -981,6 +1065,62 @@ export default function AdminLayoutShell({
                                 </button>
                             </form>
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* 모바일·PC 홈 화면 앱 설치 안내 모달 */}
+            {isInstallGuideOpen && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="관리자 앱 설치 안내"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                >
+                    <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                            <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
+                                <Smartphone size={18} className="text-[#1b4994]" /> 휴대폰에 관리자 앱으로 설치하기
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setIsInstallGuideOpen(false)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                aria-label="설치 안내 닫기"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <div className="space-y-3.5 p-5 text-xs leading-5 text-slate-600">
+                            <p className="rounded-xl bg-blue-50/70 px-3.5 py-2.5 font-semibold text-[#0d2a5c]">
+                                스토어 다운로드 없이 5초 만에 바탕화면에 아이콘을 만들고, 주소창 없는 전체화면 앱처럼 바로 열어 쓸 수 있습니다.
+                            </p>
+                            <div className="rounded-xl border border-slate-200 p-3.5">
+                                <p className="font-black text-slate-900">아이폰 (Safari)</p>
+                                <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+                                    <li>화면 아래 중앙의 <strong>공유 버튼 (□↑)</strong>을 누르세요.</li>
+                                    <li>목록에서 <strong>홈 화면에 추가</strong>를 선택하세요.</li>
+                                    <li>오른쪽 위 <strong>추가</strong>를 누르면 바탕화면에 앱 아이콘이 생성됩니다.</li>
+                                </ol>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 p-3.5">
+                                <p className="font-black text-slate-900">안드로이드 (Chrome · 삼성 인터넷)</p>
+                                <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+                                    <li>오른쪽 위(또는 아래) <strong>메뉴 (⋮ / ≡)</strong> 버튼을 누르세요.</li>
+                                    <li><strong>홈 화면에 추가</strong> 또는 <strong>앱 설치</strong>를 선택하세요.</li>
+                                </ol>
+                            </div>
+                            <p className="text-[11px] text-slate-400">
+                                ※ 카카오톡에서 링크를 열었다면 오른쪽 아래 <strong>⋯ → 다른 브라우저로 열기</strong> 후 설치하시면 됩니다.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => setIsInstallGuideOpen(false)}
+                                className="w-full rounded-xl bg-[#1b4994] py-2.5 text-xs font-black text-white hover:bg-[#0d2a5c]"
+                            >
+                                확인
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

@@ -8,6 +8,9 @@
 
 
     <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="택배메이트" />
     <meta
       name="description"
       content="배송 수익을 간편하게 추적하고 관리하세요."
@@ -16,8 +19,27 @@
 
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon-app.png?v=20261124" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-app.png?v=20261124" />
-    <link rel="manifest" href="/manifest.json?v=20261124" />
+    <link id="app-manifest-link" rel="manifest" href="/manifest.json?v=20261124" />
     <title>택배메이트</title>
+    <script>
+      (function () {
+        var host = (window.location.hostname || '').toLowerCase();
+        var isAdmin = host === 'delivery-mate-admin.pages.dev' || host.endsWith('.delivery-mate-admin.pages.dev') || (window.location.pathname || '').indexOf('/admin') === 0;
+        if (isAdmin) {
+          var manifestLink = document.getElementById('app-manifest-link');
+          if (manifestLink) manifestLink.setAttribute('href', '/manifest-admin.json?v=20261225');
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) themeMeta.setAttribute('content', '#0d2a5c');
+          var titleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+          if (titleMeta) titleMeta.setAttribute('content', '택배메이트 관리자');
+        }
+        window.addEventListener('beforeinstallprompt', function (e) {
+          e.preventDefault();
+          window.__adminDeferredInstallPrompt = e;
+          window.dispatchEvent(new CustomEvent('admin-pwa-install-ready'));
+        });
+      })();
+    </script>
 
     <script
       async
