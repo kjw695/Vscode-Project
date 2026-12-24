@@ -1071,6 +1071,15 @@ export default function Calendar({
         }
 
         // 전체 / 지역 모드에서는 범위 내 모든 팀의 월간 일정을 날짜별로 합산합니다.
+        // 타 캠프 겸직 지원자가 미투입(휴무) 처리된 기록이 주 소속 팀의 정상 출근을 휴무로 덮어쓰지 않도록
+        // 각 직원의 주 소속 팀(emp.team_id) 일정에서만 휴무(offEmployeeIds)를 집계합니다.
+        const primaryTeamIdByEmpId = new Map();
+        employees.forEach(function (emp) {
+            if (emp && emp.id != null) {
+                primaryTeamIdByEmpId.set(String(emp.id), String(emp.team_id || ''));
+            }
+        });
+
         const aggregated = {};
         targetTeamIds.forEach(function (teamIdStr) {
             const teamMap = readTeamMonthSchedule(teamIdStr);
@@ -1094,6 +1103,9 @@ export default function Calendar({
                 const existingOffIds = new Set(bucket.offEmployeeIds.map(String));
                 (Array.isArray(rec.offEmployeeIds) ? rec.offEmployeeIds : []).forEach(function (idItem) {
                     const idStr = String(idItem && typeof idItem === 'object' ? (idItem.employeeId || idItem.id || '') : idItem);
+                    const primaryTeamId = primaryTeamIdByEmpId.get(idStr);
+                    // 겸직 지원 팀에서 미투입 처리된 휴무 기록은 제외하고, 주 소속 팀의 휴무만 반영합니다.
+                    if (primaryTeamId && primaryTeamId !== teamIdStr) return;
                     if (idStr && !existingOffIds.has(idStr)) {
                         existingOffIds.add(idStr);
                         bucket.offEmployeeIds.push(idItem);
@@ -4333,7 +4345,7 @@ export default function Calendar({
                                     value={cellDisplayMode}
                                     onChange={function (event) { setCellDisplayMode(event.target.value); }}
                                     aria-label="근무표 셀 보기 방식"
-                                    className="hidden min-w-[104px] shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-2.5 pr-6 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994] md:inline-block"
+                                    className="hidden min-w-[116px] shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-2.5 pr-6 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994] md:inline-block"
                                 >
                                     <option value="detailed">보기 · 상세</option>
                                     <option value="compact">보기 · 간략히</option>
