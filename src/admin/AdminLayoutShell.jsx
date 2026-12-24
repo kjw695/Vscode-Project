@@ -6,6 +6,7 @@ import {
     CalendarDays,
     Send,
     Truck,
+    MapPin,
     Users,
     BarChart3,
     Layers,
@@ -237,6 +238,11 @@ export default function AdminLayoutShell({
             icon: Truck,
             badge: badges.unassignedRoutes || 0,
             badgeTone: 'amber'
+        },
+        {
+            key: 'postalMap',
+            label: '우편번호 지도',
+            icon: MapPin
         },
         {
             key: 'employee',

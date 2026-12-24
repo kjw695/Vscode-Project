@@ -9,6 +9,7 @@ import EmployeeManager from './EmployeeManager';
 import Calendar from './Calendar';
 import AdminSettings from './Settings';
 import RouteManager from './RouteManager';
+import PostalMapView from './PostalMapView';
 import FixedOffStatus from './FixedOffStatus';
 import BackupDemandAnalysis from './BackupDemandAnalysis';
 import AdminDataBackup from './AdminDataBackup';
@@ -30,6 +31,7 @@ function AdminDashboard({ onBack }) {
     const [offSubMode, setOffSubMode] = useState('fixed');
     const [focusedScheduleTeamId, setFocusedScheduleTeamId] = useState(null);
     const [focusedScheduleWeekStart, setFocusedScheduleWeekStart] = useState(null);
+    const [focusedPostalMapRouteId, setFocusedPostalMapRouteId] = useState(null);
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
     const [vendorInfo, setVendorInfo] = useState(null);
     const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
@@ -174,6 +176,11 @@ function AdminDashboard({ onBack }) {
         setFocusedScheduleWeekStart(targetWeekStart);
         setScheduleSubMode('weekly');
         setCurrentView('schedule');
+    }, []);
+
+    const handleOpenRouteOnMap = useCallback((routeId) => {
+        setFocusedPostalMapRouteId(routeId ? String(routeId) : null);
+        setCurrentView('postalMap');
     }, []);
 
     const handleOpenImportModal = useCallback(() => {
@@ -412,7 +419,19 @@ function AdminDashboard({ onBack }) {
             )}
 
             {currentView === 'route' && (
-                <RouteManager embedded onBack={() => setCurrentView('home')} />
+                <RouteManager
+                    embedded
+                    onOpenRouteMap={handleOpenRouteOnMap}
+                    onBack={() => setCurrentView('home')}
+                />
+            )}
+
+            {currentView === 'postalMap' && (
+                <PostalMapView
+                    embedded
+                    initialRouteId={focusedPostalMapRouteId}
+                    onBack={() => setCurrentView('home')}
+                />
             )}
 
             {currentView === 'fixedOff' && (

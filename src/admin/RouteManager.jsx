@@ -11,10 +11,12 @@ import {
     Search,
     Image as ImageIcon,
     Pencil,
-    Upload
+    Upload,
+    MapPin
 } from 'lucide-react';
 import { useAdminData } from './contexts/DataContext';
 import RoutePhotoPreviewModal from './RoutePhotoPreviewModal';
+import { parseZipCodes } from './services/postalMapService';
 import {
     getRouteAssignedEmpIds,
     getRouteAssignedEmployees,
@@ -77,7 +79,7 @@ function compressRoutePhotoFile(file) {
     });
 }
 
-export default function RouteManager({ onBack, embedded = false }) {
+export default function RouteManager({ onBack, onOpenRouteMap, embedded = false }) {
     const {
         routes = [],
         setRoutes,
@@ -307,6 +309,7 @@ export default function RouteManager({ onBack, embedded = false }) {
             teamId: String(defaultTeamId),
             name: '',
             description: '',
+            zipCodesText: '',
             photoUrl: ''
         });
     };
@@ -319,6 +322,7 @@ export default function RouteManager({ onBack, embedded = false }) {
             teamId: String(route.team_id || ''),
             name: route.name || '',
             description: route.description || '',
+            zipCodesText: parseZipCodes(route.zipCodes || []).join(', '),
             photoUrl: route.photoUrl || '',
             sharedOffPolicy: getRouteSharedOffPolicy(route),
             approvedSharedCount: route.approvedSharedCount || null,
@@ -355,6 +359,7 @@ export default function RouteManager({ onBack, embedded = false }) {
         }
         const cleanDesc = String(routeFormModal.description || '').trim();
         const photoUrl = String(routeFormModal.photoUrl || '');
+        const parsedZipCodes = parseZipCodes(routeFormModal.zipCodesText || '');
 
         if (routeFormModal.mode === 'add') {
             const matchedTeam = teams.find((t) => String(t.id) === String(routeFormModal.teamId));
@@ -362,6 +367,7 @@ export default function RouteManager({ onBack, embedded = false }) {
                 id: 'R_' + Date.now(),
                 name: cleanName,
                 description: cleanDesc,
+                zipCodes: parsedZipCodes,
                 photoUrl,
                 team_id: matchedTeam ? matchedTeam.id : routeFormModal.teamId,
                 assigned_emp_id: null,
@@ -378,6 +384,10 @@ export default function RouteManager({ onBack, embedded = false }) {
                         ...item,
                         name: cleanName,
                         description: cleanDesc,
+                        zipCodes: parsedZipCodes,
+                        postalPins: Array.isArray(item.postalPins)
+                            ? item.postalPins.filter((p) => parsedZipCodes.includes(String(p.zipCode || '')))
+                            : [],
                         photoUrl,
                         team_id: matchedTeam ? matchedTeam.id : item.team_id,
                         sharedOffPolicy: routeFormModal.sharedOffPolicy === 'solo_cover' ? 'solo_cover' : 'backup_each',
@@ -569,9 +579,32 @@ export default function RouteManager({ onBack, embedded = false }) {
                                                                     )}
                                                                 </div>
                                                                 <span className="mt-0.5 block truncate text-[11px] text-slate-500">{route.description || '구역 설명 없음'}</span>
+                                                                {parseZipCodes(route.zipCodes || []).length > 0 && (
+                                                                    <div className="mt-1 flex flex-wrap gap-1">
+                                                                        {parseZipCodes(route.zipCodes || []).map((zip) => (
+                                                                            <span
+                                                                                key={zip}
+                                                                                className="inline-flex items-center rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-black text-sky-700"
+                                                                            >
+                                                                                {zip}
+                                                                            </span>
+                                                                        ))}
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         </div>
                                                         <div className="flex shrink-0 items-center gap-0.5">
+                                                            {typeof onOpenRouteMap === 'function' && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => onOpenRouteMap(route.id)}
+                                                                    aria-label={route.name + ' 지도 보기'}
+                                                                    title="우편번호 지도에서 보기 · 추가"
+                                                                    className="rounded-lg p-1 text-slate-400 hover:bg-sky-50 hover:text-sky-600"
+                                                                >
+                                                                    <MapPin size={14} />
+                                                                </button>
+                                                            )}
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleOpenEditModal(route)}
@@ -918,6 +951,18 @@ export default function RouteManager({ onBack, embedded = false }) {
                                     placeholder="예: OO아파트 1~3단지, OO마을"
                                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-[#1b4994] focus:bg-white"
                                 />
+                            </div>
+                            <div>
+                                <label className="mb-1 block text-xs font-black text-slate-600">담당 우편번호 (5자리 · 선택)</label>
+                                <input
+                                    value={routeFormModal.zipCodesText || ''}
+                                    onChange={(e) => setRouteFormModal((prev) => ({ ...prev, zipCodesText: e.target.value }))}
+                                    placeholder="예: 28380, 28381 (쉼표로 여러 개 입력 가능)"
+                                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-[#1b4994] focus:bg-white"
+                                />
+                                <p className="mt-1 text-[11px] text-slate-400">
+                                    우편번호 지도 메뉴에서도 지도를 클릭해 이 노선에 우편번호를 바로 추가할 수 있습니다.
+                                </p>
                             </div>
                             <div>
                                 <label className="mb-1 block text-xs font-black text-slate-600">구역 사진 · 지도 (선택)</label>
