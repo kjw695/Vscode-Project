@@ -2504,20 +2504,20 @@ export default function Calendar({
             const allExportEmployees = renderItems.filter(function (it) { return it.kind === 'employee'; });
             const ratio = 2;
             const padding = 28;
-            const nameWidth = Math.max(112, Math.min(190, allExportEmployees.reduce(function (max, it) {
-                return Math.max(max, String(it.employee.name || '').length * 17 + 30);
+            const nameWidth = Math.max(128, Math.min(196, allExportEmployees.reduce(function (max, it) {
+                return Math.max(max, String(it.employee.name || '').length * 17 + 34);
             }, 0)));
-            const routeWidth = 148;
             const dayWidth = 104;
-            const titleHeight = 98;
-            const headerHeight = 58;
+            const titleHeight = 96;
+            // 전체/지역 모드에서는 각 팀 구분 헤더에 요일·날짜를 함께 표시하므로 상단 중복 헤더를 생략합니다.
+            const headerHeight = isMultiTeamView ? 0 : 54;
             const rowHeight = 54;
-            const teamHeaderHeight = 36;
+            const teamHeaderHeight = 48;
             const legendHeight = 62;
             const bodyHeight = renderItems.reduce(function (sum, it) {
                 return sum + (it.kind === 'teamHeader' ? teamHeaderHeight : rowHeight);
             }, 0);
-            const width = padding * 2 + nameWidth + routeWidth + dayWidth * weekDates.length;
+            const width = padding * 2 + nameWidth + dayWidth * weekDates.length;
             const height = padding * 2 + titleHeight + headerHeight + bodyHeight + legendHeight;
             const canvas = document.createElement('canvas');
             canvas.width = width * ratio;
@@ -2534,6 +2534,24 @@ export default function Calendar({
                 if (fill) { ctx.fillStyle = fill; ctx.fill(); }
                 if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
             };
+            const drawDayColumnHeaders = function (baseY, cellH) {
+                weekDates.forEach(function (date, index) {
+                    const x = tableX + nameWidth + index * dayWidth;
+                    const dow = date.getDay();
+                    ctx.strokeStyle = '#cbd5e1';
+                    ctx.beginPath();
+                    ctx.moveTo(x, baseY);
+                    ctx.lineTo(x, baseY + cellH);
+                    ctx.stroke();
+                    ctx.textAlign = 'center';
+                    ctx.fillStyle = dow === 0 ? '#e11d48' : dow === 6 ? '#2563eb' : '#334155';
+                    ctx.font = 'bold 13px sans-serif';
+                    ctx.fillText(WEEKDAYS[dow] + '요일', x + dayWidth / 2, baseY + Math.round(cellH * 0.43));
+                    ctx.fillStyle = '#64748b';
+                    ctx.font = '12px sans-serif';
+                    ctx.fillText((date.getMonth() + 1) + '/' + date.getDate(), x + dayWidth / 2, baseY + Math.round(cellH * 0.77));
+                });
+            };
             const scopeTitle = isAllScope
                 ? ('전체 팀 (' + getShiftLabel(selectedShift) + ')')
                 : isRegionScope
@@ -2548,19 +2566,15 @@ export default function Calendar({
             ctx.fillText('고정 근무 · 휴무 · 백업 배정', width / 2, padding + 82);
             const tableX = padding;
             const tableY = padding + titleHeight;
-            const tableWidth = nameWidth + routeWidth + dayWidth * weekDates.length;
-            ctx.fillStyle = '#f1f5f9'; ctx.fillRect(tableX, tableY, tableWidth, headerHeight);
-            ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1;
-            ctx.fillStyle = '#334155'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText('이름', tableX + nameWidth / 2, tableY + 33);
-            ctx.fillText('노선', tableX + nameWidth + routeWidth / 2, tableY + 33);
-            weekDates.forEach(function (date, index) {
-                const x = tableX + nameWidth + routeWidth + index * dayWidth;
-                ctx.fillStyle = '#334155'; ctx.font = 'bold 13px sans-serif';
-                ctx.fillText(WEEKDAYS[date.getDay()] + '요일', x + dayWidth / 2, tableY + 23);
-                ctx.fillStyle = '#64748b'; ctx.font = '12px sans-serif';
-                ctx.fillText((date.getMonth() + 1) + '/' + date.getDate(), x + dayWidth / 2, tableY + 42);
-            });
+            const tableWidth = nameWidth + dayWidth * weekDates.length;
+            if (!isMultiTeamView) {
+                ctx.fillStyle = '#f1f5f9'; ctx.fillRect(tableX, tableY, tableWidth, headerHeight);
+                ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1;
+                ctx.strokeRect(tableX, tableY, tableWidth, headerHeight);
+                ctx.fillStyle = '#334155'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText('이름', tableX + nameWidth / 2, tableY + 32);
+                drawDayColumnHeaders(tableY, headerHeight);
+            }
 
             let cursorY = tableY + headerHeight;
             renderItems.forEach(function (item) {
@@ -2568,11 +2582,24 @@ export default function Calendar({
                     ctx.fillStyle = '#e2e8f0';
                     ctx.fillRect(tableX, cursorY, tableWidth, teamHeaderHeight);
                     ctx.strokeStyle = '#cbd5e1';
+                    ctx.lineWidth = 1;
                     ctx.strokeRect(tableX, cursorY, tableWidth, teamHeaderHeight);
-                    ctx.textAlign = 'left';
+
+                    // 왼쪽 이름 칸에는 팀명과 인원수, 오른쪽 7일 칸에는 요일과 날짜를 함께 표시합니다.
+                    const safeTitle = String(item.title || '');
+                    ctx.textAlign = 'center';
                     ctx.fillStyle = '#0d2a5c';
-                    ctx.font = 'bold 13px sans-serif';
-                    ctx.fillText(item.title + ' (' + item.count + '명)', tableX + 14, cursorY + 23);
+                    ctx.font = 'bold 12px sans-serif';
+                    ctx.fillText(
+                        safeTitle.length > 13 ? safeTitle.slice(0, 12) + '…' : safeTitle,
+                        tableX + nameWidth / 2,
+                        cursorY + 21
+                    );
+                    ctx.fillStyle = '#475569';
+                    ctx.font = 'bold 11px sans-serif';
+                    ctx.fillText(item.count + '명', tableX + nameWidth / 2, cursorY + 38);
+
+                    drawDayColumnHeaders(cursorY, teamHeaderHeight);
                     cursorY += teamHeaderHeight;
                     return;
                 }
@@ -2590,12 +2617,10 @@ export default function Calendar({
                 ctx.strokeStyle = '#e2e8f0'; ctx.strokeRect(tableX, y, tableWidth, rowHeight);
                 ctx.fillStyle = '#172033'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
                 ctx.fillText(String(employee.name || ''), tableX + nameWidth / 2, y + 32);
-                ctx.fillStyle = '#64748b'; ctx.font = '12px sans-serif';
                 const routeLabel = getEmployeeRoute(employee, routes, item.employeeDetails);
-                ctx.fillText(routeLabel.length > 16 ? routeLabel.slice(0, 15) + '…' : routeLabel, tableX + nameWidth + routeWidth / 2, y + 32);
                 // 7일 기본 배경 격자를 먼저 그려 세로 요일 구분선이 유지되도록 합니다.
                 weekDates.forEach(function (_, index) {
-                    const gx = tableX + nameWidth + routeWidth + index * dayWidth;
+                    const gx = tableX + nameWidth + index * dayWidth;
                     ctx.fillStyle = isBackupEmployee ? '#fffbeb' : '#ffffff';
                     ctx.fillRect(gx, y, dayWidth, rowHeight);
                     ctx.strokeStyle = '#e2e8f0';
@@ -2652,7 +2677,7 @@ export default function Calendar({
                 });
 
                 pngSegments.forEach(function (seg) {
-                    const x = tableX + nameWidth + routeWidth + seg.startIndex * dayWidth;
+                    const x = tableX + nameWidth + seg.startIndex * dayWidth;
                     if (seg.span >= 2) {
                         const isBackupBar = seg.barKind === 'backup';
                         const barX = x + 6;
