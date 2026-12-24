@@ -2446,18 +2446,202 @@ export default function Calendar({
         setScheduleStatus('generated');
     };
 
-    const openUncoveredRouteModal = function (dateKey, employee) {
+    // 전체 / 지역 통합 보기에서 특정 팀의 수정된 주간 근무표를 화면 전환 없이 즉시 반영·저장합니다.
+    const persistMultiTeamScheduleUpdate = async function (sec, nextSchedule, nextWarnings) {
+        const teamIdStr = String(sec.team.id);
+        const now = new Date().toISOString();
+        const existingRemote = (remoteWeekRows || []).find(function (row) {
+            return String(row.team_id) === teamIdStr && String(row.week_start) === weekStartKey;
+        });
+        const nextVersion = Number(existingRemote?.version || 0) + 1;
+        const nextDetails = sec.employeeDetails || (function () {
+            const built = {};
+            (sec.roster || []).forEach(function (emp) {
+                built[String(emp.id)] = {
+                    name: emp.name || '이름 미등록',
+                    type: getEmployeeType(emp),
+                    route: getEmployeeRoute(emp, routes),
+                    pattern: emp.pattern || emp.work_pattern || '주 5일'
+                };
+            });
+            return built;
+        })();
+
+        const draftRecord = {
+            teamId: sec.team.id,
+            teamLabel: sec.teamDisplayName,
+            year: year,
+            month: month,
+            weekStart: weekStartKey,
+            weekEnd: formatDate(weekDates[6]),
+            status: 'draft',
+            version: nextVersion,
+            updatedAt: now,
+            confirmedAt: null,
+            schedule: nextSchedule,
+            employeeDetails: nextDetails,
+            warnings: nextWarnings || []
+        };
+
+        try {
+            localStorage.setItem('my_schedule_' + teamIdStr + '_' + weekStartKey, JSON.stringify(draftRecord));
+        } catch (err) {
+            console.warn('전체 보기 로컬 근무표 저장 실패:', err);
+        }
+
+        // 화면이 즉시 갱신되도록 remoteWeekRows를 낙관적으로 먼저 업데이트합니다.
+        setRemoteWeekRows(function (previous) {
+            const list = Array.isArray(previous) ? previous.slice() : [];
+            const idx = list.findIndex(function (r) {
+                return String(r.team_id) === teamIdStr && String(r.week_start) === weekStartKey;
+            });
+            const optimisticRow = {
+                ...(idx >= 0 ? list[idx] : {}),
+                team_id: sec.team.id,
+                team_label: sec.teamDisplayName,
+                week_start: weekStartKey,
+                week_end: formatDate(weekDates[6]),
+                status: 'draft',
+                version: nextVersion,
+                updated_at: now,
+                confirmed_at: null,
+                schedule: nextSchedule,
+                employee_details: nextDetails,
+                warnings: nextWarnings || []
+            };
+            if (idx >= 0) {
+                list[idx] = optimisticRow;
+            } else {
+                list.push(optimisticRow);
+            }
+            return list;
+        });
+        setLocalRefreshTick(function (prev) { return prev + 1; });
+
+        if (user?.id && organizationId) {
+            try {
+                const saved = await saveMyOrganizationWeeklySchedule({
+                    teamId: sec.team.id,
+                    teamLabel: sec.teamDisplayName,
+                    weekStart: weekStartKey,
+                    weekEnd: formatDate(weekDates[6]),
+                    status: 'draft',
+                    schedule: nextSchedule,
+                    employeeDetails: nextDetails,
+                    warnings: nextWarnings || [],
+                    expectedVersion: Number(existingRemote?.version || 0),
+                    changeReason: null
+                });
+                if (saved) {
+                    setRemoteWeekRows(function (previous) {
+                        return (Array.isArray(previous) ? previous : []).map(function (r) {
+                            if (String(r.team_id) !== teamIdStr || String(r.week_start) !== weekStartKey) return r;
+                            return {
+                                ...r,
+                                id: saved.id || r.id,
+                                version: Number(saved.version || r.version),
+                                updated_at: saved.updated_at || r.updated_at
+                            };
+                        });
+                    });
+                }
+            } catch (error) {
+                console.warn('전체 보기 서버 근무표 저장 실패:', error);
+                showToast('서버 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+            }
+        }
+    };
+
+    // 전체 / 지역 통합 보기에서 팀으로 이동하지 않고 그 자리에서 바로 휴무 ↔ 근무를 전환합니다.
+    const handleMultiTeamToggleOff = function (sec, employee, date) {
+        if (!sec || !sec.hasSchedule) {
+            window.alert('먼저 [일괄 자동 생성]으로 근무표를 만든 뒤, 날짜 칸을 눌러 수정해주세요.');
+            return;
+        }
+        const dateKey = formatDate(date);
+        const oldRecord = sec.schedule[dateKey];
+        if (!oldRecord) {
+            window.alert('선택한 날짜의 일정이 없습니다. 해당 주를 다시 생성해주세요.');
+            return;
+        }
+
+        const oldOffIds = Array.isArray(oldRecord.offEmployeeIds) ? oldRecord.offEmployeeIds.slice() : [];
+        const wasOff = oldOffIds.some(function (id) { return String(id) === String(employee.id); });
+        const currentStatus = wasOff ? '휴무' : '근무';
+        const nextStatus = wasOff ? '근무' : '휴무';
+        if (!window.confirm(employee.name + ' ' + currentStatus + '를 ' + nextStatus + '로 변경하시겠습니까?')) return;
+        if (sec.status === 'confirmed' && !window.confirm('확정된 근무표를 수정하면 초안 상태로 바뀝니다. 계속할까요?')) return;
+
+        const nextOffIds = wasOff
+            ? oldOffIds.filter(function (id) { return String(id) !== String(employee.id); })
+            : oldOffIds.concat([employee.id]);
+
+        const teamEmployeesWithRoutes = (sec.roster || []).map(function (empItem) {
+            return Object.assign({}, empItem, {
+                team_id: sec.team.id,
+                route: getEmployeeRoute(empItem, sec.teamRoutes, sec.employeeDetails)
+            });
+        });
+
+        const rebalanced = rebalanceWeeklyScheduleDay({
+            dateKey: dateKey,
+            employees: teamEmployeesWithRoutes,
+            offEmployeeIds: nextOffIds,
+            existingRecord: oldRecord,
+            substitutePermissions: substitutePermissions || [],
+            substituteWorkHistory: substituteWorkHistory || []
+        });
+        const updatedRecord = rebalanced.record;
+        const prevExtras = Array.isArray(oldRecord.extraRouteAssignments) ? oldRecord.extraRouteAssignments : [];
+        const nextExtras = prevExtras.filter(function (item) {
+            if (!item) return false;
+            if (wasOff && String(item.targetBaseId || '') === String(employee.id)) return false;
+            if (!wasOff && String(item.assigneeId || '') === String(employee.id)) return false;
+            return true;
+        });
+        if (nextExtras.length > 0) {
+            updatedRecord.extraRouteAssignments = nextExtras;
+        }
+
+        if (employee._isSupportMember && wasOff) {
+            const assignedAsBackup = Array.isArray(updatedRecord.subs) &&
+                updatedRecord.subs.some(function (subItem) {
+                    return String(subItem.subId) === String(employee.id);
+                });
+            if (!assignedAsBackup) {
+                window.alert('이 날짜에는 대타 배정이 필요한 휴무 고정기사가 없어 겸직 지원자를 투입할 수 없습니다.');
+                return;
+            }
+        }
+
+        const nextSchedule = { ...sec.schedule, [dateKey]: updatedRecord };
+        const validationWarnings = validateWeeklySchedule({
+            weekStart: formatDate(weekDates[0]),
+            schedule: nextSchedule,
+            employees: teamEmployeesWithRoutes,
+            substitutePermissions: substitutePermissions || []
+        });
+        const nextWarnings = Array.from(new Set(rebalanced.warnings.concat(validationWarnings)));
+        persistMultiTeamScheduleUpdate(sec, nextSchedule, nextWarnings);
+        showToast(employee.name + ' · ' + nextStatus + '로 변경되었습니다.');
+    };
+
+    const openUncoveredRouteModal = function (dateKey, employee, multiSec) {
         if (!dateKey || !employee) return;
-        if (scheduleStatus === 'confirmed') {
+        const targetStatus = multiSec ? multiSec.status : scheduleStatus;
+        if (targetStatus === 'confirmed') {
             window.alert('확정된 근무표입니다. 수정하려면 먼저 [확정 해제]를 눌러주세요.');
             return;
         }
-        setRouteAssignTarget({ dateKey, employee });
+        setRouteAssignTarget({ dateKey, employee, sec: multiSec || null });
     };
 
     const handleApplyUncoveredRouteAssignments = function ({ dateKey, targetBaseEmployee, assignments, swapReturnBase }) {
         if (!dateKey || !targetBaseEmployee) return;
-        const existingRecord = generatedSchedule[dateKey];
+        const targetSec = routeAssignTarget?.sec || null;
+        const baseScheduleMap = targetSec ? targetSec.schedule : generatedSchedule;
+        const targetRoutesList = targetSec ? targetSec.teamRoutes : teamRoutes;
+        const existingRecord = baseScheduleMap[dateKey];
         if (!existingRecord) return;
 
         const cleanAssignments = (assignments || [])
@@ -2527,9 +2711,16 @@ export default function Calendar({
             extraRouteAssignments: nextExtras
         };
 
-        const nextSchedule = { ...generatedSchedule, [dateKey]: updatedRecord };
-        const isNowCovered = isBaseEmployeeCoveredOnDate(updatedRecord, targetBaseEmployee, teamRoutes);
+        const nextSchedule = { ...baseScheduleMap, [dateKey]: updatedRecord };
+        const isNowCovered = isBaseEmployeeCoveredOnDate(updatedRecord, targetBaseEmployee, targetRoutesList);
         const warningText = '[백업 인원 확인 필요] ' + dateKey + ': ' + targetBaseEmployee.name + ' 담당 노선에 배정 가능한 백업이 없습니다.';
+
+        if (targetSec) {
+            persistMultiTeamScheduleUpdate(targetSec, nextSchedule, isNowCovered ? [] : [warningText]);
+            setRouteAssignTarget(null);
+            showToast(targetBaseEmployee.name + ' 노선 지원 배정이 저장되었습니다.');
+            return;
+        }
 
         setGeneratedSchedule(nextSchedule);
         setWarnings(function (prev) {
@@ -3442,12 +3633,13 @@ export default function Calendar({
         );
     };
 
-    // 전체 / 지역 통합 조회 모드용 읽기 전용 셀 렌더러 (클릭 시 해당 팀 편집 모드로 빠르게 이동 가능)
+    // 전체 / 지역 통합 보기 셀 렌더러 (팀으로 이동하지 않고 그 자리에서 바로 휴무 변경 · 빈 노선 배정 가능)
     const renderReadOnlyTeamCell = function (employee, date, sec) {
         const info = getCellStatus(employee, date, sec.schedule, year, month);
         const isDetailed = cellDisplayMode === 'detailed';
         const routeLabel = getEmployeeRoute(employee, routes, sec.employeeDetails);
-        const onClickCell = function () { handleTeamChange(sec.team.id); };
+        const dKeyStr = formatDate(date);
+        const onClickToggle = function () { handleMultiTeamToggleOff(sec, employee, date); };
 
         if (info.status === 'outside') {
             return <span className="text-xs text-slate-300">—</span>;
@@ -3456,8 +3648,8 @@ export default function Calendar({
             return (
                 <button
                     type="button"
-                    onClick={onClickCell}
-                    title="미생성 · 클릭하여 이 팀 편집으로 이동"
+                    onClick={onClickToggle}
+                    title="먼저 일괄 자동 생성을 실행해주세요"
                     className="flex min-h-[34px] w-full items-center justify-center rounded border border-dashed border-slate-200 bg-slate-50/70 px-1 py-1 text-[9px] font-semibold text-slate-400 hover:border-blue-300 md:min-h-[42px] md:px-2 md:text-xs"
                 >
                     <span className="md:hidden">미정</span>
@@ -3466,13 +3658,13 @@ export default function Calendar({
             );
         }
         if (info.status === 'off') {
-            const externalCampName = sec.externalLabelMap[String(employee.id) + '__' + formatDate(date)] || '';
+            const externalCampName = sec.externalLabelMap[String(employee.id) + '__' + dKeyStr] || '';
             if (externalCampName) {
                 return (
                     <button
                         type="button"
-                        onClick={onClickCell}
-                        title={externalCampName + ' 캠프 출근 (클릭하여 이 팀 편집으로 이동)'}
+                        onClick={onClickToggle}
+                        title={externalCampName + ' 캠프 출근 예정 (누르면 수동 변경)'}
                         className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-1 text-center transition hover:bg-indigo-100 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                     >
                         <span className="w-full truncate text-center text-[10px] font-black text-indigo-800 sm:text-[11px] xl:text-xs">타 캠프</span>
@@ -3484,12 +3676,14 @@ export default function Calendar({
             }
             const isBaseDriver = !employee._isSupportMember && getEmployeeType(employee) === 'base';
             const isCovered = isBaseDriver && isBaseEmployeeCoveredOnDate(info.record, employee, sec.teamRoutes);
+            const extraForTarget = isBaseDriver ? getExtraAssignmentsForTarget(info.record, employee) : [];
+            const isCoveredByExtra = isCovered && extraForTarget.length > 0;
             if (isBaseDriver && !isCovered) {
                 return (
                     <button
                         type="button"
-                        onClick={onClickCell}
-                        title="백업 미배정 · 클릭하여 이 팀 편집으로 이동"
+                        onClick={function () { openUncoveredRouteModal(dKeyStr, employee, sec); }}
+                        title="백업 미배정 · 클릭하면 빈 노선을 다른 직원에게 바로 배정하거나 휴무를 해제할 수 있습니다."
                         className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border-2 border-rose-400 bg-rose-50 px-1.5 py-1 text-center ring-1 ring-rose-200 transition hover:bg-rose-100 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                     >
                         <span className="flex w-full items-center justify-center gap-1 text-[10px] font-black text-rose-700 sm:text-[11px] xl:text-xs">
@@ -3503,8 +3697,14 @@ export default function Calendar({
             return (
                 <button
                     type="button"
-                    onClick={onClickCell}
-                    title="클릭하여 이 팀 편집으로 이동"
+                    onClick={function () {
+                        if (isCoveredByExtra) {
+                            openUncoveredRouteModal(dKeyStr, employee, sec);
+                            return;
+                        }
+                        onClickToggle();
+                    }}
+                    title={isCoveredByExtra ? '빈 노선 지원 배정 완료 (클릭하여 배정 수정 또는 휴무 해제)' : '누르면 근무로 변경'}
                     className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md border border-slate-200 bg-slate-100 px-1.5 py-1 text-center transition hover:bg-slate-200/80 sm:min-h-[38px] xl:min-h-[42px] xl:px-2"
                 >
                     <span className="w-full text-center text-[10px] font-black text-slate-600 sm:text-[11px] xl:text-xs">휴무</span>
@@ -3520,6 +3720,19 @@ export default function Calendar({
         const extraAssigned = getExtraAssignmentsForAssignee(info.record, employee);
         const extraRouteNames = extraAssigned.map(function (item) { return item.routeName; });
         const hasExtraSupport = extraRouteNames.length > 0;
+        const handleOpenMultiExtraModal = function () {
+            const firstExtra = extraAssigned[0];
+            const targetEmp = firstExtra
+                ? (sec.roster || []).find(function (empItem) {
+                    return String(empItem.id) === String(firstExtra.targetBaseId);
+                })
+                : null;
+            if (targetEmp) {
+                openUncoveredRouteModal(dKeyStr, targetEmp, sec);
+                return;
+            }
+            onClickToggle();
+        };
 
         if (info.status === 'backup') {
             const targetBase = (info.assignment && info.assignment.targetBaseName) || '백업';
@@ -3528,8 +3741,14 @@ export default function Calendar({
             return (
                 <button
                     type="button"
-                    onClick={onClickCell}
-                    title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + ' · 클릭하여 이 팀 편집으로 이동'}
+                    onClick={function () {
+                        if (hasExtraSupport) {
+                            handleOpenMultiExtraModal();
+                            return;
+                        }
+                        onClickToggle();
+                    }}
+                    title={targetBase + (combinedRouteText ? ' (' + combinedRouteText + ')' : '') + (hasExtraSupport ? ' · 클릭하여 추가 지원 수정/해제' : ' · 누르면 휴무 지정')}
                     className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] ' + (
                         hasExtraSupport ? 'bg-emerald-600' : 'bg-[#ea580c]'
                     )}
@@ -3552,8 +3771,8 @@ export default function Calendar({
             return (
                 <button
                     type="button"
-                    onClick={onClickCell}
-                    title={(targetNames.length > 0 ? targetNames.join(', ') + ' · ' : '') + '추가 지원(' + extraRoutesLabel + ') · 클릭하여 이 팀 편집으로 이동'}
+                    onClick={handleOpenMultiExtraModal}
+                    title={(targetNames.length > 0 ? targetNames.join(', ') + ' · ' : '') + '추가 지원(' + extraRoutesLabel + ') · 클릭하여 수정/해제'}
                     className="flex min-h-[34px] w-full flex-col items-center justify-center rounded-md bg-emerald-600 px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px]"
                 >
                     <AutoFitText
@@ -3575,8 +3794,14 @@ export default function Calendar({
         return (
             <button
                 type="button"
-                onClick={onClickCell}
-                title={primaryRouteDisplay + (isSharedFixedRoute ? ' (공동 노선)' : '') + ' · 클릭하여 이 팀 편집으로 이동'}
+                onClick={function () {
+                    if (hasExtraSupport) {
+                        handleOpenMultiExtraModal();
+                        return;
+                    }
+                    onClickToggle();
+                }}
+                title={primaryRouteDisplay + (isSharedFixedRoute ? ' (공동 노선)' : '') + (hasExtraSupport ? ' · 클릭하여 추가 지원 수정/해제' : ' · 누르면 휴무 지정')}
                 className={'flex min-h-[34px] w-full flex-col items-center justify-center rounded-md px-1 py-1 text-center text-white shadow-sm transition hover:brightness-95 sm:min-h-[38px] xl:min-h-[42px] ' + (
                     hasExtraSupport ? 'bg-emerald-600' : (isBackupStandby ? 'bg-[#0d9488]' : 'bg-[#2563eb]')
                 )}
@@ -4297,8 +4522,8 @@ export default function Calendar({
                                                                                     {renderMergedWorkBar(
                                                                                         employee,
                                                                                         segment,
-                                                                                        function () { handleTeamChange(sec.team.id); },
-                                                                                        true
+                                                                                        function (dayDate) { handleMultiTeamToggleOff(sec, employee, dayDate); },
+                                                                                        false
                                                                                     )}
                                                                                 </td>
                                                                             );
@@ -4804,14 +5029,19 @@ export default function Calendar({
                                                     onClick={function () {
                                                         setRouteAuditModal(null);
                                                         if (isMultiTeamView && item.teamId) {
-                                                            handleTeamChange(item.teamId);
-                                                            return;
+                                                            const matchedSec = multiTeamSections.find(function (s) {
+                                                                return String(s.team.id) === String(item.teamId);
+                                                            }) || null;
+                                                            if (matchedSec) {
+                                                                openUncoveredRouteModal(item.dateKey, item.employee, matchedSec);
+                                                                return;
+                                                            }
                                                         }
                                                         openUncoveredRouteModal(item.dateKey, item.employee);
                                                     }}
                                                     className="shrink-0 rounded-lg bg-[#1b4994] px-3 py-1.5 text-xs font-black text-white hover:bg-[#0d2a5c]"
                                                 >
-                                                    {isMultiTeamView ? '팀 이동 →' : '배정 →'}
+                                                    배정 →
                                                 </button>
                                             )}
                                         </div>
@@ -4892,22 +5122,36 @@ export default function Calendar({
                 isOpen={Boolean(routeAssignTarget)}
                 dateKey={routeAssignTarget ? routeAssignTarget.dateKey : ''}
                 targetBaseEmployee={routeAssignTarget ? routeAssignTarget.employee : null}
-                targetRouteNames={routeAssignTarget ? getEmployeeRouteList(routeAssignTarget.employee, teamRoutes, scheduleEmployeeDetails) : []}
-                dayRecord={routeAssignTarget ? generatedSchedule[routeAssignTarget.dateKey] : null}
-                weekSchedule={generatedSchedule}
+                targetRouteNames={routeAssignTarget
+                    ? getEmployeeRouteList(
+                        routeAssignTarget.employee,
+                        routeAssignTarget.sec ? routeAssignTarget.sec.teamRoutes : teamRoutes,
+                        routeAssignTarget.sec ? routeAssignTarget.sec.employeeDetails : scheduleEmployeeDetails
+                    )
+                    : []}
+                dayRecord={routeAssignTarget
+                    ? (routeAssignTarget.sec ? routeAssignTarget.sec.schedule[routeAssignTarget.dateKey] : generatedSchedule[routeAssignTarget.dateKey])
+                    : null}
+                weekSchedule={routeAssignTarget?.sec ? routeAssignTarget.sec.schedule : generatedSchedule}
                 weekDates={weekDates}
-                teamEmployees={activeTeamEmployees}
-                allTeamRoutes={teamRoutes}
-                externalBusyTeamByEmployeeDate={externalBusyInfo.teamLabelByEmployeeDate}
+                teamEmployees={routeAssignTarget?.sec ? routeAssignTarget.sec.roster : activeTeamEmployees}
+                allTeamRoutes={routeAssignTarget?.sec ? routeAssignTarget.sec.teamRoutes : teamRoutes}
+                externalBusyTeamByEmployeeDate={routeAssignTarget?.sec ? routeAssignTarget.sec.externalLabelMap : externalBusyInfo.teamLabelByEmployeeDate}
                 isOffEmployeeFn={isOffRecord}
                 onClose={function () { setRouteAssignTarget(null); }}
                 onApplyAssignments={handleApplyUncoveredRouteAssignments}
                 onRestoreBaseToWork={function (emp, dKey) {
+                    const targetSec = routeAssignTarget?.sec || null;
                     setRouteAssignTarget(null);
                     if (!emp || !dKey) return;
                     const parts = String(dKey).split('-').map(Number);
                     if (parts.length === 3) {
-                        handleToggleOff(emp, new Date(parts[0], parts[1] - 1, parts[2]));
+                        const targetDate = new Date(parts[0], parts[1] - 1, parts[2]);
+                        if (targetSec) {
+                            handleMultiTeamToggleOff(targetSec, emp, targetDate);
+                        } else {
+                            handleToggleOff(emp, targetDate);
+                        }
                     }
                 }}
             />
