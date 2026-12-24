@@ -243,6 +243,13 @@ export function DataProvider({ children }) {
                     try {
                         const latest = await fetchMyOrganizationAdminState();
                         if (!active || !latest) return;
+
+                        // 본인이 방금 저장한 버전의 에코 알림(latest.version <= versionRef.current)은
+                        // 다른 기기 변경으로 오인하지 않도록 먼저 무시합니다.
+                        if (Number(latest.version || 0) <= Number(versionRef.current || 0)) {
+                            return;
+                        }
+
                         const currentSignature = serializeAdminData(latestDataRef.current);
                         const hasLocalChanges =
                             lastPersistedSignatureRef.current !== null &&
@@ -254,9 +261,7 @@ export function DataProvider({ children }) {
                             return;
                         }
 
-                        if (Number(latest.version) > Number(versionRef.current || 0)) {
-                            applyData(latest, latest.version, 'ready');
-                        }
+                        applyData(latest, latest.version, 'ready');
                     } catch (error) {
                         console.warn('[DataContext] 공용 데이터 실시간 갱신 실패:', error);
                     }
