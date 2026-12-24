@@ -501,6 +501,88 @@ export default function Calendar({
         });
         showToast(routeName + ' 노선을 ' + safeCount + '명 공동 운행으로 확인했습니다. (' + (safeCount + 1) + '명 이상 겹치면 다시 경고)');
     };
+
+    // 중복 배정 모달에서 특정 직원의 중복 배정(추가 지원 해제 · 백업 대타 해제 · 고정 기사 휴무 전환)을 바로 수정합니다.
+    const handleResolveDuplicateDriver = function (item, drv) {
+        if (!item || !drv) return;
+        const targetSec = isMultiTeamView && item.teamId
+            ? (multiTeamSections.find(function (s) { return String(s.team.id) === String(item.teamId); }) || null)
+            : null;
+        const currentStatus = targetSec ? targetSec.status : scheduleStatus;
+        if (currentStatus === 'confirmed') {
+            window.alert('확정된 근무표입니다. 수정하려면 먼저 [확정 해제]를 눌러주세요.');
+            return;
+        }
+
+        const scheduleMap = targetSec ? targetSec.schedule : generatedSchedule;
+        const dayRec = scheduleMap ? scheduleMap[item.dateKey] : null;
+        if (!dayRec) return;
+
+        if (drv.roleLabel === '고정') {
+            const rosterList = targetSec ? (targetSec.roster || []) : activeTeamEmployees;
+            const empObj = rosterList.find(function (e) { return String(e.id) === String(drv.id); });
+            const parts = String(item.dateKey).split('-').map(Number);
+            if (!empObj || parts.length !== 3) return;
+            const targetDate = new Date(parts[0], parts[1] - 1, parts[2]);
+            if (targetSec) {
+                handleMultiTeamToggleOff(targetSec, empObj, targetDate);
+            } else {
+                handleToggleOff(empObj, targetDate);
+            }
+            return;
+        }
+
+        if (drv.roleLabel === '추가 지원') {
+            if (!window.confirm(drv.name + '의 ' + item.dateLabel + ' ' + item.routeName + ' 추가 지원을 해제할까요?')) return;
+            const prevExtras = Array.isArray(dayRec.extraRouteAssignments) ? dayRec.extraRouteAssignments : [];
+            const removedItems = prevExtras.filter(function (ex) {
+                return ex && String(ex.assigneeId) === String(drv.id) && String(ex.routeName || '').trim() === String(item.routeName || '').trim();
+            });
+            const nextExtras = prevExtras.filter(function (ex) {
+                return !(ex && String(ex.assigneeId) === String(drv.id) && String(ex.routeName || '').trim() === String(item.routeName || '').trim());
+            });
+            const stillHasExtraForDriver = nextExtras.some(function (ex) {
+                return ex && String(ex.assigneeId) === String(drv.id);
+            });
+            const shouldRestoreOff = removedItems.some(function (ex) { return Boolean(ex.assigneeWasOff); }) && !stillHasExtraForDriver;
+            const nextOffIds = Array.isArray(dayRec.offEmployeeIds) ? dayRec.offEmployeeIds.slice() : [];
+            if (shouldRestoreOff && !nextOffIds.some(function (id) { return String(id) === String(drv.id); })) {
+                nextOffIds.push(drv.id);
+            }
+            const updatedRec = {
+                ...dayRec,
+                offEmployeeIds: nextOffIds,
+                extraRouteAssignments: nextExtras
+            };
+            const nextSchedule = { ...scheduleMap, [item.dateKey]: updatedRec };
+            if (targetSec) {
+                persistMultiTeamScheduleUpdate(targetSec, nextSchedule, []);
+            } else {
+                setGeneratedSchedule(nextSchedule);
+                setScheduleStatus('generated');
+                setWarningsAcknowledged(false);
+            }
+            showToast(drv.name + '의 ' + item.routeName + ' 추가 지원을 해제했습니다.');
+            return;
+        }
+
+        if (drv.roleLabel === '백업 대타') {
+            if (!window.confirm(drv.name + '의 ' + item.dateLabel + ' ' + item.routeName + ' 백업 대타 배정을 해제할까요?')) return;
+            const nextSubs = (Array.isArray(dayRec.subs) ? dayRec.subs : []).filter(function (sub) {
+                return String(sub.subId) !== String(drv.id);
+            });
+            const updatedRec = { ...dayRec, subs: nextSubs };
+            const nextSchedule = { ...scheduleMap, [item.dateKey]: updatedRec };
+            if (targetSec) {
+                persistMultiTeamScheduleUpdate(targetSec, nextSchedule, []);
+            } else {
+                setGeneratedSchedule(nextSchedule);
+                setScheduleStatus('generated');
+                setWarningsAcknowledged(false);
+            }
+            showToast(drv.name + '의 ' + item.routeName + ' 백업 대타를 해제했습니다.');
+        }
+    };
     const [isScheduleSectionCollapsed, setIsScheduleSectionCollapsed] = useState(function () {
         try {
             const saved = localStorage.getItem('admin_schedule_section_collapsed');
@@ -5139,15 +5221,27 @@ export default function Calendar({
                                             </div>
                                             <div className="mt-2 flex flex-wrap gap-1.5">
                                                 {item.drivers.map(function (drv) {
+                                                    const actionLabel = drv.roleLabel === '추가 지원'
+                                                        ? '지원 해제'
+                                                        : drv.roleLabel === '백업 대타'
+                                                            ? '대타 해제'
+                                                            : '휴무 전환';
                                                     return (
                                                         <span
                                                             key={String(drv.id)}
-                                                            className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                                                            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-800"
                                                         >
                                                             <span>{drv.name}</span>
                                                             <span className="rounded bg-slate-100 px-1 py-0.5 text-[10px] font-semibold text-slate-500">
                                                                 {drv.roleLabel}
                                                             </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={function () { handleResolveDuplicateDriver(item, drv); }}
+                                                                className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-black text-rose-700 transition hover:bg-rose-100"
+                                                            >
+                                                                {actionLabel}
+                                                            </button>
                                                         </span>
                                                     );
                                                 })}
