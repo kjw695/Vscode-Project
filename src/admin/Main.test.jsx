@@ -10,17 +10,19 @@ if (typeof global.TextDecoder === 'undefined') {
     global.TextDecoder = TextDecoder;
 }
 
+let mockAuthState = {
+    isAuthLoading: false,
+    isLoggedIn: true,
+    user: { id: 'mock-admin-user', email: 'owner@example.com' },
+    profile: { full_name: '김대표' },
+    sendEmailOtp: jest.fn().mockResolvedValue({}),
+    verifyEmailOtp: jest.fn().mockResolvedValue({}),
+    signInWithEmailPassword: jest.fn().mockResolvedValue({}),
+    signInWithOAuth: jest.fn().mockResolvedValue({})
+};
+
 jest.mock('../contexts/AuthContext', () => ({
-    useAuth: () => ({
-        isAuthLoading: false,
-        isLoggedIn: false,
-        user: null,
-        profile: { full_name: '김대표' },
-        sendEmailOtp: jest.fn().mockResolvedValue({}),
-        verifyEmailOtp: jest.fn().mockResolvedValue({}),
-        signInWithEmailPassword: jest.fn().mockResolvedValue({}),
-        signInWithOAuth: jest.fn().mockResolvedValue({})
-    })
+    useAuth: () => mockAuthState
 }));
 
 jest.mock('@capacitor/core', () => ({
@@ -159,20 +161,28 @@ describe('택배메이트 관리자 홈페이지(Shiftee 스타일 레이아웃)
         expect(await screen.findByText('엑셀 · CSV 일괄 등록')).toBeInTheDocument();
     });
 
-    test('로그인 모달에서 이메일 인증코드·소셜·비밀번호 탭을 제공하고 엑셀·CSV 업로드 마법사로 팀과 직원을 일괄 등록한다', async () => {
+    test('비로그인 상태에서는 오프라인 대시보드를 차단하고 3종 인증 로그인 화면만 표시한다', async () => {
+        const prevAuth = mockAuthState;
+        mockAuthState = { ...prevAuth, isLoggedIn: false, user: null };
+        try {
+            render(<Main />);
+            expect(await screen.findByText('택배메이트 관리자 로그인')).toBeInTheDocument();
+            expect(screen.getByText('로그인된 회사 관리자 계정만 이용할 수 있습니다')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: '이메일 인증코드' })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: '구글 · 카카오' })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: '비밀번호 로그인' })).toBeInTheDocument();
+            expect(screen.queryByLabelText('로그인 창 닫기')).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /엑셀·CSV 자동 등록/ })).not.toBeInTheDocument();
+        } finally {
+            mockAuthState = prevAuth;
+        }
+    });
+
+    test('로그인 상태에서 엑셀·CSV 업로드 마법사로 팀과 직원을 일괄 등록한다', async () => {
         render(<Main />);
 
-        // 1. 상단 로그인 버튼 클릭 시 3종 인증 탭 확인
-        const loginButtons = await screen.findAllByRole('button', { name: /로그인/ });
-        fireEvent.click(loginButtons[0]);
-        expect(await screen.findByText('택배메이트 관리자 로그인')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '이메일 인증코드' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '구글 · 카카오' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '비밀번호 로그인' })).toBeInTheDocument();
-        fireEvent.click(screen.getByLabelText('로그인 창 닫기'));
-
-        // 2. 홈 화면의 [엑셀·CSV 자동 등록] 클릭 -> CSV 업로드 -> 분석 결과 검토 -> 일괄 등록
-        fireEvent.click(screen.getByRole('button', { name: /엑셀·CSV 자동 등록/ }));
+        // 홈 화면의 [엑셀·CSV 자동 등록] 클릭 -> CSV 업로드 -> 분석 결과 검토 -> 일괄 등록
+        fireEvent.click(await screen.findByRole('button', { name: /엑셀·CSV 자동 등록/ }));
         expect(await screen.findByText('근무표 엑셀 · CSV 업로드 자동 등록')).toBeInTheDocument();
 
         const csvContent = [

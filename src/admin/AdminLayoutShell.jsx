@@ -77,10 +77,14 @@ export default function AdminLayoutShell({
     const [oauthFallbackUrl, setOauthFallbackUrl] = useState('');
     const [copiedAdminUrl, setCopiedAdminUrl] = useState(false);
     const [copiedCode, setCopiedCode] = useState(false);
+    const [copiedInstallLink, setCopiedInstallLink] = useState(false);
     const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
     const [isPwaInstalled, setIsPwaInstalled] = useState(false);
     const [isInstallGuideOpen, setIsInstallGuideOpen] = useState(false);
     const workspaceScrollRef = useRef(null);
+    const isLoginRequired = !user;
+    const adminInstallUrl = 'https://delivery-mate-admin.pages.dev';
+    const adminQrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=168x168&margin=6&data=${encodeURIComponent(adminInstallUrl)}`;
 
     // 웹 브라우저에서 관리자 PWA 서비스 워커를 등록하고, 안드로이드/PC 원클릭 설치 이벤트를 감지합니다.
     useEffect(() => {
@@ -132,22 +136,37 @@ export default function AdminLayoutShell({
         };
     }, [isNative]);
 
-    const handleClickInstallApp = async () => {
-        const promptEvent = deferredInstallPrompt || (typeof window !== 'undefined' ? window.__adminDeferredInstallPrompt : null);
-        if (promptEvent && typeof promptEvent.prompt === 'function') {
-            try {
-                await promptEvent.prompt();
-                const choice = await promptEvent.userChoice;
-                if (choice?.outcome === 'accepted') {
-                    window.__adminDeferredInstallPrompt = null;
-                    setDeferredInstallPrompt(null);
-                }
-                return;
-            } catch (err) {
-                // 네이티브 설치 프롬프트 실패 시 안내 모달을 띄웁니다.
-            }
-        }
+    const handleClickInstallApp = () => {
+        setCopiedInstallLink(false);
         setIsInstallGuideOpen(true);
+    };
+
+    const handleTriggerNativeInstall = async () => {
+        const promptEvent = deferredInstallPrompt || (typeof window !== 'undefined' ? window.__adminDeferredInstallPrompt : null);
+        if (!promptEvent || typeof promptEvent.prompt !== 'function') return;
+        try {
+            await promptEvent.prompt();
+            const choice = await promptEvent.userChoice;
+            if (choice?.outcome === 'accepted') {
+                window.__adminDeferredInstallPrompt = null;
+                setDeferredInstallPrompt(null);
+                setIsInstallGuideOpen(false);
+            }
+        } catch (err) {
+            // 네이티브 설치 창 실패 시 안내 모달을 유지합니다.
+        }
+    };
+
+    const handleCopyInstallLinkForKakao = async () => {
+        const shareText = `[택배메이트 관리자 앱]\n${adminInstallUrl}\n\n휴대폰 브라우저(Safari·Chrome)에서 열고 '홈 화면에 추가'를 누르면 앱처럼 바로 사용할 수 있습니다.`;
+        try {
+            await navigator.clipboard.writeText(shareText);
+            setCopiedInstallLink(true);
+            showToast('카카오톡 전송용 링크와 설치 안내를 복사했습니다.');
+            window.setTimeout(() => setCopiedInstallLink(false), 2500);
+        } catch (err) {
+            showToast(adminInstallUrl);
+        }
     };
 
     // Supabase 영어 인증 오류 메시지를 한국어 안내 문구로 변환합니다.
@@ -690,12 +709,12 @@ export default function AdminLayoutShell({
                     </div>
                 )}
 
-                {/* 우측 메인 콘텐츠 스크롤 영역 */}
+                {/* 우측 메인 콘텐츠 스크롤 영역 (로그인된 사용자에게만 표시하여 오프라인 비로그인 사용을 차단합니다) */}
                 <div
                     ref={workspaceScrollRef}
                     className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-[#f4f6f9] [scrollbar-gutter:stable]"
                 >
-                    {children}
+                    {!isLoginRequired ? children : null}
                 </div>
             </div>
 
@@ -808,26 +827,32 @@ export default function AdminLayoutShell({
                 </div>
             )}
 
-            {/* 독립 관리자 홈페이지 로그인 모달 */}
-            {isLoginModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+            {/* 독립 관리자 홈페이지 로그인 화면 (비로그인 시 오프라인 모드를 허용하지 않고 로그인 필수로 안내합니다) */}
+            {(isLoginModalOpen || isLoginRequired) && (
+                <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${isLoginRequired ? 'bg-[#f4f6f9]' : 'bg-slate-950/50'}`}>
                     <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2.5">
                                 <img src={logoImage} alt="택배메이트" className="h-8 w-8 rounded-lg object-contain shadow-sm" />
                                 <div>
                                     <h3 className="text-base font-black text-slate-900">택배메이트 관리자 로그인</h3>
-                                    <p className="text-xs text-slate-500">회사 대표 관리자 계정으로 로그인하세요</p>
+                                    <p className="text-xs text-slate-500">
+                                        {isLoginRequired
+                                            ? '로그인된 회사 관리자 계정만 이용할 수 있습니다'
+                                            : '회사 대표 관리자 계정으로 로그인하세요'}
+                                    </p>
                                 </div>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setIsLoginModalOpen(false)}
-                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                                aria-label="로그인 창 닫기"
-                            >
-                                <X size={18} />
-                            </button>
+                            {!isLoginRequired && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsLoginModalOpen(false)}
+                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                    aria-label="로그인 창 닫기"
+                                >
+                                    <X size={18} />
+                                </button>
+                            )}
                         </div>
 
                         {/* 로그인 방식 탭 전환 */}
@@ -1069,7 +1094,7 @@ export default function AdminLayoutShell({
                 </div>
             )}
 
-            {/* 모바일·PC 홈 화면 앱 설치 안내 모달 */}
+            {/* 모바일·PC 홈 화면 앱 설치 안내 모달 (QR 코드 + 카카오톡 전송용 링크 복사) */}
             {isInstallGuideOpen && (
                 <div
                     role="dialog"
@@ -1092,34 +1117,56 @@ export default function AdminLayoutShell({
                             </button>
                         </div>
                         <div className="space-y-3.5 p-5 text-xs leading-5 text-slate-600">
-                            <p className="rounded-xl bg-blue-50/70 px-3.5 py-2.5 font-semibold text-[#0d2a5c]">
-                                스토어 다운로드 없이 5초 만에 바탕화면에 아이콘을 만들고, 주소창 없는 전체화면 앱처럼 바로 열어 쓸 수 있습니다.
-                            </p>
-                            <div className="rounded-xl border border-slate-200 p-3.5">
-                                <p className="font-black text-slate-900">아이폰 (Safari)</p>
-                                <ol className="mt-1.5 list-decimal space-y-1 pl-4">
-                                    <li>화면 아래 중앙의 <strong>공유 버튼 (□↑)</strong>을 누르세요.</li>
-                                    <li>목록에서 <strong>홈 화면에 추가</strong>를 선택하세요.</li>
-                                    <li>오른쪽 위 <strong>추가</strong>를 누르면 바탕화면에 앱 아이콘이 생성됩니다.</li>
-                                </ol>
+                            {/* QR 코드 + 카톡 링크 복사 영역 */}
+                            <div className="flex flex-col items-center gap-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4 text-center">
+                                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+                                    <img
+                                        src={adminQrImageUrl}
+                                        alt="택배메이트 관리자 앱 QR 코드"
+                                        className="h-36 w-36 object-contain"
+                                    />
+                                </div>
+                                <div>
+                                    <p className="text-xs font-black text-[#0d2a5c]">휴대폰 카메라로 QR 코드를 비추세요</p>
+                                    <p className="mt-0.5 text-[11px] text-slate-500">링크 입력 없이 바로 휴대폰에서 열립니다</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleCopyInstallLinkForKakao}
+                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#FEE500] px-3.5 py-2.5 text-xs font-black text-[#191919] shadow-sm transition hover:bg-[#f6dc00]"
+                                >
+                                    {copiedInstallLink ? <Check size={14} /> : <Copy size={14} />}
+                                    <span>{copiedInstallLink ? '링크 복사 완료! 카톡에 붙여넣으세요' : '카카오톡 전송용 링크 복사'}</span>
+                                </button>
+                                {(deferredInstallPrompt || (typeof window !== 'undefined' && window.__adminDeferredInstallPrompt)) && (
+                                    <button
+                                        type="button"
+                                        onClick={handleTriggerNativeInstall}
+                                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1b4994] bg-white px-3.5 py-2 text-xs font-black text-[#1b4994] transition hover:bg-blue-50"
+                                    >
+                                        <Smartphone size={14} />
+                                        <span>이 기기에 바로 앱 설치</span>
+                                    </button>
+                                )}
                             </div>
-                            <div className="rounded-xl border border-slate-200 p-3.5">
-                                <p className="font-black text-slate-900">안드로이드 (Chrome · 삼성 인터넷)</p>
-                                <ol className="mt-1.5 list-decimal space-y-1 pl-4">
-                                    <li>오른쪽 위(또는 아래) <strong>메뉴 (⋮ / ≡)</strong> 버튼을 누르세요.</li>
-                                    <li><strong>홈 화면에 추가</strong> 또는 <strong>앱 설치</strong>를 선택하세요.</li>
-                                </ol>
+
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                    <p className="font-black text-slate-900">아이폰 (Safari)</p>
+                                    <p className="mt-1 text-[11px] leading-4 text-slate-500">
+                                        하단 <strong>공유 (□↑)</strong> → <strong>홈 화면에 추가</strong> → <strong>추가</strong>
+                                    </p>
+                                </div>
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                    <p className="font-black text-slate-900">안드로이드 (Chrome)</p>
+                                    <p className="mt-1 text-[11px] leading-4 text-slate-500">
+                                        우측 상단 <strong>메뉴 (⋮)</strong> → <strong>홈 화면에 추가 / 앱 설치</strong>
+                                    </p>
+                                </div>
                             </div>
                             <p className="text-[11px] text-slate-400">
-                                ※ 카카오톡에서 링크를 열었다면 오른쪽 아래 <strong>⋯ → 다른 브라우저로 열기</strong> 후 설치하시면 됩니다.
+                                ※ 카톡에서 링크를 열었다면 오른쪽 아래 <strong>⋯ → 다른 브라우저로 열기</strong> 후 설치하세요.
                             </p>
-                            <button
-                                type="button"
-                                onClick={() => setIsInstallGuideOpen(false)}
-                                className="w-full rounded-xl bg-[#1b4994] py-2.5 text-xs font-black text-white hover:bg-[#0d2a5c]"
-                            >
-                                확인
-                            </button>
                         </div>
                     </div>
                 </div>
