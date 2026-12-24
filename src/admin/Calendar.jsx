@@ -2674,10 +2674,7 @@ export default function Calendar({
                         }
                         ctx.restore();
 
-                        const firstDt = seg.dates[0];
-                        const lastDt = seg.dates[seg.dates.length - 1];
-                        const rangeText = WEEKDAYS[firstDt.getDay()] + '~' + WEEKDAYS[lastDt.getDay()];
-                        const fullLabel = seg.routeDisplay + (seg.isSharedRoute ? ' [공동]' : '') + ' (' + rangeText + ')';
+                        const fullLabel = seg.routeDisplay + (seg.isSharedRoute ? ' [공동]' : '');
                         ctx.textAlign = 'center';
                         ctx.fillStyle = '#ffffff';
                         ctx.font = 'bold 13px sans-serif';
@@ -3291,9 +3288,6 @@ export default function Calendar({
     // 2일 이상 연속되는 동일 고정 노선(파랑) 또는 동일 백업 대타 노선(주황)을 하나의 긴 가로 막대로 그리되,
     // 내부에 요일별 클릭 영역을 두어 원하는 날짜 하루만 클릭해 휴무·수정할 수 있게 합니다.
     const renderMergedWorkBar = function (employee, segment, onClickDay, readOnlyHint) {
-        const firstDate = segment.dates[0];
-        const lastDate = segment.dates[segment.dates.length - 1];
-        const rangeLabel = WEEKDAYS[firstDate.getDay()] + '~' + WEEKDAYS[lastDate.getDay()];
         const isBackupBar = segment.barKind === 'backup';
 
         return (
@@ -3326,7 +3320,7 @@ export default function Calendar({
                     })}
                 </div>
 
-                {/* 중앙 고정/백업 노선명 + 공동 배지 + 연속 요일 표시 (클릭은 아래 요일 버튼으로 통과) */}
+                {/* 중앙 고정/백업 노선명 + 공동 배지 (클릭은 아래 요일 버튼으로 통과) */}
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 px-2 text-center">
                     <span className="truncate text-[11px] font-black tracking-tight text-white sm:text-xs xl:text-[13px]">
                         {segment.routeDisplay}
@@ -3336,11 +3330,6 @@ export default function Calendar({
                             공동
                         </span>
                     )}
-                    <span className={'hidden shrink-0 text-[10px] font-bold xl:inline ' + (
-                        isBackupBar ? 'text-orange-100/90' : 'text-blue-100/90'
-                    )}>
-                        ({rangeLabel})
-                    </span>
                 </div>
             </div>
         );
