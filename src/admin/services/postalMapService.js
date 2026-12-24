@@ -99,25 +99,35 @@ export function loadKakaoMapSdk() {
 }
 
 /**
- * 다음(카카오) 공식 우편번호 검색 스크립트를 동적으로 로드합니다. (무료 · 별도 키 불필요)
+ * 카카오(구 다음) 공식 우편번호 검색 스크립트를 동적으로 로드합니다. (무료 · 별도 키 불필요)
  */
 export function loadDaumPostcodeSdk() {
     if (typeof window === 'undefined') {
         return Promise.reject(new Error('브라우저 환경에서만 우편번호 검색을 사용할 수 있습니다.'));
     }
-    if (window.daum && window.daum.Postcode) {
-        return Promise.resolve(window.daum.Postcode);
+    const getPostcodeCtor = () => (window.kakao && window.kakao.Postcode) || (window.daum && window.daum.Postcode) || null;
+    const existingCtor = getPostcodeCtor();
+    if (existingCtor) {
+        return Promise.resolve(existingCtor);
     }
     if (daumPostcodePromise) return daumPostcodePromise;
 
     daumPostcodePromise = new Promise((resolve, reject) => {
         const existing = document.getElementById(DAUM_POSTCODE_SCRIPT_ID);
         if (existing) {
-            if (window.daum && window.daum.Postcode) {
-                resolve(window.daum.Postcode);
+            const ctor = getPostcodeCtor();
+            if (ctor) {
+                resolve(ctor);
                 return;
             }
-            existing.addEventListener('load', () => resolve(window.daum.Postcode), { once: true });
+            existing.addEventListener('load', () => {
+                const loadedCtor = getPostcodeCtor();
+                if (loadedCtor) resolve(loadedCtor);
+                else {
+                    daumPostcodePromise = null;
+                    reject(new Error('우편번호 검색 도구 초기화에 실패했습니다.'));
+                }
+            }, { once: true });
             existing.addEventListener('error', () => {
                 daumPostcodePromise = null;
                 reject(new Error('우편번호 검색 도구를 불러오지 못했습니다.'));
@@ -128,10 +138,11 @@ export function loadDaumPostcodeSdk() {
         const script = document.createElement('script');
         script.id = DAUM_POSTCODE_SCRIPT_ID;
         script.async = true;
-        script.src = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+        script.src = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
         script.onload = () => {
-            if (window.daum && window.daum.Postcode) {
-                resolve(window.daum.Postcode);
+            const loadedCtor = getPostcodeCtor();
+            if (loadedCtor) {
+                resolve(loadedCtor);
             } else {
                 daumPostcodePromise = null;
                 reject(new Error('우편번호 검색 도구 초기화에 실패했습니다.'));
