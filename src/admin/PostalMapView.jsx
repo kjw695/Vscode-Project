@@ -70,6 +70,8 @@ export default function PostalMapView({
     const [routeSearch, setRouteSearch] = useState('');
     const [selectedRouteId, setSelectedRouteId] = useState(initialRouteId ? String(initialRouteId) : '');
     const [quickAssignRouteId, setQuickAssignRouteId] = useState(initialRouteId ? String(initialRouteId) : '');
+    // 노선별 우편번호 구역 등록·수정 모달 상태
+    const [registerModal, setRegisterModal] = useState(null); // { teamId, routeId, zipCodesText, pendingPins }
 
     // 외부(노선 배치)에서 특정 노선의 [지도 보기]를 눌러 진입한 경우 해당 노선을 자동 선택합니다.
     useEffect(() => {
@@ -89,10 +91,14 @@ export default function PostalMapView({
         [routes, selectedRouteId]
     );
 
+    // 노선별 우편번호 구역 목록에는 우편번호가 1개 이상 등록된 노선만 깔끔하게 표시합니다.
     const filteredRoutes = useMemo(() => {
         const keyword = routeSearch.trim().toLowerCase();
         return routes
             .filter((route) => {
+                if (parseZipCodes(route.zipCodes || []).length === 0) {
+                    return false;
+                }
                 if (selectedTeamFilter !== 'all' && String(route.team_id) !== String(selectedTeamFilter)) {
                     return false;
                 }
@@ -105,6 +111,14 @@ export default function PostalMapView({
             })
             .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko', { numeric: true }));
     }, [routes, selectedTeamFilter, routeSearch, employees]);
+
+    // 등록 모달 안에서 선택한 팀에 속한 전체 노선 목록
+    const registerModalRoutes = useMemo(() => {
+        if (!registerModal) return [];
+        return routes
+            .filter((rt) => registerModal.teamId === 'all' || String(rt.team_id) === String(registerModal.teamId))
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko', { numeric: true }));
+    }, [registerModal, routes]);
 
     // 지도에 올라간 마커·라벨·폴리곤·원 오버레이를 한 번에 정리합니다.
     const clearMapOverlays = useCallback(() => {
@@ -525,6 +539,110 @@ export default function PostalMapView({
         }
     };
 
+    const handleOpenRegisterModal = (prefillRoute = null) => {
+        if (routes.length === 0) {
+            showToast('먼저 노선 배치 메뉴에서 노선을 등록해주세요.');
+            return;
+        }
+        const initialTeamId = prefillRoute
+            ? String(prefillRoute.team_id || 'all')
+            : (selectedTeamFilter !== 'all' ? selectedTeamFilter : 'all');
+        const candidates = routes
+            .filter((rt) => initialTeamId === 'all' || String(rt.team_id) === String(initialTeamId))
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko', { numeric: true }));
+        const target = prefillRoute || candidates[0] || routes[0];
+        setRegisterModal({
+            teamId: initialTeamId,
+            routeId: target ? String(target.id) : '',
+            zipCodesText: target ? parseZipCodes(target.zipCodes || []).join(', ') : '',
+            pendingPins: target && Array.isArray(target.postalPins) ? target.postalPins : []
+        });
+    };
+
+    const handleRegisterModalRouteChange = (nextRouteId) => {
+        const matched = routes.find((rt) => String(rt.id) === String(nextRouteId));
+        setRegisterModal((prev) => (prev ? {
+            ...prev,
+            routeId: String(nextRouteId),
+            zipCodesText: matched ? parseZipCodes(matched.zipCodes || []).join(', ') : '',
+            pendingPins: matched && Array.isArray(matched.postalPins) ? matched.postalPins : []
+        } : prev));
+    };
+
+    const handlePickZipInRegisterModal = async () => {
+        try {
+            const Postcode = await loadDaumPostcodeSdk();
+            const postcode = new Postcode({
+                oncomplete: async (data) => {
+                    const zipCode = String(data.zonecode || '').trim();
+                    if (!zipCode) return;
+                    const roadAddress = data.roadAddress || data.autoRoadAddress || '';
+                    const jibunAddress = data.jibunAddress || data.autoJibunAddress || '';
+                    const addressToGeocode = roadAddress || jibunAddress;
+                    let newPin = null;
+                    if (addressToGeocode && kakaoRef.current) {
+                        const geoList = await geocodeAddress(kakaoRef.current, addressToGeocode);
+                        if (geoList.length > 0) {
+                            newPin = {
+                                zipCode,
+                                lat: geoList[0].lat,
+                                lng: geoList[0].lng,
+                                roadAddress: roadAddress || geoList[0].roadAddress,
+                                jibunAddress: jibunAddress || geoList[0].jibunAddress,
+                                placeName: data.buildingName || addressToGeocode
+                            };
+                        }
+                    }
+                    setRegisterModal((prev) => {
+                        if (!prev) return prev;
+                        const mergedZips = parseZipCodes([...parseZipCodes(prev.zipCodesText), zipCode]);
+                        const prevPins = Array.isArray(prev.pendingPins) ? prev.pendingPins : [];
+                        const nextPins = newPin
+                            ? [...prevPins.filter((p) => String(p.zipCode || '') !== zipCode), newPin]
+                            : prevPins;
+                        return {
+                            ...prev,
+                            zipCodesText: mergedZips.join(', '),
+                            pendingPins: nextPins
+                        };
+                    });
+                }
+            });
+            postcode.open();
+        } catch (error) {
+            window.alert(error?.message || '우편번호 검색창을 열지 못했습니다.');
+        }
+    };
+
+    const handleSaveRegisterModal = (event) => {
+        event.preventDefault();
+        if (!registerModal) return;
+        const targetRoute = routes.find((rt) => String(rt.id) === String(registerModal.routeId));
+        if (!targetRoute) {
+            showToast('우편번호를 등록할 노선을 선택해주세요.');
+            return;
+        }
+        const parsedZips = parseZipCodes(registerModal.zipCodesText);
+        if (parsedZips.length === 0) {
+            showToast('5자리 우편번호를 1개 이상 입력하거나 [우편번호 찾기]로 추가해주세요.');
+            return;
+        }
+        const keptPins = (Array.isArray(registerModal.pendingPins) ? registerModal.pendingPins : [])
+            .filter((p) => parsedZips.includes(String(p.zipCode || '')));
+
+        const updatedRoute = {
+            ...targetRoute,
+            zipCodes: parsedZips,
+            postalPins: keptPins
+        };
+        setRoutes((previous) => previous.map((item) => (
+            String(item.id) === String(targetRoute.id) ? updatedRoute : item
+        )));
+        setRegisterModal(null);
+        showToast(`${targetRoute.name} 노선에 우편번호 ${parsedZips.length}개를 등록했습니다.`);
+        showRouteOnMap(updatedRoute);
+    };
+
     const handleOpenExternalKakaoMap = () => {
         if (activePoint && Number.isFinite(activePoint.lat) && Number.isFinite(activePoint.lng)) {
             const label = encodeURIComponent(activePoint.zipCode ? `우편번호 ${activePoint.zipCode}` : (activePoint.placeName || '선택 위치'));
@@ -633,16 +751,23 @@ export default function PostalMapView({
                         )}
                     </div>
 
-                    {/* 노선별 담당 우편번호 목록 */}
+                    {/* 노선별 담당 우편번호 목록 (등록된 노선만 표시) */}
                     <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                         <div className="border-b border-slate-100 p-3.5 space-y-2">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between gap-2">
                                 <span className="flex items-center gap-1.5 text-xs font-black text-slate-800">
                                     <Truck size={14} className="text-[#1b4994]" /> 노선별 우편번호 구역
+                                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-600">
+                                        {filteredRoutes.length}개
+                                    </span>
                                 </span>
-                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-600">
-                                    {filteredRoutes.length}개
-                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenRegisterModal()}
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1b4994] px-2.5 py-1 text-[11px] font-black text-white shadow-sm hover:bg-[#0d2a5c]"
+                                >
+                                    <Plus size={12} /> 등록
+                                </button>
                             </div>
                             <div className="flex flex-wrap gap-1">
                                 <button
@@ -682,8 +807,17 @@ export default function PostalMapView({
 
                         <div className="max-h-[420px] flex-1 divide-y divide-slate-100 overflow-y-auto lg:max-h-[calc(100vh-27rem)]">
                             {filteredRoutes.length === 0 ? (
-                                <div className="p-6 text-center text-xs text-slate-400">
-                                    표시할 노선이 없습니다.
+                                <div className="flex flex-col items-center justify-center gap-2.5 p-6 text-center">
+                                    <p className="text-xs font-semibold text-slate-400">
+                                        우편번호가 등록된 노선이 아직 없습니다.
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleOpenRegisterModal()}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-[#1b4994] bg-blue-50/60 px-3 py-1.5 text-xs font-black text-[#1b4994] hover:bg-blue-100/70"
+                                    >
+                                        <Plus size={13} /> 노선 우편번호 등록
+                                    </button>
                                 </div>
                             ) : (
                                 filteredRoutes.map((route) => {
@@ -898,6 +1032,131 @@ export default function PostalMapView({
                     )}
                 </section>
             </main>
+
+            {/* 노선별 우편번호 구역 등록·수정 모달 */}
+            {registerModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+                    <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
+                            <h2 className="flex items-center gap-1.5 text-base font-black text-slate-900">
+                                <MapPin size={17} className="text-[#1b4994]" /> 노선별 우편번호 구역 등록
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setRegisterModal(null)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                aria-label="등록 모달 닫기"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <form onSubmit={handleSaveRegisterModal} className="space-y-3.5 p-4">
+                            <div>
+                                <label className="mb-1 block text-xs font-black text-slate-600">팀 필터</label>
+                                <select
+                                    value={registerModal.teamId}
+                                    onChange={(e) => {
+                                        const nextTeamId = e.target.value;
+                                        const nextList = routes
+                                            .filter((rt) => nextTeamId === 'all' || String(rt.team_id) === String(nextTeamId))
+                                            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko', { numeric: true }));
+                                        const firstRt = nextList[0] || null;
+                                        setRegisterModal({
+                                            teamId: nextTeamId,
+                                            routeId: firstRt ? String(firstRt.id) : '',
+                                            zipCodesText: firstRt ? parseZipCodes(firstRt.zipCodes || []).join(', ') : '',
+                                            pendingPins: firstRt && Array.isArray(firstRt.postalPins) ? firstRt.postalPins : []
+                                        });
+                                    }}
+                                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-[#1b4994] focus:bg-white"
+                                >
+                                    <option value="all">전체 팀</option>
+                                    {teams.map((team) => (
+                                        <option key={team.id} value={String(team.id)}>
+                                            {team.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="mb-1 block text-xs font-black text-slate-600">노선 선택</label>
+                                <select
+                                    required
+                                    value={registerModal.routeId}
+                                    onChange={(e) => handleRegisterModalRouteChange(e.target.value)}
+                                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-[#1b4994] focus:bg-white"
+                                >
+                                    <option value="">노선을 선택하세요</option>
+                                    {registerModalRoutes.map((rt) => {
+                                        const count = parseZipCodes(rt.zipCodes || []).length;
+                                        return (
+                                            <option key={rt.id} value={String(rt.id)}>
+                                                {rt.name}{count > 0 ? ` (등록 ${count}개)` : ''}
+                                            </option>
+                                        );
+                                    })}
+                                </select>
+                            </div>
+                            <div>
+                                <div className="mb-1 flex items-center justify-between gap-2">
+                                    <label className="text-xs font-black text-slate-600">5자리 우편번호</label>
+                                    <button
+                                        type="button"
+                                        onClick={handlePickZipInRegisterModal}
+                                        className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-black text-[#1b4994] hover:bg-blue-100"
+                                    >
+                                        <Search size={11} /> 우편번호 찾기
+                                    </button>
+                                </div>
+                                <input
+                                    type="text"
+                                    value={registerModal.zipCodesText}
+                                    onChange={(e) => setRegisterModal((prev) => (prev ? { ...prev, zipCodesText: e.target.value } : prev))}
+                                    placeholder="예: 31449, 31450 (쉼표로 여러 개 입력)"
+                                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold outline-none focus:border-[#1b4994] focus:bg-white"
+                                />
+                                {parseZipCodes(registerModal.zipCodesText).length > 0 && (
+                                    <div className="mt-2 flex flex-wrap gap-1">
+                                        {parseZipCodes(registerModal.zipCodesText).map((zip) => (
+                                            <span
+                                                key={zip}
+                                                className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-black text-indigo-700"
+                                            >
+                                                {zip}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const nextZips = parseZipCodes(registerModal.zipCodesText).filter((z) => z !== zip);
+                                                        setRegisterModal((prev) => (prev ? { ...prev, zipCodesText: nextZips.join(', ') } : prev));
+                                                    }}
+                                                    className="rounded-full hover:text-rose-600"
+                                                >
+                                                    <X size={11} />
+                                                </button>
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                            <div className="flex items-center gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setRegisterModal(null)}
+                                    className="flex-1 rounded-xl border border-slate-200 py-2.5 text-xs font-black text-slate-600 hover:bg-slate-50"
+                                >
+                                    취소
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="flex-1 rounded-xl bg-[#1b4994] py-2.5 text-xs font-black text-white hover:bg-[#0d2a5c]"
+                                >
+                                    등록 저장
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
