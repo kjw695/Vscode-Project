@@ -2544,12 +2544,12 @@ export default function Calendar({
                     ctx.lineTo(x, baseY + cellH);
                     ctx.stroke();
                     ctx.textAlign = 'center';
-                    ctx.fillStyle = dow === 0 ? '#e11d48' : dow === 6 ? '#2563eb' : '#334155';
-                    ctx.font = 'bold 13px sans-serif';
+                    ctx.fillStyle = dow === 0 ? '#be123c' : dow === 6 ? '#1d4ed8' : '#0f172a';
+                    ctx.font = '800 14px sans-serif';
                     ctx.fillText(WEEKDAYS[dow] + '요일', x + dayWidth / 2, baseY + Math.round(cellH * 0.43));
-                    ctx.fillStyle = '#64748b';
-                    ctx.font = '12px sans-serif';
-                    ctx.fillText((date.getMonth() + 1) + '/' + date.getDate(), x + dayWidth / 2, baseY + Math.round(cellH * 0.77));
+                    ctx.fillStyle = dow === 0 ? '#e11d48' : dow === 6 ? '#2563eb' : '#334155';
+                    ctx.font = '700 12px sans-serif';
+                    ctx.fillText((date.getMonth() + 1) + '/' + date.getDate(), x + dayWidth / 2, baseY + Math.round(cellH * 0.78));
                 });
             };
             const scopeTitle = isAllScope
