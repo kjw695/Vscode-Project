@@ -56,6 +56,7 @@ export default function PostalMapView({
     const mapInstanceRef = useRef(null);
     const kakaoRef = useRef(null);
     const overlaysRef = useRef([]);
+    const postcodeEmbedRef = useRef(null);
 
     const [mapReady, setMapReady] = useState(false);
     const [mapError, setMapError] = useState('');
@@ -65,6 +66,9 @@ export default function PostalMapView({
     const [searchResults, setSearchResults] = useState([]);
     const [activePoint, setActivePoint] = useState(null); // { lat, lng, zipCode, roadAddress, jibunAddress, placeName }
     const [boundaryCount, setBoundaryCount] = useState(0);
+    // 팝업 차단 없이 PC·모바일 모두에서 동작하도록 화면 내 내장 모달로 카카오 우편번호 검색창을 띄웁니다.
+    const [postcodeModal, setPostcodeModal] = useState(null); // { mode: 'search' | 'register', prefillQuery?: string }
+    const [postcodeError, setPostcodeError] = useState('');
 
     const [selectedTeamFilter, setSelectedTeamFilter] = useState('all');
     const [routeSearch, setRouteSearch] = useState('');
@@ -347,42 +351,89 @@ export default function PostalMapView({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mapReady, initialRouteId]);
 
-    // 다음(카카오) 공식 우편번호 검색 팝업 열기
-    const handleOpenDaumPostcode = async (prefillQuery = '') => {
-        try {
-            const Postcode = await loadDaumPostcodeSdk();
-            const postcode = new Postcode({
-                oncomplete: async (data) => {
-                    const zipCode = String(data.zonecode || '').trim();
-                    const roadAddress = data.roadAddress || data.autoRoadAddress || '';
-                    const jibunAddress = data.jibunAddress || data.autoJibunAddress || '';
-                    const addressToGeocode = roadAddress || jibunAddress;
-                    if (!addressToGeocode || !kakaoRef.current) return;
-
-                    const geoList = await geocodeAddress(kakaoRef.current, addressToGeocode);
-                    if (geoList.length === 0) {
-                        showToast('선택한 주소의 지도 좌표를 찾지 못했습니다.');
-                        return;
-                    }
-                    const point = {
-                        lat: geoList[0].lat,
-                        lng: geoList[0].lng,
-                        zipCode: zipCode || geoList[0].zipCode,
-                        roadAddress: roadAddress || geoList[0].roadAddress,
-                        jibunAddress: jibunAddress || geoList[0].jibunAddress,
-                        placeName: data.buildingName || addressToGeocode
-                    };
-                    setActivePoint(point);
-                    setSearchResults([]);
-                    await renderPinsAndBoundaries([point], point.zipCode ? [point.zipCode] : []);
-                    showToast(`우편번호 ${point.zipCode} 위치로 이동했습니다.`);
-                }
-            });
-            postcode.open(prefillQuery ? { q: prefillQuery } : undefined);
-        } catch (error) {
-            window.alert(error?.message || '우편번호 검색창을 열지 못했습니다.');
-        }
+    // 카카오 우편번호 검색 내장 모달 열기 (브라우저 팝업 차단 방지)
+    const handleOpenDaumPostcode = (prefillQuery = '') => {
+        setPostcodeError('');
+        setPostcodeModal({ mode: 'search', prefillQuery: String(prefillQuery || '').trim() });
     };
+
+    // 내장 모달이 열리면 카카오 우편번호 검색 위젯을 컨테이너 안에 직접 마운트합니다.
+    useEffect(() => {
+        if (!postcodeModal) return undefined;
+        let isActive = true;
+
+        loadDaumPostcodeSdk()
+            .then((Postcode) => {
+                if (!isActive || !postcodeEmbedRef.current) return;
+                postcodeEmbedRef.current.innerHTML = '';
+                const widget = new Postcode({
+                    width: '100%',
+                    height: '100%',
+                    oncomplete: async (data) => {
+                        const zipCode = String(data.zonecode || '').trim();
+                        const roadAddress = data.roadAddress || data.autoRoadAddress || '';
+                        const jibunAddress = data.jibunAddress || data.autoJibunAddress || '';
+                        const addressToGeocode = roadAddress || jibunAddress;
+                        const mode = postcodeModal.mode;
+
+                        setPostcodeModal(null);
+                        if (!zipCode && !addressToGeocode) return;
+
+                        let geoPoint = null;
+                        if (addressToGeocode && kakaoRef.current) {
+                            const geoList = await geocodeAddress(kakaoRef.current, addressToGeocode);
+                            if (geoList.length > 0) {
+                                geoPoint = {
+                                    lat: geoList[0].lat,
+                                    lng: geoList[0].lng,
+                                    zipCode: zipCode || geoList[0].zipCode,
+                                    roadAddress: roadAddress || geoList[0].roadAddress,
+                                    jibunAddress: jibunAddress || geoList[0].jibunAddress,
+                                    placeName: data.buildingName || addressToGeocode
+                                };
+                            }
+                        }
+
+                        if (mode === 'register') {
+                            if (!zipCode) return;
+                            setRegisterModal((prev) => {
+                                if (!prev) return prev;
+                                const mergedZips = parseZipCodes([...parseZipCodes(prev.zipCodesText), zipCode]);
+                                const prevPins = Array.isArray(prev.pendingPins) ? prev.pendingPins : [];
+                                const nextPins = geoPoint
+                                    ? [...prevPins.filter((p) => String(p.zipCode || '') !== zipCode), geoPoint]
+                                    : prevPins;
+                                return {
+                                    ...prev,
+                                    zipCodesText: mergedZips.join(', '),
+                                    pendingPins: nextPins
+                                };
+                            });
+                            showToast(`우편번호 ${zipCode}이(가) 입력 칸에 추가되었습니다.`);
+                            return;
+                        }
+
+                        if (!geoPoint) {
+                            showToast('선택한 주소의 지도 좌표를 찾지 못했습니다.');
+                            return;
+                        }
+                        setActivePoint(geoPoint);
+                        setSearchResults([]);
+                        await renderPinsAndBoundaries([geoPoint], geoPoint.zipCode ? [geoPoint.zipCode] : []);
+                        showToast(`우편번호 ${geoPoint.zipCode} 위치로 이동했습니다.`);
+                    }
+                });
+                widget.embed(postcodeEmbedRef.current, postcodeModal.prefillQuery ? { q: postcodeModal.prefillQuery } : undefined);
+            })
+            .catch((error) => {
+                if (!isActive) return;
+                setPostcodeError(error?.message || '우편번호 검색 도구를 불러오지 못했습니다.');
+            });
+
+        return () => {
+            isActive = false;
+        };
+    }, [postcodeModal, renderPinsAndBoundaries]);
 
     // 검색창 입력(5자리 우편번호, 여러 개 우편번호, 동/아파트/도로명) 통합 검색
     const handleSearchSubmit = async (event) => {
@@ -569,49 +620,9 @@ export default function PostalMapView({
         } : prev));
     };
 
-    const handlePickZipInRegisterModal = async () => {
-        try {
-            const Postcode = await loadDaumPostcodeSdk();
-            const postcode = new Postcode({
-                oncomplete: async (data) => {
-                    const zipCode = String(data.zonecode || '').trim();
-                    if (!zipCode) return;
-                    const roadAddress = data.roadAddress || data.autoRoadAddress || '';
-                    const jibunAddress = data.jibunAddress || data.autoJibunAddress || '';
-                    const addressToGeocode = roadAddress || jibunAddress;
-                    let newPin = null;
-                    if (addressToGeocode && kakaoRef.current) {
-                        const geoList = await geocodeAddress(kakaoRef.current, addressToGeocode);
-                        if (geoList.length > 0) {
-                            newPin = {
-                                zipCode,
-                                lat: geoList[0].lat,
-                                lng: geoList[0].lng,
-                                roadAddress: roadAddress || geoList[0].roadAddress,
-                                jibunAddress: jibunAddress || geoList[0].jibunAddress,
-                                placeName: data.buildingName || addressToGeocode
-                            };
-                        }
-                    }
-                    setRegisterModal((prev) => {
-                        if (!prev) return prev;
-                        const mergedZips = parseZipCodes([...parseZipCodes(prev.zipCodesText), zipCode]);
-                        const prevPins = Array.isArray(prev.pendingPins) ? prev.pendingPins : [];
-                        const nextPins = newPin
-                            ? [...prevPins.filter((p) => String(p.zipCode || '') !== zipCode), newPin]
-                            : prevPins;
-                        return {
-                            ...prev,
-                            zipCodesText: mergedZips.join(', '),
-                            pendingPins: nextPins
-                        };
-                    });
-                }
-            });
-            postcode.open();
-        } catch (error) {
-            window.alert(error?.message || '우편번호 검색창을 열지 못했습니다.');
-        }
+    const handlePickZipInRegisterModal = () => {
+        setPostcodeError('');
+        setPostcodeModal({ mode: 'register', prefillQuery: '' });
     };
 
     const handleSaveRegisterModal = (event) => {
@@ -755,9 +766,10 @@ export default function PostalMapView({
                     <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                         <div className="border-b border-slate-100 p-3.5 space-y-2">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="flex items-center gap-1.5 text-xs font-black text-slate-800">
-                                    <Truck size={14} className="text-[#1b4994]" /> 노선별 우편번호 구역
-                                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-600">
+                                <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs font-black text-slate-800">
+                                    <Truck size={14} className="shrink-0 text-[#1b4994]" />
+                                    <span className="truncate">노선별 우편번호 구역</span>
+                                    <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-600">
                                         {filteredRoutes.length}개
                                     </span>
                                 </span>
@@ -954,9 +966,9 @@ export default function PostalMapView({
                         <div ref={mapContainerRef} className="h-full min-h-[500px] w-full flex-1 bg-slate-100" />
                     )}
 
-                    {/* 하단 선택 위치 우편번호 정보 & 노선 바로 추가 카드 */}
+                    {/* 하단 선택 위치 우편번호 정보 & 노선 바로 추가 카드 (카카오맵 축척바·로고와 겹치지 않게 여백 확보) */}
                     {activePoint && (
-                        <div className="absolute bottom-3 left-3 right-3 z-10 rounded-xl border border-slate-200 bg-white/95 p-3.5 shadow-xl backdrop-blur sm:left-4 sm:right-auto sm:w-[440px]">
+                        <div className="absolute bottom-10 left-3 right-3 z-10 rounded-xl border border-slate-200 bg-white/95 p-3.5 shadow-xl backdrop-blur sm:bottom-11 sm:left-4 sm:right-auto sm:w-[440px]">
                             <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
@@ -1154,6 +1166,39 @@ export default function PostalMapView({
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* 카카오 공식 우편번호 검색 내장 모달 (팝업 차단 우회) */}
+            {postcodeModal && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="카카오 우편번호 찾기"
+                    className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 p-3"
+                >
+                    <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                            <h2 className="flex items-center gap-1.5 text-sm font-black text-slate-900">
+                                <Search size={15} className="text-[#1b4994]" /> 우편번호 · 주소 찾기
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setPostcodeModal(null)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                aria-label="우편번호 검색 닫기"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+                        {postcodeError ? (
+                            <div className="p-8 text-center text-xs font-semibold text-rose-600">
+                                {postcodeError}
+                            </div>
+                        ) : (
+                            <div ref={postcodeEmbedRef} className="h-[460px] w-full bg-white" />
+                        )}
                     </div>
                 </div>
             )}

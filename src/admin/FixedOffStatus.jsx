@@ -379,7 +379,11 @@ export default function FixedOffStatus({ onBack, embedded = false, mode = 'fixed
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h2 className="text-sm font-black text-slate-900">조회 범위</h2>
-                            <p className="mt-0.5 text-xs text-slate-500">지역 · 근무조 · 팀을 선택하면 해당 범위의 요일별 고정 휴무 현황을 바로 확인할 수 있습니다.</p>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                                {mode === 'preferred'
+                                    ? '지역 · 근무조 · 팀을 선택하면 해당 범위의 요일별 선호 휴무 현황을 바로 확인할 수 있습니다.'
+                                    : '지역 · 근무조 · 팀을 선택하면 해당 범위의 요일별 고정 휴무 현황을 바로 확인할 수 있습니다.'}
+                            </p>
                         </div>
                         {(regionFilter !== 'all' || shiftFilter !== 'all' || teamFilter !== 'all') && (
                             <button

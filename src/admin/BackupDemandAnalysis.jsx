@@ -48,7 +48,7 @@ function getPatternLabel(pattern) {
     const value = normalizePattern(pattern);
     const match = value.match(/[1-6]/);
     const days = match ? Number(match[0]) : 5;
-    return value.includes('격주') ? '격주 ' + (days + 0.5).toFixed(1) + '일' : '주 ' + days + '일';
+    return value.includes('격주') ? '격주 ' + days + '일' : '주 ' + days + '일';
 }
 
 function formatDays(value) {

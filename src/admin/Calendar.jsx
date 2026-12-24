@@ -1007,6 +1007,18 @@ export default function Calendar({
 
         const readTeamMonthSchedule = function (teamIdStr) {
             const map = {};
+            // 주차별(weekStart) 최신본을 정확히 고르기 위해 updatedAt 기준으로 로컬·월간서버·주간서버를 비교합니다.
+            const bestByWeek = new Map();
+            const considerWeekRecord = function (weekKey, scheduleObj, updatedAtStr, priorityRank) {
+                if (!weekKey || !scheduleObj || typeof scheduleObj !== 'object') return;
+                const ts = updatedAtStr ? Date.parse(updatedAtStr) : 0;
+                const safeTs = Number.isFinite(ts) ? ts : 0;
+                const prev = bestByWeek.get(weekKey);
+                if (!prev || safeTs > prev.ts || (safeTs === prev.ts && priorityRank >= prev.priorityRank)) {
+                    bestByWeek.set(weekKey, { schedule: scheduleObj, ts: safeTs, priorityRank: priorityRank });
+                }
+            };
+
             try {
                 [-1, 0, 1].forEach(function (offset) {
                     const legacyMonth = new Date(year, month - 1 + offset, 1);
@@ -1024,11 +1036,12 @@ export default function Calendar({
                 const scanDate = getSunday(new Date(year, month - 1, 1));
                 const lastDate = new Date(year, month - 1, new Date(year, month, 0).getDate());
                 while (scanDate <= lastDate) {
-                    const weeklyKey = 'my_schedule_' + teamIdStr + '_' + formatDate(scanDate);
+                    const wkStr = formatDate(scanDate);
+                    const weeklyKey = 'my_schedule_' + teamIdStr + '_' + wkStr;
                     const weeklyRaw = localStorage.getItem(weeklyKey);
                     if (weeklyRaw) {
                         const weeklyRecord = JSON.parse(weeklyRaw);
-                        Object.assign(map, weeklyRecord.schedule || {});
+                        considerWeekRecord(wkStr, weeklyRecord.schedule || {}, weeklyRecord.updatedAt, 1);
                     }
                     scanDate.setDate(scanDate.getDate() + 7);
                 }
@@ -1036,12 +1049,17 @@ export default function Calendar({
                 console.error('월간 휴무 분포를 불러오지 못했습니다.', error);
             }
 
-            // 서버에서 불러온 주간 근무표가 있으면 최신본으로 덮어씁니다.
-            (remoteMonthRows || []).concat(remoteWeekRows || []).forEach(function (row) {
+            (remoteMonthRows || []).forEach(function (row) {
                 if (String(row.team_id) !== teamIdStr) return;
-                if (row.schedule && typeof row.schedule === 'object') {
-                    Object.assign(map, row.schedule);
-                }
+                considerWeekRecord(String(row.week_start || ''), row.schedule, row.updated_at, 2);
+            });
+            (remoteWeekRows || []).forEach(function (row) {
+                if (String(row.team_id) !== teamIdStr) return;
+                considerWeekRecord(String(row.week_start || ''), row.schedule, row.updated_at, 3);
+            });
+
+            bestByWeek.forEach(function (entry) {
+                Object.assign(map, entry.schedule || {});
             });
             return map;
         };
@@ -4028,6 +4046,48 @@ export default function Calendar({
         );
     };
 
+    // 다운로드 드롭다운이 열려 있을 때 ESC 키로 닫을 수 있게 합니다.
+    useEffect(function () {
+        if (!isDownloadMenuOpen) return undefined;
+        const handleKeyDown = function (event) {
+            if (event.key === 'Escape') setIsDownloadMenuOpen(false);
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return function () { window.removeEventListener('keydown', handleKeyDown); };
+    }, [isDownloadMenuOpen]);
+
+    // 전체 / 지역 보기에서 표시 중인 직원 수와 상단 통합 상태 배지를 계산합니다.
+    const multiTeamVisibleEmployeesCount = isMultiTeamView
+        ? multiTeamSections.reduce(function (sum, sec) { return sum + sec.visibleEmployees.length; }, 0)
+        : 0;
+    const multiTeamStatusBadge = (function () {
+        if (!isMultiTeamView) {
+            return {
+                label: getStatusLabel(scheduleStatus),
+                className: scheduleStatus === 'confirmed'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : scheduleStatus === 'saved'
+                        ? 'bg-blue-100 text-[#1b4994]'
+                        : scheduleStatus === 'generated'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-600'
+            };
+        }
+        const total = multiTeamSections.length;
+        const confirmedCount = multiTeamSections.filter(function (s) { return s.status === 'confirmed'; }).length;
+        const savedCount = multiTeamSections.filter(function (s) { return s.hasSchedule; }).length;
+        if (total > 0 && confirmedCount === total) {
+            return { label: '전체 확정', className: 'bg-emerald-100 text-emerald-700' };
+        }
+        if (confirmedCount > 0) {
+            return { label: '확정 ' + confirmedCount + '/' + total + '팀', className: 'bg-blue-100 text-[#1b4994]' };
+        }
+        if (savedCount > 0) {
+            return { label: '임시 저장 (' + savedCount + '/' + total + '팀)', className: 'bg-blue-100 text-[#1b4994]' };
+        }
+        return { label: '초안 없음', className: 'bg-slate-100 text-slate-600' };
+    })();
+
     return (
         <div className={(embedded ? '' : 'admin-safe-top min-h-screen ') + 'flex w-full flex-col bg-[#f4f6f9] font-sans text-slate-800'}>
             {!embedded && (
@@ -4052,16 +4112,8 @@ export default function Calendar({
                             <h1 className="text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
                                 근무일정
                             </h1>
-                            <span className={'rounded-full px-2.5 py-1 text-xs font-extrabold ' + (
-                                scheduleStatus === 'confirmed'
-                                    ? 'bg-emerald-100 text-emerald-700'
-                                    : scheduleStatus === 'saved'
-                                        ? 'bg-blue-100 text-[#1b4994]'
-                                        : scheduleStatus === 'generated'
-                                            ? 'bg-amber-100 text-amber-800'
-                                            : 'bg-slate-100 text-slate-600'
-                            )}>
-                                {getStatusLabel(scheduleStatus)}
+                            <span className={'rounded-full px-2.5 py-1 text-xs font-extrabold ' + multiTeamStatusBadge.className}>
+                                {multiTeamStatusBadge.label}
                             </span>
 
                             {organizationId && selectedTeam && (
@@ -4281,7 +4333,7 @@ export default function Calendar({
                                     value={cellDisplayMode}
                                     onChange={function (event) { setCellDisplayMode(event.target.value); }}
                                     aria-label="근무표 셀 보기 방식"
-                                    className="hidden shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-2.5 pr-6 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994] md:inline-block"
+                                    className="hidden min-w-[104px] shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-2.5 pr-6 text-xs font-bold text-slate-700 outline-none focus:border-[#1b4994] md:inline-block"
                                 >
                                     <option value="detailed">보기 · 상세</option>
                                     <option value="compact">보기 · 간략히</option>
@@ -4876,7 +4928,7 @@ export default function Calendar({
                                                 </tr>
                                             );
                                         })}
-                                        {filteredEmployees.length === 0 && (
+                                        {(isMultiTeamView ? multiTeamVisibleEmployeesCount === 0 : filteredEmployees.length === 0) && (
                                             <tr>
                                                 <td colSpan={8} className="px-4 py-14 text-center text-sm text-slate-400">
                                                     조건에 맞는 직원이 없습니다.
@@ -4891,7 +4943,7 @@ export default function Calendar({
                             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-500">
                                 <div className="flex flex-wrap items-center gap-3">
                                     <span className="font-bold text-slate-700">
-                                        표시 {filteredEmployees.length}명 / 전체 {activeTeamEmployees.length}명
+                                        표시 {isMultiTeamView ? multiTeamVisibleEmployeesCount : filteredEmployees.length}명 / 전체 {isMultiTeamView ? multiTeamTotalEmployees : activeTeamEmployees.length}명
                                     </span>
                                     <span className="inline-flex items-center gap-1.5">
                                         <span className="h-2.5 w-2.5 rounded-sm bg-[#2563eb]" /> 고정 근무

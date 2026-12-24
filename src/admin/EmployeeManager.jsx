@@ -1,5 +1,6 @@
 // src/admin/EmployeeManager.jsx
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { showToast } from '../utils/toast';
 import { triggerHaptic } from '../utils/haptics';
 import { fetchMyVendorInfo } from '../services/teamService';
@@ -684,7 +685,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                 {renderSortIcon('pattern')}
                                             </button>
                                         </th>
-                                        <th className="hidden w-20 px-3 py-2.5 text-right xl:table-cell xl:w-24 xl:px-4">설정</th>
+                                        <th className="hidden w-20 px-3 py-2.5 text-right md:table-cell xl:w-24 xl:px-4">설정</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
@@ -789,7 +790,7 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                                                         {type === 'standby' ? '—' : (employee.pattern || employee.work_pattern || DEFAULT_PATTERN)}
                                                     </span>
                                                 </td>
-                                                <td className="hidden px-3 py-2.5 text-right xl:table-cell xl:px-4">
+                                                <td className="hidden px-3 py-2.5 text-right md:table-cell xl:px-4">
                                                     <button
                                                         type="button"
                                                         onClick={(e) => {
@@ -905,9 +906,14 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                 </div>
             )}
 
-            {selectedEmployee && (
-                <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-black/50 p-3 pt-4 sm:p-4 sm:pt-10 lg:pt-14">
-                    <div className="flex max-h-[calc(100dvh-32px)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl lg:max-h-[calc(100dvh-72px)] lg:max-w-4xl">
+            {selectedEmployee && createPortal(
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={editingNewEmployee ? '새 직원 추가' : selectedEmployee.name + ' 설정'}
+                    className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-black/50 p-3 pt-4 sm:p-4 sm:pt-10 lg:pt-14"
+                >
+                    <div className="flex max-h-[calc(100dvh-32px)] w-full max-w-[min(512px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl lg:max-h-[calc(100dvh-72px)] lg:max-w-[min(860px,calc(100vw-48px))]">
                         {/* 모달 헤더 */}
                         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6">
                             <h2 className="flex items-center gap-2 text-base font-black text-slate-900 sm:text-lg">
@@ -1538,7 +1544,8 @@ export default function EmployeeManager({ onBack, embedded = false }) {
                             </div>
                         </div>
                     )}
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );
