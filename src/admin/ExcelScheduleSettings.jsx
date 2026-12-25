@@ -8,6 +8,7 @@ import {
     saveMyOrganizationExcelSettings
 } from '../services/organizationExcelSettingsService';
 import AutoScheduleSettingsCard from './AutoScheduleSettingsCard';
+import ManagerPermissionsCard from './ManagerPermissionsCard';
 
 function getTeamShift(team) {
     const shift = String(team?.shift || team?.workShift || team?.work_shift || '').toLowerCase();
@@ -289,6 +290,11 @@ export default function ExcelScheduleSettings({ onBack, embedded = false, onOpen
                         )}
                     </>
                 )}
+
+                <ManagerPermissionsCard
+                    isOwner={isOwner}
+                    isSharedMode={scope === 'shared' && Boolean(user?.id)}
+                />
 
                 <AutoScheduleSettingsCard
                     teams={teams}

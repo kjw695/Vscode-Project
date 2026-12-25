@@ -50,6 +50,8 @@ function AdminDashboard({ onBack }) {
         syncStatus,
         organizationId,
         organizationRole,
+        adminAccess,
+        isOwner,
         sharedVersion,
         hasLegacyLocalData,
         initializeSharedState,
@@ -377,6 +379,8 @@ function AdminDashboard({ onBack }) {
             syncStatus={syncStatus}
             sharedVersion={sharedVersion}
             organizationRole={organizationRole}
+            adminAccess={adminAccess}
+            scopedTeams={teams}
             onRefreshShared={handleTopBarQuickRefresh}
             isRefreshing={sharedSetupBusy}
             badges={sidebarBadges}
@@ -447,15 +451,35 @@ function AdminDashboard({ onBack }) {
             )}
 
             {currentView === 'settings' && (
-                <AdminSettings embedded onBack={() => setCurrentView('home')} />
+                isOwner ? (
+                    <AdminSettings embedded onBack={() => setCurrentView('home')} />
+                ) : (
+                    <div className="mx-auto max-w-xl p-6">
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+                            <ShieldCheck className="mx-auto mb-3 text-slate-400" size={30} />
+                            <h2 className="text-base font-black text-slate-800">회사 대표 관리자 전용 메뉴입니다</h2>
+                            <p className="mt-2 text-xs leading-5 text-slate-500">팀 · 지역 구조 관리는 회사 대표 계정에서만 변경할 수 있습니다.</p>
+                        </div>
+                    </div>
+                )
             )}
 
             {currentView === 'excelSettings' && (
-                <ExcelScheduleSettings
-                    embedded
-                    onOpenImportModal={handleOpenImportModal}
-                    onBack={() => setCurrentView('home')}
-                />
+                isOwner ? (
+                    <ExcelScheduleSettings
+                        embedded
+                        onOpenImportModal={handleOpenImportModal}
+                        onBack={() => setCurrentView('home')}
+                    />
+                ) : (
+                    <div className="mx-auto max-w-xl p-6">
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+                            <ShieldCheck className="mx-auto mb-3 text-slate-400" size={30} />
+                            <h2 className="text-base font-black text-slate-800">회사 대표 관리자 전용 메뉴입니다</h2>
+                            <p className="mt-2 text-xs leading-5 text-slate-500">회사 설정과 팀장 권한 관리는 회사 대표 계정에서만 이용할 수 있습니다.</p>
+                        </div>
+                    </div>
+                )
             )}
 
             {currentView === 'adminBackup' && (

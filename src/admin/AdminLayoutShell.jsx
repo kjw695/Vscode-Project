@@ -46,6 +46,8 @@ export default function AdminLayoutShell({
     syncStatus,
     sharedVersion,
     organizationRole,
+    adminAccess = null,
+    scopedTeams = [],
     onRefreshShared,
     isRefreshing,
     badges = {},
@@ -292,16 +294,42 @@ export default function AdminLayoutShell({
         }
     };
 
+    const isOwnerRole = organizationRole === 'owner' || scope !== 'shared';
+    const isManagerRole = !isOwnerRole && organizationRole === 'manager';
+    const perms = adminAccess?.permissions || {};
+    const canSchedule = isOwnerRole || Boolean(perms.schedule);
+    const canRequests = isOwnerRole || Boolean(perms.requests);
+    const canEmployees = isOwnerRole || Boolean(perms.employees);
+    const canRoutes = isOwnerRole || Boolean(perms.routes);
+
+    const managerScopeBadgeLabel = (() => {
+        if (!isManagerRole) return '';
+        if (adminAccess?.scopeType === 'all') return '총괄 팀장';
+        if (adminAccess?.scopeType === 'regions') {
+            const regs = Array.isArray(adminAccess?.managedRegions) ? adminAccess.managedRegions : [];
+            return regs.length > 0 ? `팀장 · ${regs.join(', ')}` : '지역 팀장';
+        }
+        if (adminAccess?.scopeType === 'teams') {
+            const teamNames = (Array.isArray(adminAccess?.managedTeamIds) ? adminAccess.managedTeamIds : [])
+                .map((id) => scopedTeams.find((t) => String(t.id) === String(id))?.name || id)
+                .filter(Boolean);
+            return teamNames.length > 0 ? `팀장 · ${teamNames.join(', ')}` : '팀 관리자';
+        }
+        return '팀장';
+    })();
+
     const primaryMenus = [
         {
             key: 'home',
             label: '홈',
-            icon: Home
+            icon: Home,
+            visible: true
         },
         {
             key: 'schedule',
             label: '근무일정',
             icon: Calendar,
+            visible: canSchedule,
             children: [
                 { subKey: 'weekly', label: '주간 근무표' },
                 { subKey: 'monthly', label: '월간 달력형' }
@@ -311,6 +339,7 @@ export default function AdminLayoutShell({
             key: 'fixedOff',
             label: '휴무 설정',
             icon: CalendarDays,
+            visible: canEmployees || canSchedule,
             children: [
                 { subKey: 'fixed', label: '고정 휴무' },
                 { subKey: 'preferred', label: '선호 휴무' }
@@ -320,6 +349,7 @@ export default function AdminLayoutShell({
             key: 'requests',
             label: '요청 내역',
             icon: Send,
+            visible: canRequests,
             badge: badges.pendingRequests || 0,
             badgeTone: 'rose'
         },
@@ -327,45 +357,51 @@ export default function AdminLayoutShell({
             key: 'route',
             label: '노선 배치',
             icon: Truck,
+            visible: canRoutes,
             badge: badges.unassignedRoutes || 0,
             badgeTone: 'amber'
         },
         {
             key: 'postalMap',
             label: '우편번호 지도',
-            icon: MapPin
+            icon: MapPin,
+            visible: canRoutes
         },
         {
             key: 'employee',
             label: '직원 관리',
             icon: Users,
+            visible: canEmployees,
             badge: badges.attentionEmployees || 0,
             badgeTone: 'blue'
         },
         {
             key: 'backupDemand',
             label: '수요 리포트',
-            icon: BarChart3
+            icon: BarChart3,
+            visible: canSchedule || canEmployees
         }
-    ];
+    ].filter((item) => item.visible);
 
-    const managementMenus = [
-        {
-            key: 'settings',
-            label: '팀 · 지역 관리',
-            icon: Layers
-        },
-        {
-            key: 'excelSettings',
-            label: '회사 설정',
-            icon: Building2
-        },
-        {
-            key: 'adminBackup',
-            label: '백업 · 감사 로그',
-            icon: Database
-        }
-    ];
+    const managementMenus = isOwnerRole
+        ? [
+            {
+                key: 'settings',
+                label: '팀 · 지역 관리',
+                icon: Layers
+            },
+            {
+                key: 'excelSettings',
+                label: '회사 설정',
+                icon: Building2
+            },
+            {
+                key: 'adminBackup',
+                label: '백업 · 감사 로그',
+                icon: Database
+            }
+        ]
+        : [];
 
     const renderBadge = (count, tone = 'blue', compact = false) => {
         if (!count || count <= 0) return null;
@@ -562,6 +598,11 @@ export default function AdminLayoutShell({
                     {vendorInfo?.name && (
                         <span className="hidden max-w-[200px] truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-600 md:inline-block">
                             {vendorInfo.name}
+                        </span>
+                    )}
+                    {managerScopeBadgeLabel && (
+                        <span className="hidden max-w-[220px] truncate rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-black text-indigo-700 sm:inline-block">
+                            {managerScopeBadgeLabel}
                         </span>
                     )}
                 </div>

@@ -14,6 +14,7 @@ import {
     fetchMyVendorInfo,
     saveMyOrganizationAdminState
 } from '../../services/teamService';
+import { fetchMyAdminAccess } from '../../services/organizationManagerService';
 import {
     getRouteAssignedEmpIds,
     isEmployeeAssignedToRoute,
@@ -81,6 +82,7 @@ export function DataProvider({ children }) {
     const [memberSyncStatus, setMemberSyncStatus] = useState('idle');
     const [organizationId, setOrganizationId] = useState(null);
     const [organizationRole, setOrganizationRole] = useState(null);
+    const [adminAccess, setAdminAccess] = useState(null);
     const [sharedVersion, setSharedVersion] = useState(null);
 
     const versionRef = useRef(null);
@@ -176,6 +178,7 @@ export function DataProvider({ children }) {
         setStatus('loading');
         setOrganizationId(null);
         setOrganizationRole(null);
+        setAdminAccess(null);
         setSharedVersion(null);
         setRegionsState([]);
         setTeamsState([]);
@@ -224,13 +227,28 @@ export function DataProvider({ children }) {
                 }
 
                 const orgId = String(info.vendor.id);
-                const role = info.role || 'member';
+                const accessInfo = await fetchMyAdminAccess().catch(() => null);
+                if (!active) return;
+
+                const resolvedRole = accessInfo?.role || info.role || 'member';
+                const resolvedAccess = accessInfo || {
+                    organizationId: orgId,
+                    role: resolvedRole,
+                    scopeType: resolvedRole === 'owner' ? 'all' : null,
+                    managedRegions: [],
+                    managedTeamIds: [],
+                    permissions: resolvedRole === 'owner'
+                        ? { schedule: true, requests: true, employees: true, routes: true }
+                        : { schedule: false, requests: false, employees: false, routes: false }
+                };
+
                 setOrganizationId(orgId);
-                setOrganizationRole(role);
+                setOrganizationRole(resolvedRole);
+                setAdminAccess(resolvedAccess);
                 currentOrganizationRef.current = orgId;
                 setScope('shared');
 
-                if (role !== 'owner') {
+                if (resolvedRole !== 'owner' && resolvedRole !== 'manager') {
                     setStatus('unauthorized');
                     return;
                 }
@@ -274,7 +292,15 @@ export function DataProvider({ children }) {
 
                 if (remote) {
                     applyData(remote, remote.version, 'ready');
-                } else if (role === 'owner') {
+                    // 직원·노선 수정 권한이 없는 팀장은 공용 운영 상태 자동 저장을 비활성화합니다.
+                    if (
+                        resolvedRole === 'manager' &&
+                        !resolvedAccess.permissions?.employees &&
+                        !resolvedAccess.permissions?.routes
+                    ) {
+                        writeEnabledRef.current = false;
+                    }
+                } else if (resolvedRole === 'owner') {
                     applyLegacyPreview();
                 } else {
                     writeEnabledRef.current = false;
@@ -634,6 +660,13 @@ export function DataProvider({ children }) {
         legacyLocalData.employees.length > 0 ||
         legacyLocalData.routes.length > 0;
 
+    const isOwner = organizationRole === 'owner' || scope === 'local';
+    const isManager = organizationRole === 'manager';
+    const canManageSchedule = isOwner || Boolean(adminAccess?.permissions?.schedule);
+    const canManageRequests = isOwner || Boolean(adminAccess?.permissions?.requests);
+    const canManageEmployees = isOwner || Boolean(adminAccess?.permissions?.employees);
+    const canManageRoutes = isOwner || Boolean(adminAccess?.permissions?.routes);
+
     const value = {
         teams,
         setTeams: updateTeams,
@@ -652,11 +685,18 @@ export function DataProvider({ children }) {
         syncStatus,
         organizationId,
         organizationRole,
+        adminAccess,
+        isOwner,
+        isManager,
+        canManageSchedule,
+        canManageRequests,
+        canManageEmployees,
+        canManageRoutes,
         sharedVersion,
         hasLegacyLocalData,
         initializeSharedState,
         reloadSharedState,
-        isCompanyAdmin: organizationRole === 'owner'
+        isCompanyAdmin: organizationRole === 'owner' || organizationRole === 'manager'
     };
 
     return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
