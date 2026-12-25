@@ -773,7 +773,11 @@ export default function AdminLayoutShell({
                                         {profile?.full_name || '관리자'}
                                     </h3>
                                     <p className="text-xs text-slate-500">
-                                        {organizationRole === 'owner' ? '대표 관리자 (Owner)' : '관리자 모드'}
+                                        {organizationRole === 'owner'
+                                            ? '대표 관리자 (Owner)'
+                                            : isManagerRole
+                                                ? (managerScopeBadgeLabel || '지역 · 팀장')
+                                                : '관리자 모드'}
                                     </p>
                                 </div>
                             </div>

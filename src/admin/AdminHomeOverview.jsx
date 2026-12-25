@@ -62,7 +62,8 @@ export default function AdminHomeOverview({
         routes = [],
         regions = [],
         scope,
-        organizationId
+        organizationId,
+        isOwner = true
     } = useAdminData();
 
     const { weekStart, weekEnd } = useMemo(() => getCurrentWeekSundayAndSaturday(), []);
@@ -184,7 +185,7 @@ export default function AdminHomeOverview({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                    {onOpenImportModal && (
+                    {isOwner && onOpenImportModal && (
                         <button
                             type="button"
                             onClick={onOpenImportModal}
@@ -492,22 +493,24 @@ export default function AdminHomeOverview({
                                 <ArrowRight size={15} className="text-slate-400" />
                             </button>
 
-                            <button
-                                type="button"
-                                onClick={() => onNavigate('excelSettings')}
-                                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-3 text-left transition hover:border-[#1b4994] hover:bg-slate-50"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <span className="rounded-lg bg-indigo-50 p-2.5 text-indigo-700">
-                                        <Building2 size={18} />
-                                    </span>
-                                    <div>
-                                        <p className="text-xs font-black text-slate-800">회사 · 엑셀 업로드 설정</p>
-                                        <p className="mt-0.5 text-[11px] text-slate-500">사업자등록번호 10자리 및 팀별 캠프명 관리</p>
+                            {isOwner && (
+                                <button
+                                    type="button"
+                                    onClick={() => onNavigate('excelSettings')}
+                                    className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-3 text-left transition hover:border-[#1b4994] hover:bg-slate-50"
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <span className="rounded-lg bg-indigo-50 p-2.5 text-indigo-700">
+                                            <Building2 size={18} />
+                                        </span>
+                                        <div>
+                                            <p className="text-xs font-black text-slate-800">회사 · 엑셀 업로드 설정</p>
+                                            <p className="mt-0.5 text-[11px] text-slate-500">사업자등록번호 10자리 · 팀장 권한 · 캠프명 관리</p>
+                                        </div>
                                     </div>
-                                </div>
-                                <ArrowRight size={15} className="text-slate-400" />
-                            </button>
+                                    <ArrowRight size={15} className="text-slate-400" />
+                                </button>
+                            )}
                         </div>
                     </div>
                 </section>
